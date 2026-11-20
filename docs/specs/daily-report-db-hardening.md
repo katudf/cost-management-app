@@ -7,7 +7,9 @@
   M2 も実装済み（2026-11-20。`supabase/migrations/20261120010000_daily_report_rpc_v2.sql`。実装で変えた点は §5.1）。
   画面（F1）も実装済み（2026-11-20。実装で変えた点は §6.3）。
   M3 も実装済み（2026-11-20。`supabase/migrations/20261120020000_daily_report_rls_tighten.sql`。設計から足した点は §4.8 の「消化人工」）。
-  **M1〜M3 は本番に未反映**（§7.1 の確認の後に、§6 の順で入れる）。F1 は M2 が無い DB でも従来どおり動く。M4・F2 は未実装
+  M4 も実装済み（2026-11-20。`supabase/migrations/20261120030000_daily_report_enforce.sql`）。
+  F2 は**ブランチ `feat/daily-report-f2` にだけ**コミットしてある（`main` には入れていない。M4 を本番に入れた後に `main` へ取り込んで出す）。
+  **M1〜M4 は本番に未反映**（§7.1 の確認の後に、§6 の順で 1 本ずつ入れる。§6.4 の注意を参照）。F1 は M2 が無い DB でも従来どおり動く
 - 対象: `docs/specs/worker-daily-report-refactor.md` §9 の DB-1〜DB-7・DB-9（DB-8・DB-10・DB-11 は対象外。§10）
 - 根拠: リポジトリのマイグレーション（2026-11-20 時点の最新 `20261117000000`）と画面のコード（コミット `f789415`）。
   本番の RLS・関数がマイグレーションどおりかは、§7.1 のクエリで本番を見てから実装に入る
@@ -850,8 +852,8 @@ PWA のキャッシュで古い画面が残るので、どの段階でも「1 �
 | F1 | 画面: 版・休憩・見た値を送る、presence RPC とビューを使う、予備の直接書き込みを「RPC が無いときだけ」にする、`SHARED_ROLES` の修正（M1 で実施済み） | 実装済み（§6.3） | M2 が本番にあること（§7.2）。ただし F1 は M2 が無くても動くように作る | — | 前の画面に戻す（M2 は旧画面でも動く） |
 | 待つ | 旧画面が残っていないかを見る（目安 2 週間、Q2） | — | §7.3 のクエリで旧画面からの保存が 0 件になったこと。作業員に画面の再読み込みを頼む | — | — |
 | M3 | RLS を絞る: DB-1（§4.2）、DB-2（§4.3）、DB-9（§4.8）。休憩設定の本人の行への書き込みは仮に残す | `20261120020000_daily_report_rls_tighten.sql`（実装済み） | F1 が出ていること | 配置表の「実績あり」が出なくなる（旧画面は全員分の `TaskRecords` を直接読むため）。`Projects` の基表が 0 件になるので、**現場一覧が空になる**（§6.1） | 元のポリシーを作り直す（§4.2・4.3・4.8） |
-| M4 | 必須化: 作業員からの `save_daily_report` に `expected_versions` と `break_durations` を、`approve_*` に見た値を必須にする。休憩設定の仮ポリシーを消す | `2026xxxx030000_daily_report_enforce.sql` | M3 から 1 週間、問い合わせが無いこと | 旧画面からの保存・承認が止まる | 関数を M2 版に戻し、仮ポリシーを作り直す |
-| F2 | 画面: 予備の直接書き込み・`PGRST202` での呼び直しを消す | — | M4 が本番にあること | — | 前の画面に戻す |
+| M4 | 必須化: 作業員からの `save_daily_report` に `expected_versions` と `break_durations` を、`approve_*` に見た値を必須にする。休憩設定の仮ポリシーを消す | `20261120030000_daily_report_enforce.sql`（実装済み） | M3 から 1 週間、問い合わせが無いこと | 旧画面からの保存・承認が止まる | 関数を M2 版に戻し、仮ポリシーを作り直す |
+| F2 | 画面: 予備の直接書き込み・`PGRST202` での呼び直しを消す | ブランチ `feat/daily-report-f2`（未マージ） | M4 が本番にあること | — | 前の画面に戻す |
 
 ### 6.1 M3 で旧画面の現場一覧が空になる件
 
@@ -890,6 +892,22 @@ DB-9 のポリシーの削除だけを M4 に回す案もあったが、金額�
 - **消したもの**: `deleteProjectDayRecords` の `TaskRecords` 直接削除の予備（本番には 20261105020000 から `delete_worker_project_day` がある。§7.1 で確かめる）。
 - **やっていないこと**: `src/types/supabase.ts` の作り直し（本番の DB から生成するため、M2 を本番に入れた後に行う）。
   ブラウザでの動作確認（作業員画面は本番の Supabase へのログインが要る）。§8.2 の手動確認は、M2 を入れた環境で行う。
+
+
+### 6.4 M4・F2 の実装（2026-11-20）と、本番に入れるときの注意
+
+- **M4**（`20261120030000_daily_report_enforce.sql`）: `save_daily_report` と `approve_*` を M2 の定義に確認を足して作り直し、休憩設定の仮のポリシーを消す。
+  - 作業員の送信で `expected_versions`（オブジェクト）か `break_durations` が無ければ「画面が古いため送信できません」（22023）で、何も保存しない。担当者の代理入力は対象外。
+  - 作業員（職長）の承認で、見た値（時間か作業）と更新日時が無ければ「画面が古いため承認できません」（22023）。担当者は対象外。
+  - **設計から変えた点**: 承認の申請の行に更新日時が無い（NULL）ときだけは、更新日時を省いてよいことにした。`updated_at` の既定値は `now()` だが列は NULL を許し、
+    画面は NULL の更新日時を渡さないので、省けないとその申請は誰も承認できなくなるため。本番では入れる前に
+    `SELECT count(*) FROM "OvertimeApprovals" WHERE status = 'pending' AND updated_at IS NULL;`（作業手当も同じ）で数を見ておく。
+- **F2**（ブランチ `feat/daily-report-f2`、コミット `7abac68`）: 現場一覧・工程表はビューだけ、配置表の実績は `get_task_record_presence` だけを使い、
+  承認の 3 引数での呼び直しと、休憩設定の直接保存（`saveWorkerDailyBreakSettings`）を消した。`isMissingRelationError` も使わなくなったので消した。
+  M4 より前に出すと、ビューや DB 関数が無い DB で現場一覧・配置表・承認・休憩設定が失敗するので、`main` には入れていない。
+- **`supabase db push` に注意**: M1〜M4 のマイグレーションはすべて `main` にある。`supabase db push` で本番に当てると、未適用の 4 本が一度に入り、
+  旧画面が残っているうちに M3・M4 まで入ってしまう（旧画面で現場一覧が空になり、保存・承認が止まる）。
+  §6 の順に 1 本ずつ当てる（SQL エディタで 1 ファイルずつ流すか、当てない分を一時的に退避する）。
 
 ---
 
@@ -1059,7 +1077,7 @@ SELECT b.worker_name, b.date, b.updated_at
 （M1・M2 の分は実装済み。フィクスチャは `test-worker-login-db.py` と同じものに、`20260930000000`（休憩設定のテーブル）と
 `tests/db/daily-report-hardening-fixture.sql`（`Projects` の列と RLS、作業項目、作業手当の申請）を足している。
 `_upsert_task_record` などの内部関数は `worker-login-fixture.sql` の代用品のまま。
-実行: `python scripts/test-daily-report-hardening-db.py --port 55432`。2026-11-20 に 87 件すべて通過（M1〜M3）。M3 の前の状態（元のポリシー・配置表・消化人工の関数）は `tests/db/daily-report-rls-fixture.sql` で作り、
+実行: `python scripts/test-daily-report-hardening-db.py --port 55432`。2026-11-20 に 99 件すべて通過（M1〜M4）。M3 の前の状態（元のポリシー・配置表・消化人工の関数）は `tests/db/daily-report-rls-fixture.sql` で作り、
 「M3 の前は他人の日報を読み書きできる」ことも確かめてから M3 を当てている）
 （別ポートのローカルクラスタに新しい DB を作り、`SET ROLE authenticated` と `request.jwt.claim.sub` でログインを切り替える）。
 
