@@ -8,7 +8,9 @@
   画面（F1）も実装済み（2026-11-20。実装で変えた点は §6.3）。
   M3 も実装済み（2026-11-20。`supabase/migrations/20261120020000_daily_report_rls_tighten.sql`。設計から足した点は §4.8 の「消化人工」）。
   M4 も実装済み（2026-11-20。`supabase/migrations/20261120030000_daily_report_enforce.sql`）。
-  F2 は**ブランチ `feat/daily-report-f2` にだけ**コミットしてある（`main` には入れていない。M4 を本番に入れた後に `main` へ取り込んで出す）。
+  F2 は**ブランチ `feat/daily-report-f2` にだけ**コミットしてある（M4 を本番に入れた後に `main` へ取り込んで出す）。
+  置き場所（2026-11-20 時点）: M1・M2・F1 までは `main` に push 済み（`afbea80`。Vercel で画面は本番に出る。マイグレーションは未適用）。
+  M3・M4 とこの設計書の続きは、ブランチ `fix/worker-daily-report-integrity`（未 push）にある。
   **M1〜M4 は本番に未反映**（§7.1 の確認の後に、§6 の順で 1 本ずつ入れる。§6.4 の注意を参照）。F1 は M2 が無い DB でも従来どおり動く
 - 対象: `docs/specs/worker-daily-report-refactor.md` §9 の DB-1〜DB-7・DB-9（DB-8・DB-10・DB-11 は対象外。§10）
 - 根拠: リポジトリのマイグレーション（2026-11-20 時点の最新 `20261117000000`）と画面のコード（コミット `f789415`）。
@@ -905,7 +907,7 @@ DB-9 のポリシーの削除だけを M4 に回す案もあったが、金額�
 - **F2**（ブランチ `feat/daily-report-f2`、コミット `7abac68`）: 現場一覧・工程表はビューだけ、配置表の実績は `get_task_record_presence` だけを使い、
   承認の 3 引数での呼び直しと、休憩設定の直接保存（`saveWorkerDailyBreakSettings`）を消した。`isMissingRelationError` も使わなくなったので消した。
   M4 より前に出すと、ビューや DB 関数が無い DB で現場一覧・配置表・承認・休憩設定が失敗するので、`main` には入れていない。
-- **`supabase db push` に注意**: M1〜M4 のマイグレーションはすべて `main` にある。`supabase db push` で本番に当てると、未適用の 4 本が一度に入り、
+- **`supabase db push` に注意**: `main` には M1・M2 のマイグレーションがある（M3・M4 は `fix/worker-daily-report-integrity` を取り込むと入る）。`supabase db push` で本番に当てると、未適用のものが一度に入り、
   旧画面が残っているうちに M3・M4 まで入ってしまう（旧画面で現場一覧が空になり、保存・承認が止まる）。
   §6 の順に 1 本ずつ当てる（SQL エディタで 1 ファイルずつ流すか、当てない分を一時的に退避する）。
 
