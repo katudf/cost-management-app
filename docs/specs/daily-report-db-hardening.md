@@ -6,7 +6,8 @@
   テストは `scripts/test-daily-report-hardening-db.py`）。
   M2 も実装済み（2026-11-20。`supabase/migrations/20261120010000_daily_report_rpc_v2.sql`。実装で変えた点は §5.1）。
   画面（F1）も実装済み（2026-11-20。実装で変えた点は §6.3）。
-  **M1・M2 は本番に未反映**（§7.1 の確認の後に入れる）。F1 は M2 が無い DB でも従来どおり動く。M3・M4・F2 は未実装
+  M3 も実装済み（2026-11-20。`supabase/migrations/20261120020000_daily_report_rls_tighten.sql`。設計から足した点は §4.8 の「消化人工」）。
+  **M1〜M3 は本番に未反映**（§7.1 の確認の後に、§6 の順で入れる）。F1 は M2 が無い DB でも従来どおり動く。M4・F2 は未実装
 - 対象: `docs/specs/worker-daily-report-refactor.md` §9 の DB-1〜DB-7・DB-9（DB-8・DB-10・DB-11 は対象外。§10）
 - 根拠: リポジトリのマイグレーション（2026-11-20 時点の最新 `20261117000000`）と画面のコード（コミット `f789415`）。
   本番の RLS・関数がマイグレーションどおりかは、§7.1 のクエリで本番を見てから実装に入る
@@ -244,7 +245,7 @@ CREATE POLICY "task_records_select_worker" ON public."TaskRecords"
     (SELECT public.is_personal_worker())
     AND (
       btrim(worker_name) = (SELECT public.current_worker_name())
-      OR project_id = ANY ((SELECT public.my_foreman_project_ids()))
+      OR project_id = ANY ((SELECT public.my_foreman_project_ids())::bigint[])
     )
   );
 
@@ -346,7 +347,7 @@ CREATE POLICY "overtime_approvals_select_worker" ON public."OvertimeApprovals"
     (SELECT public.is_personal_worker())
     AND (
       btrim(worker_name) = (SELECT public.current_worker_name())
-      OR project_id = ANY ((SELECT public.my_foreman_project_ids()))
+      OR project_id = ANY ((SELECT public.my_foreman_project_ids())::bigint[])
     )
   );
 
@@ -357,7 +358,7 @@ CREATE POLICY "work_allowance_approvals_select_worker" ON public."WorkAllowanceA
     (SELECT public.is_personal_worker())
     AND (
       btrim(worker_name) = (SELECT public.current_worker_name())
-      OR project_id = ANY ((SELECT public.my_foreman_project_ids()))
+      OR project_id = ANY ((SELECT public.my_foreman_project_ids())::bigint[])
     )
   );
 ```
@@ -785,7 +786,13 @@ DROP POLICY IF EXISTS "projects_select_worker_viewer" ON public."Projects";
 ```
 
 `is_staff()` は担当者の行があれば真なので、閲覧者（`office_staff.role = 'viewer'`）も読める。退職者・ロールの無いログインは 0 件。
-`is_prime_contractor` と `assignment_target_ninku` は金額ではないが、作業員画面で使っていないので出さない（要るようになったら足す）。
+`is_prime_contractor` は金額ではないが、作業員画面で使っていないので出さない（要るようになったら足す）。
+
+**消化人工（実装時に見つけた影響。M3 で対応）**: 作業員画面は現場の消化人工・目標人工を `get_project_ninku_summary`（`useProjectNinku`、`WorkerApp.jsx:145`）で取る。
+この関数は SECURITY INVOKER で `Projects` の基表から目標人工（`assignment_target_ninku`）を読むので、基表の SELECT を外すと作業員には 0 件になる。
+目標人工は金額ではないので、M3 で `projects_directory` の末尾に `assignment_target_ninku` を足し、関数の読み先をビューに変えた
+（`CREATE OR REPLACE VIEW` は列を末尾に足すことしかできないので、M2 の列の並びのまま足している）。
+マイグレーション全体で、SECURITY INVOKER の関数が `Projects` / `TaskRecords` / 承認 2 表 / 休憩設定を読んでいるのは、この関数だけだった（§7.2 のクエリでも本番で確かめる）。
 
 基表の SELECT を外した後も動くもの:
 - `my_foreman_project_ids()` / `is_project_foreman()` / `add_project_task()` / `get_public_schedule()` など、`Projects` を読む SECURITY DEFINER の関数（§7.2 のクエリで、SECURITY DEFINER でない関数が `Projects` を読んでいないかを確かめる）。
@@ -842,7 +849,7 @@ PWA のキャッシュで古い画面が残るので、どの段階でも「1 �
 | M2 | 互換のある追加: `TaskRecords.updated_at` とトリガー、§3 の部品、`get_task_record_presence`、`projects_directory`、`save_daily_report` の差し替え（§5）、`approve_*` の引数追加（§4.6） | `20261120010000_daily_report_rpc_v2.sql`（実装済み） | M1 が入っていること | 別の日・別の現場の行を書き換える送信が `22023` で止まる（F0-2・F0-3 の被害が止まる） | 関数を `20261107020000` 版に戻す。追加したビュー・関数・列は残してよい |
 | F1 | 画面: 版・休憩・見た値を送る、presence RPC とビューを使う、予備の直接書き込みを「RPC が無いときだけ」にする、`SHARED_ROLES` の修正（M1 で実施済み） | 実装済み（§6.3） | M2 が本番にあること（§7.2）。ただし F1 は M2 が無くても動くように作る | — | 前の画面に戻す（M2 は旧画面でも動く） |
 | 待つ | 旧画面が残っていないかを見る（目安 2 週間、Q2） | — | §7.3 のクエリで旧画面からの保存が 0 件になったこと。作業員に画面の再読み込みを頼む | — | — |
-| M3 | RLS を絞る: DB-1（§4.2）、DB-2（§4.3）、DB-9（§4.8）。休憩設定の本人の行への書き込みは仮に残す | `2026xxxx020000_daily_report_rls_tighten.sql` | F1 が出ていること | 配置表の「実績あり」が出なくなる（旧画面は全員分の `TaskRecords` を直接読むため）。`Projects` の基表が 0 件になるので、**現場一覧が空になる**（§6.1） | 元のポリシーを作り直す（§4.2・4.3・4.8） |
+| M3 | RLS を絞る: DB-1（§4.2）、DB-2（§4.3）、DB-9（§4.8）。休憩設定の本人の行への書き込みは仮に残す | `20261120020000_daily_report_rls_tighten.sql`（実装済み） | F1 が出ていること | 配置表の「実績あり」が出なくなる（旧画面は全員分の `TaskRecords` を直接読むため）。`Projects` の基表が 0 件になるので、**現場一覧が空になる**（§6.1） | 元のポリシーを作り直す（§4.2・4.3・4.8） |
 | M4 | 必須化: 作業員からの `save_daily_report` に `expected_versions` と `break_durations` を、`approve_*` に見た値を必須にする。休憩設定の仮ポリシーを消す | `2026xxxx030000_daily_report_enforce.sql` | M3 から 1 週間、問い合わせが無いこと | 旧画面からの保存・承認が止まる | 関数を M2 版に戻し、仮ポリシーを作り直す |
 | F2 | 画面: 予備の直接書き込み・`PGRST202` での呼び直しを消す | — | M4 が本番にあること | — | 前の画面に戻す |
 
@@ -1052,7 +1059,8 @@ SELECT b.worker_name, b.date, b.updated_at
 （M1・M2 の分は実装済み。フィクスチャは `test-worker-login-db.py` と同じものに、`20260930000000`（休憩設定のテーブル）と
 `tests/db/daily-report-hardening-fixture.sql`（`Projects` の列と RLS、作業項目、作業手当の申請）を足している。
 `_upsert_task_record` などの内部関数は `worker-login-fixture.sql` の代用品のまま。
-実行: `python scripts/test-daily-report-hardening-db.py --port 55432`。2026-11-20 に 65 件すべて通過。下の表の 1〜17・22〜25 にあたる。18〜21 は M3 で足す）
+実行: `python scripts/test-daily-report-hardening-db.py --port 55432`。2026-11-20 に 87 件すべて通過（M1〜M3）。M3 の前の状態（元のポリシー・配置表・消化人工の関数）は `tests/db/daily-report-rls-fixture.sql` で作り、
+「M3 の前は他人の日報を読み書きできる」ことも確かめてから M3 を当てている）
 （別ポートのローカルクラスタに新しい DB を作り、`SET ROLE authenticated` と `request.jwt.claim.sub` でログインを切り替える）。
 
 | # | 確かめること | 期待 |
