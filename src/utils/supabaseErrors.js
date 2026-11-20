@@ -9,9 +9,3 @@
  * PostgREST は PGRST202 を返す。
  */
 export const isMissingRpcError = (error) => error?.code === 'PGRST202';
-
-/**
- * テーブル・ビューが無い（ビューを足したマイグレーションの適用前など）。
- * PostgREST はスキーマのキャッシュに無ければ PGRST205、DB まで届けば 42P01 を返す。
- */
-export const isMissingRelationError = (error) => error?.code === 'PGRST205' || error?.code === '42P01';

@@ -1,5 +1,4 @@
 import { supabase } from './supabase';
-import { isMissingRpcError } from '../utils/supabaseErrors';
 
 /**
  * 残業承認（OvertimeApprovals）に関する操作を集約するモジュール。
@@ -36,7 +35,7 @@ export async function fetchPendingApprovals(projectIds) {
  *
  * 職長が一覧で見た申請（時間と更新日時）を渡すと、その後に作業員が時間を直していたとき承認せずに
  * 競合のエラー（code 'PT409'）になる（docs/specs/daily-report-db-hardening.md §4.6 DB-6）。
- * 見た値を受け取る DB 関数が無い（マイグレーション 20261120010000 の適用前）ときは、見た値を渡さずに呼び直す。
+ * 作業員（職長）は見た値と更新日時を必ず渡す（無いと「画面が古い」で止まる。マイグレーション 20261120030000）。
  * @param {number} id                 - OvertimeApprovals.id
  * @param {string} approverName       - 承認者（職長）名
  * @param {number} [approverWorkerId] - 承認者の作業員 ID（職長判定用）
@@ -51,10 +50,7 @@ export async function approveOvertime(id, approverName, approverWorkerId, seen) 
     const expected = {};
     if (seen?.requested_hours != null) expected.p_expected_hours = Number(seen.requested_hours);
     if (seen?.updated_at) expected.p_expected_updated_at = seen.updated_at;
-    let { error } = await supabase.rpc('approve_overtime', { ...base, ...expected });
-    if (isMissingRpcError(error) && Object.keys(expected).length > 0) {
-        ({ error } = await supabase.rpc('approve_overtime', base));
-    }
+    const { error } = await supabase.rpc('approve_overtime', { ...base, ...expected });
     if (error) throw error;
 }
 

@@ -5,20 +5,16 @@ import { PROJECT_STATUS } from '../utils/constants';
 import { buildBarIndexMap, projectColor } from '../utils/scheduleDisplay';
 import { fetchPublicSchedule } from '../features/scheduleShare/scheduleShareApi';
 import { fetchCompanyHolidays } from './useCompanyHolidays';
-import { isMissingRelationError } from '../utils/supabaseErrors';
 
 const PROJECT_COLUMNS = 'id, name, short_name, startDate, endDate, bar_color, status, display_order, created_at';
 
 /**
  * 現場を、金額・顧客・PDF の列を含まない名簿ビュー projects_directory から読む
- * （閲覧者・作業員は Projects の基表を読めなくなる。docs/specs/daily-report-db-hardening.md §4.8 DB-9）。
- * ビューが無い DB（マイグレーション 20261120010000 の適用前）では、従来どおり基表から読む。
+ * （閲覧者・作業員は Projects の基表を読めない。docs/specs/daily-report-db-hardening.md §4.8 DB-9）。
  * @param {(query: object) => PromiseLike<object>} applyFilters  絞り込みを足す関数
  */
-async function selectProjects(applyFilters) {
-    const result = await applyFilters(supabase.from('projects_directory').select(PROJECT_COLUMNS));
-    if (!isMissingRelationError(result.error)) return result;
-    return applyFilters(supabase.from('Projects').select(PROJECT_COLUMNS));
+function selectProjects(applyFilters) {
+    return applyFilters(supabase.from('projects_directory').select(PROJECT_COLUMNS));
 }
 
 /**

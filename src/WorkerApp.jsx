@@ -18,7 +18,6 @@ import {
     insertDefaultProjectTask,
     deleteProjectDayRecords,
     saveDailyReport,
-    saveWorkerDailyBreakSettings,
 } from './hooks/useDailyReport';
 import { Loader2, LogOut, HardHat, CheckCircle2, AlertCircle, BellRing, Save, Trash2, PlusCircle, Clock, X, Wifi, WifiOff, FileText, CalendarDays, CopyPlus, GripVertical, ChevronDown, KeyRound, UserCog } from 'lucide-react';
 import WorkerAssignmentView from './components/worker/WorkerAssignmentView';
@@ -1636,11 +1635,11 @@ const WorkerApp = () => {
                 }
             }
 
-            // 休憩設定は save_daily_report が日報と同じトランザクションで保存する。
-            // DB が古く保存しなかったとき（breakSaved が false）だけ、別のリクエストで保存する。失敗しても日報の保存は成功扱い。
+            // 休憩設定は save_daily_report が日報と同じトランザクションで保存した。ここでは端末のキャッシュと画面の状態だけを更新する。
+            // （保存されなかった＝想定外の応答なら、未送信のままにしてもう一度送ってもらう）
             let breakSaveFailed = false;
             try {
-                if (!breakSaved) await saveWorkerDailyBreakSettings(loggedInWorker.name, targetDate, effectiveBreakDurations);
+                if (!breakSaved) throw new Error('休憩設定が保存されませんでした');
                 writeCache(`worker-break-settings-${loggedInWorker.id}-${targetDate}`, { break_durations: effectiveBreakDurations });
                 if (isStillSubmitTarget()) {
                     setDailyBreakSettings({ workerName: loggedInWorker.name, date: targetDate, durations: effectiveBreakDurations });
