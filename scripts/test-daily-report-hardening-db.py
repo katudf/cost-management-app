@@ -577,4 +577,81 @@ check('ninku summary still works for a worker (reads projects_directory)', lambd
     expect(run(NINKU, VIEWER), '1:3.50:10', 'viewer'))[-1])
 check('ninku summary shows nothing to unlinked logins', lambda: expect(run(NINKU, SPARE), '', 'spare'))
 
+# =========================================================
+# M4: 作業員の画面からの保存・承認で、版と「画面で見た値」を必須にする
+# =========================================================
+M4 = 'supabase/migrations/20261120030000_daily_report_enforce.sql'
+m4_sql = (root / M4).read_text(encoding='utf-8')
+
+
+def m4_applies():
+    result = raw(m4_sql)
+    expect(result.returncode, 0, result.stderr)
+
+
+check('M4 applies', m4_applies)
+check('M4 is re-runnable', m4_applies)
+
+D4 = '2026-11-29'
+
+
+def p4(**extra):
+    return {'project_id': 1, 'date': D4, 'worker_id': 2, 'worker_name': '鈴木 次郎',
+            'inserts': [{'project_task_id': 1, 'hours': 1}], **extra}
+
+
+check('old worker screen without versions is refused and nothing is saved', lambda: (
+    save_payload(SUZUKI, p4(break_durations=[30, 60, 30]), fail='画面が古いため送信できません'),
+    save_payload(SUZUKI, p4(expected_versions={}), fail='画面が古いため送信できません'),
+    save_payload(SUZUKI, p4(expected_versions=[], break_durations=[30, 60, 30]), fail='画面が古いため送信できません'),
+    expect(count_where('TaskRecords', f"date = '{D4}'"), '0', 'nothing saved'))[-1])
+check('new worker screen saves', lambda: (
+    save_payload(SUZUKI, p4(expected_versions={}, break_durations=[30, 60, 30])),
+    expect(count_where('TaskRecords', f"date = '{D4}'"), '1', 'saved'))[-1])
+check('office proxy input is not required to send versions', lambda: save_payload(
+    OFFICE, {'project_id': 2, 'date': D4, 'worker_id': 5, 'worker_name': '未発行 五郎',
+             'inserts': [{'project_task_id': 2, 'hours': 1}]}))
+check('worker can no longer write own break settings directly', lambda: (
+    run("INSERT INTO \"WorkerDailyBreakSettings\" (worker_name, date, break_durations) VALUES ('鈴木 次郎', '2026-11-30', '[]')",
+        SUZUKI, fail='row-level security'),
+    expect(run("UPDATE \"WorkerDailyBreakSettings\" SET break_durations = '[]' WHERE worker_name = '鈴木 次郎' RETURNING date",
+               SUZUKI), '', 'no update'),
+    expect(run('SELECT count(*) > 0 FROM "WorkerDailyBreakSettings"', SUZUKI), 't', 'still reads own'))[-1])
+
+admin_sql("INSERT INTO \"OvertimeApprovals\" (id, project_id, worker_name, date, status, requested_hours, updated_at) VALUES "
+          "(31, 1, '鈴木 次郎', '2026-11-15', 'pending', 2, now()), "
+          "(32, 1, '鈴木 次郎', '2026-11-16', 'pending', 1, NULL), "
+          "(33, 1, '鈴木 次郎', '2026-11-17', 'pending', 1, now())")
+admin_sql("INSERT INTO \"WorkAllowanceApprovals\" (id, project_id, worker_name, date, status, task_names, updated_at) VALUES "
+          "(31, 1, '鈴木 次郎', '2026-11-15', 'pending', ARRAY['塗装'], now())")
+
+
+def updated(table, row_id):
+    return admin_sql(f'SELECT updated_at FROM "{table}" WHERE id = {row_id}')
+
+
+check('old foreman screen (3 arguments) cannot approve', lambda: (
+    run("SELECT approve_overtime(31, '田中 太郎', 1)", TANAKA, fail='画面が古いため承認できません'),
+    run("SELECT approve_overtime(31, '田中 太郎', 1, 2)", TANAKA, fail='画面が古いため承認できません'),
+    expect(admin_sql('SELECT status FROM "OvertimeApprovals" WHERE id = 31'), 'pending', 'still pending'))[-1])
+check('foreman approves with the seen hours and updated_at', lambda: (
+    run(f"SELECT approve_overtime(31, '田中 太郎', 1, 2, '{updated('OvertimeApprovals', 31)}')", TANAKA),
+    expect(admin_sql('SELECT status FROM "OvertimeApprovals" WHERE id = 31'), 'approved', 'approved'))[-1])
+check('a request without updated_at can be approved with the seen hours only', lambda: (
+    run("SELECT approve_overtime(32, '田中 太郎', 1, 1)", TANAKA),
+    expect(admin_sql('SELECT status FROM "OvertimeApprovals" WHERE id = 32'), 'approved', 'approved'))[-1])
+check('office approval does not need the seen values', lambda: (
+    run("SELECT approve_overtime(33, '鈴木 次郎', 2)", OFFICE),
+    expect(admin_sql('SELECT status FROM "OvertimeApprovals" WHERE id = 33'), 'approved', 'approved'))[-1])
+check('allowance approval needs the seen task names and updated_at', lambda: (
+    run("SELECT approve_work_allowance(31, '田中 太郎', 1)", TANAKA, fail='画面が古いため承認できません'),
+    run("SELECT approve_work_allowance(31, '田中 太郎', 1, ARRAY['塗装'])", TANAKA, fail='画面が古いため承認できません'),
+    run(f"SELECT approve_work_allowance(31, '田中 太郎', 1, ARRAY['塗装'], '{updated('WorkAllowanceApprovals', 31)}')", TANAKA),
+    expect(admin_sql('SELECT status FROM "WorkAllowanceApprovals" WHERE id = 31'), 'approved', 'approved'))[-1])
+check('M4 keeps the M2 checks (stale versions still conflict)', lambda: run(
+    "SELECT save_daily_report($j$" + json.dumps(p4(expected_versions={str(R_A): '2000-01-01T00:00:00+00:00'},
+                                                   updates=[{'id': R_A, 'data': {'hours': 1}}],
+                                                   break_durations=[30, 60, 30], date=D)) + "$j$::jsonb)",
+    SUZUKI, fail='他の人が先に'))
+
 print(f'{len(passed)} daily-report hardening DB regressions passed; isolated database: {database}')
