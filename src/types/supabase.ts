@@ -1766,6 +1766,11 @@ export type Database = {
       }
     }
     Functions: {
+      admin_delete_task_record: { Args: { p_id: number }; Returns: undefined }
+      admin_update_task_record: {
+        Args: { p_id: number; p_changes: Json }
+        Returns: Json
+      }
       approve_estimate: { Args: { p_estimate_id: number }; Returns: undefined }
       current_staff_role: { Args: never; Returns: string }
       get_next_estimate_seq: { Args: { date_prefix: string }; Returns: string }
