@@ -2595,7 +2595,7 @@ const WorkerApp = () => {
                                     </div>
                                     <p className="text-[11px] text-slate-500 font-medium">
                                         {departureTarget ? `目安 ${departureTarget}（会社出発）。` : ''}
-                                        会社（集合場所）を出た時刻を入れます。自宅から直行した日は入れません。
+                                        会社（集合場所）を出た時刻を入れます。
                                     </p>
                                     {departureInput && thisFirstStart && departureCalc.travelHours > 0 && (
                                         <div className="flex items-center gap-1.5 flex-wrap">
