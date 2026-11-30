@@ -12,7 +12,7 @@ const FAR_SITE_KM = 20;
 /**
  * 工事基本設定の「早出の条件」（docs/specs/early-overtime-travel.md §5.1）。
  * - 現場の住所と、会社 → 現場の経路を Google マップで開くリンク（URL を開くだけ。API は使わない）
- * - 距離・片道の移動時間（遠方）・作業開始可能時刻（現場環境）
+ * - 距離・片道の移動時間（遠方）・早朝作業の開始可能時刻（現場環境。08:00 より前から作業できる現場だけ）
  * - 条件を変えたら、適用開始日以降の日報を計算し直すか確認する
  */
 const EarlyOvertimeConditions = ({ project, updateLayer, saveProjectField }) => {
@@ -47,7 +47,7 @@ const EarlyOvertimeConditions = ({ project, updateLayer, saveProjectField }) => 
 
     const setLocal = (field, value) => updateLayer(() => ({ [field]: value }));
 
-    // 条件（移動時間・作業開始可能時刻）を保存し、既存の日報があれば計算し直すか確認する
+    // 条件（移動時間・早朝作業の開始可能時刻）を保存し、既存の日報があれば計算し直すか確認する
     const saveCondition = async (field, value) => {
         const saved = await saveProjectField(project.id, field, value, '早出の条件の保存');
         if (!saved || !ruleStartDate) return;
@@ -94,7 +94,7 @@ const EarlyOvertimeConditions = ({ project, updateLayer, saveProjectField }) => 
             </h3>
             <p className="text-[11px] text-slate-500 mb-3">
                 移動時間を入れた現場は「遠方」として、作業員画面に会社出発時間の欄が出ます。
-                作業開始可能時刻を入れた現場は、その時刻から 08:00 までの早出が承認不要になります。
+                現場環境の都合で 08:00 より前から作業する現場は「早朝作業の開始可能時刻」を入れると、その時刻から 08:00 までの早出が承認不要になります。
                 {ruleStartDate
                     ? `（${ruleStartDate} 以降の日報に適用）`
                     : '（適用開始日が未設定のため、今は 08:00 より前がすべて承認不要の早出です）'}
@@ -153,7 +153,7 @@ const EarlyOvertimeConditions = ({ project, updateLayer, saveProjectField }) => 
                     />
                 </div>
                 <div>
-                    <label className="text-xs font-bold text-blue-600 block mb-1">作業開始可能時刻</label>
+                    <label className="text-xs font-bold text-blue-600 block mb-1">早朝作業の開始可能時刻</label>
                     <input
                         type="time"
                         max="07:59"
@@ -164,15 +164,17 @@ const EarlyOvertimeConditions = ({ project, updateLayer, saveProjectField }) => 
                             if (e.target.value === focusValueRef.current) return;
                             const v = e.target.value || null;
                             if (v && v >= '08:00') {
-                                showToast('作業開始可能時刻は 08:00 より前にしてください', 'error');
-                                // 保存していない値を画面に残さない
-                                setLocal('work_start_allowed_time', focusValueRef.current || null);
+                                // 08:00 以降の開始は通常の現場なので、空欄として扱う
+                                showToast('08:00 から作業を始める現場は、この欄を空欄にします', 'info');
+                                setLocal('work_start_allowed_time', null);
+                                if (focusValueRef.current) saveCondition('work_start_allowed_time', null);
                                 return;
                             }
                             saveCondition('work_start_allowed_time', v);
                         }}
                         className={inputClass}
                     />
+                    <p className="text-[11px] text-slate-500 mt-1">08:00 より前から作業できる現場だけ入力します。08:00 開始の現場は空欄のままにしてください。</p>
                 </div>
             </div>
 
