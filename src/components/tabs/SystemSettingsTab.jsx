@@ -11,6 +11,7 @@ import CompanyInfoSettings from './settings/CompanyInfoSettings';
 import LineWorksSettings from './settings/LineWorksSettings';
 import ScheduleShareSettings from './settings/ScheduleShareSettings';
 import PasswordChangeLogs from './settings/PasswordChangeLogs';
+import EarlyRuleStartDateSetting from './settings/EarlyRuleStartDateSetting';
 import { useAuth } from '../../hooks/useAuth';
 import { isSystemAdminRole } from '../../utils/constants';
 
@@ -168,6 +169,8 @@ const SystemSettingsTab = ({
                                 新規見積作成時、見積日から自動でこの日数後を有効期限に設定します。
                             </p>
                         </div>
+
+                        <EarlyRuleStartDateSetting role={currentStaff?.role} />
 
                         {/*
                           AIによるExcel項目名最適化機能は現在無効化中。

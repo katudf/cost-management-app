@@ -6,6 +6,7 @@ import {
     calcWeightedProgress,
     summarizeTaskCosts,
     calculateProjectsSummary,
+    sumTravelHours,
 } from './projectUtils';
 import { PROJECT_STATUS } from './constants';
 
@@ -114,8 +115,18 @@ describe('projectUtils 原価計算コア', () => {
                 totalActual: 0,
                 overallProgress: 0,
                 subcontractorCost: 0,
+                travelCost: 0,
                 predictedProfitLoss: 0,
             });
+        });
+
+        it('移動（早出）の時間は実績に足し、労務費を予測損益から引く（進捗率には入れない）', () => {
+            const result = summarizeTaskCosts([{ target: 10, actual: 5, progress: 50 }], 3000, [], [], 2);
+            expect(result.totalActual).toBe(7);
+            expect(result.travelCost).toBe(6000);
+            expect(result.overallProgress).toBe(50);
+            // 工種: (10 - 5/0.5) * 3000 = 0。移動 2h × 3000 を引く
+            expect(result.predictedProfitLoss).toBe(-6000);
         });
 
         it('AdminApp形とWorkerApp形を正規化すると同じ結果になる', () => {
@@ -214,5 +225,12 @@ describe('calculateProjectsSummary', () => {
         }];
         // 35000 - 20000
         expect(calculateProjectsSummary(projects, 3500)[0].predictedProfitLoss).toBe(15000);
+    });
+});
+
+describe('sumTravelHours', () => {
+    it('出発時間の行の移動時間を足す（空・数値でない値は 0）', () => {
+        expect(sumTravelHours([{ travel_hours: 1.5 }, { travel_hours: '0.25' }, {}])).toBe(1.75);
+        expect(sumTravelHours(null)).toBe(0);
     });
 });

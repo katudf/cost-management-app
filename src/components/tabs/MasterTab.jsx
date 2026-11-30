@@ -7,6 +7,7 @@ import DashboardTab from './DashboardTab';
 import InputTab from './InputTab';
 import ConfirmModal from '../ConfirmModal';
 import CustomerCombobox from '../../estimate-editor/CustomerCombobox';
+import EarlyOvertimeConditions from './EarlyOvertimeConditions';
 
 const MasterTab = ({
     activeProject,
@@ -268,6 +269,12 @@ const MasterTab = ({
                                     />
                                 </div>
                             </div>
+
+                            <EarlyOvertimeConditions
+                                project={activeProject}
+                                updateLayer={updateLayer}
+                                saveProjectField={handleProjectDateChange}
+                            />
 
                             {/* 休工期間セクション */}
                             <div className="mt-6 pt-4 border-t-2 border-blue-100">

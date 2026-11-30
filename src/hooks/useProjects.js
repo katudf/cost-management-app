@@ -284,7 +284,7 @@ export function useProjects({ projects, setProjects, activeProjectId, setActiveP
         }
     };
 
-    const handleProjectDateChange = async (id, field, value) => {
+    const handleProjectDateChange = async (id, field, value, label = '工期の変更') => {
         // バリデーション
         if (value) {
             const currentStart = field === 'startDate' ? value : activeProject.startDate;
@@ -298,9 +298,9 @@ export function useProjects({ projects, setProjects, activeProjectId, setActiveP
 
         const before = projectsRef.current.find(p => p.id === id);
         patchProject(id, { [field]: value });
-        await confirmSaved(
+        return confirmSaved(
             supabase.from('Projects').update({ [field]: value }).eq('id', id),
-            '工期の変更',
+            label,
             () => patchProject(id, { [field]: before?.[field] ?? null }),
         );
     };

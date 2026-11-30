@@ -1,7 +1,8 @@
 import React from 'react';
-import { FileText, FileSpreadsheet, Printer } from 'lucide-react';
+import { FileText, FileSpreadsheet, Printer, Download } from 'lucide-react';
+import WeekDepartureEditor from './WeekDepartureEditor';
 
-const ExportReportModal = ({ isOpen, workerName, workerNames, exportWeekStart, setExportWeekStart, onClose, onExport, onExportPDF, isLoading }) => {
+const ExportReportModal = ({ isOpen, workerName, workerNames, exportWeekStart, setExportWeekStart, onClose, onExport, onExportPDF, onDownloadPDF, isLoading, projects = [], onDepartureSaved }) => {
     if (!isOpen) return null;
 
     const names = workerNames || (workerName ? [workerName] : []);
@@ -11,7 +12,7 @@ const ExportReportModal = ({ isOpen, workerName, workerNames, exportWeekStart, s
 
     return (
         <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
-            <div className="bg-white rounded-xl shadow-2xl p-6 max-w-sm w-full">
+            <div className="bg-white rounded-xl shadow-2xl p-6 max-w-md w-full max-h-[90vh] overflow-y-auto">
                 <h3 className="text-xl font-bold text-slate-800 mb-4 flex items-center gap-2">
                     <FileText className="text-blue-500" />
                     就労日報の出力
@@ -54,7 +55,12 @@ const ExportReportModal = ({ isOpen, workerName, workerNames, exportWeekStart, s
                     />
                 </div>
 
-                <div className="flex gap-3 justify-end mt-4">
+                {/* 1 人分の出力では、その週の会社出発時間をここで直せる（印刷前の確認） */}
+                {!isBatch && exportWeekStart && (
+                    <WeekDepartureEditor workerName={names[0]} weekStart={exportWeekStart} projects={projects} onSaved={onDepartureSaved} />
+                )}
+
+                <div className="flex flex-wrap gap-3 justify-end mt-4">
                     <button
                         onClick={onClose}
                         className="px-4 py-2 rounded-lg font-bold text-slate-500 bg-slate-100 hover:bg-slate-200 transition"
@@ -67,6 +73,17 @@ const ExportReportModal = ({ isOpen, workerName, workerNames, exportWeekStart, s
                         <Printer size={16} />
                         {isLoading ? '出力中...' : isBatch ? `PDF一括出力` : 'PDF出力'}
                     </button>
+                    {onDownloadPDF && (
+                        <button
+                            onClick={onDownloadPDF}
+                            disabled={isLoading}
+                            title="印刷画面を通さずにPDFファイルを保存します"
+                            className="px-4 py-2 rounded-lg font-bold text-white bg-rose-700 hover:bg-rose-800 transition disabled:opacity-50 flex items-center gap-1.5"
+                        >
+                            <Download size={16} />
+                            {isLoading ? '出力中...' : 'PDF保存'}
+                        </button>
+                    )}
                     <button
                         onClick={onExport}
                         disabled={isLoading}

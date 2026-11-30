@@ -12,6 +12,31 @@ export type Database = {
   __InternalSupabase: {
     PostgrestVersion: "14.5"
   }
+  graphql_public: {
+    Tables: {
+      [_ in never]: never
+    }
+    Views: {
+      [_ in never]: never
+    }
+    Functions: {
+      graphql: {
+        Args: {
+          extensions?: Json
+          operationName?: string
+          query?: string
+          variables?: Json
+        }
+        Returns: Json
+      }
+    }
+    Enums: {
+      [_ in never]: never
+    }
+    CompositeTypes: {
+      [_ in never]: never
+    }
+  }
   public: {
     Tables: {
       AssignmentCellComments: {
@@ -47,6 +72,13 @@ export type Database = {
             referencedRelation: "Projects"
             referencedColumns: ["id"]
           },
+          {
+            foreignKeyName: "AssignmentCellComments_project_id_fkey"
+            columns: ["project_id"]
+            isOneToOne: false
+            referencedRelation: "projects_directory"
+            referencedColumns: ["id"]
+          },
         ]
       }
       Assignments: {
@@ -55,6 +87,7 @@ export type Database = {
           created_at: string | null
           date: string | null
           id: number
+          planned_count: number | null
           projectId: number | null
           projectTaskId: number | null
           substitute_for_date: string | null
@@ -66,6 +99,7 @@ export type Database = {
           created_at?: string | null
           date?: string | null
           id?: number
+          planned_count?: number | null
           projectId?: number | null
           projectTaskId?: number | null
           substitute_for_date?: string | null
@@ -77,6 +111,7 @@ export type Database = {
           created_at?: string | null
           date?: string | null
           id?: number
+          planned_count?: number | null
           projectId?: number | null
           projectTaskId?: number | null
           substitute_for_date?: string | null
@@ -89,6 +124,13 @@ export type Database = {
             columns: ["projectId"]
             isOneToOne: false
             referencedRelation: "Projects"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "Assignments_projectId_fkey"
+            columns: ["projectId"]
+            isOneToOne: false
+            referencedRelation: "projects_directory"
             referencedColumns: ["id"]
           },
           {
@@ -536,10 +578,10 @@ export type Database = {
           payment_terms: string
           project_id: number | null
           returned_reason: string | null
-          show_reform_logo: boolean
           show_approver: boolean
           show_fixed_fees: boolean
           show_net: boolean
+          show_reform_logo: boolean
           show_subtotals: boolean
           site_location: string | null
           staff_id: number | null
@@ -572,10 +614,10 @@ export type Database = {
           payment_terms?: string
           project_id?: number | null
           returned_reason?: string | null
-          show_reform_logo?: boolean
           show_approver?: boolean
           show_fixed_fees?: boolean
           show_net?: boolean
+          show_reform_logo?: boolean
           show_subtotals?: boolean
           site_location?: string | null
           staff_id?: number | null
@@ -608,10 +650,10 @@ export type Database = {
           payment_terms?: string
           project_id?: number | null
           returned_reason?: string | null
-          show_reform_logo?: boolean
           show_approver?: boolean
           show_fixed_fees?: boolean
           show_net?: boolean
+          show_reform_logo?: boolean
           show_subtotals?: boolean
           site_location?: string | null
           staff_id?: number | null
@@ -658,6 +700,13 @@ export type Database = {
             columns: ["project_id"]
             isOneToOne: false
             referencedRelation: "Projects"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "estimates_project_id_fkey"
+            columns: ["project_id"]
+            isOneToOne: false
+            referencedRelation: "projects_directory"
             referencedColumns: ["id"]
           },
           {
@@ -780,6 +829,7 @@ export type Database = {
       }
       OvertimeApprovals: {
         Row: {
+          acknowledged_at: string | null
           approved_at: string | null
           approved_by: string | null
           approved_hours: number | null
@@ -788,12 +838,14 @@ export type Database = {
           id: number
           project_id: number
           reason: string | null
+          requested_early_hours: number
           requested_hours: number
           status: string
           updated_at: string | null
           worker_name: string
         }
         Insert: {
+          acknowledged_at?: string | null
           approved_at?: string | null
           approved_by?: string | null
           approved_hours?: number | null
@@ -802,12 +854,14 @@ export type Database = {
           id?: never
           project_id: number
           reason?: string | null
+          requested_early_hours?: number
           requested_hours?: number
           status?: string
           updated_at?: string | null
           worker_name: string
         }
         Update: {
+          acknowledged_at?: string | null
           approved_at?: string | null
           approved_by?: string | null
           approved_hours?: number | null
@@ -816,6 +870,7 @@ export type Database = {
           id?: never
           project_id?: number
           reason?: string | null
+          requested_early_hours?: number
           requested_hours?: number
           status?: string
           updated_at?: string | null
@@ -827,6 +882,13 @@ export type Database = {
             columns: ["project_id"]
             isOneToOne: false
             referencedRelation: "Projects"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "OvertimeApprovals_project_id_fkey"
+            columns: ["project_id"]
+            isOneToOne: false
+            referencedRelation: "projects_directory"
             referencedColumns: ["id"]
           },
         ]
@@ -1127,8 +1189,93 @@ export type Database = {
         }
         Relationships: []
       }
+      password_change_log_reads: {
+        Row: {
+          auth_user_id: string
+          last_read_at: string
+        }
+        Insert: {
+          auth_user_id: string
+          last_read_at?: string
+        }
+        Update: {
+          auth_user_id?: string
+          last_read_at?: string
+        }
+        Relationships: []
+      }
+      password_change_log_state: {
+        Row: {
+          auth_user_id: string
+          password_fingerprint: string
+          updated_at: string
+        }
+        Insert: {
+          auth_user_id: string
+          password_fingerprint: string
+          updated_at?: string
+        }
+        Update: {
+          auth_user_id?: string
+          password_fingerprint?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      password_change_logs: {
+        Row: {
+          auth_user_id: string | null
+          created_at: string
+          email: string | null
+          forwarded_for: string | null
+          id: number
+          ip_address: string | null
+          kind: string
+          login_id: string | null
+          operator_staff_id: number | null
+          operator_staff_name: string | null
+          staff_id: number | null
+          staff_name: string | null
+          user_agent: string | null
+          worker_id: number | null
+        }
+        Insert: {
+          auth_user_id?: string | null
+          created_at?: string
+          email?: string | null
+          forwarded_for?: string | null
+          id?: number
+          ip_address?: string | null
+          kind?: string
+          login_id?: string | null
+          operator_staff_id?: number | null
+          operator_staff_name?: string | null
+          staff_id?: number | null
+          staff_name?: string | null
+          user_agent?: string | null
+          worker_id?: number | null
+        }
+        Update: {
+          auth_user_id?: string | null
+          created_at?: string
+          email?: string | null
+          forwarded_for?: string | null
+          id?: number
+          ip_address?: string | null
+          kind?: string
+          login_id?: string | null
+          operator_staff_id?: number | null
+          operator_staff_name?: string | null
+          staff_id?: number | null
+          staff_name?: string | null
+          user_agent?: string | null
+          worker_id?: number | null
+        }
+        Relationships: []
+      }
       Projects: {
         Row: {
+          assignment_target_ninku: number | null
           bar_color: string | null
           contractPdfUrl: string | null
           created_at: string
@@ -1144,12 +1291,18 @@ export type Database = {
           isPaid: boolean | null
           name: string | null
           order: number
+          short_name: string | null
           show_on_home: boolean | null
+          site_address: string | null
+          site_distance_km: number | null
           startDate: string | null
           status: string | null
           taxAmount: number | null
+          travel_minutes: number | null
+          work_start_allowed_time: string | null
         }
         Insert: {
+          assignment_target_ninku?: number | null
           bar_color?: string | null
           contractPdfUrl?: string | null
           created_at?: string
@@ -1165,12 +1318,18 @@ export type Database = {
           isPaid?: boolean | null
           name?: string | null
           order: number
+          short_name?: string | null
           show_on_home?: boolean | null
+          site_address?: string | null
+          site_distance_km?: number | null
           startDate?: string | null
           status?: string | null
           taxAmount?: number | null
+          travel_minutes?: number | null
+          work_start_allowed_time?: string | null
         }
         Update: {
+          assignment_target_ninku?: number | null
           bar_color?: string | null
           contractPdfUrl?: string | null
           created_at?: string
@@ -1186,10 +1345,15 @@ export type Database = {
           isPaid?: boolean | null
           name?: string | null
           order?: number
+          short_name?: string | null
           show_on_home?: boolean | null
+          site_address?: string | null
+          site_distance_km?: number | null
           startDate?: string | null
           status?: string | null
           taxAmount?: number | null
+          travel_minutes?: number | null
+          work_start_allowed_time?: string | null
         }
         Relationships: [
           {
@@ -1248,6 +1412,13 @@ export type Database = {
             referencedRelation: "Projects"
             referencedColumns: ["id"]
           },
+          {
+            foreignKeyName: "ProjectSuspensions_project_id_fkey"
+            columns: ["project_id"]
+            isOneToOne: false
+            referencedRelation: "projects_directory"
+            referencedColumns: ["id"]
+          },
         ]
       }
       ProjectTasks: {
@@ -1299,6 +1470,13 @@ export type Database = {
             columns: ["projectId"]
             isOneToOne: false
             referencedRelation: "Projects"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "ProjectTasks_projectId_fkey"
+            columns: ["projectId"]
+            isOneToOne: false
+            referencedRelation: "projects_directory"
             referencedColumns: ["id"]
           },
         ]
@@ -1356,6 +1534,95 @@ export type Database = {
           },
         ]
       }
+      schedule_share: {
+        Row: {
+          id: number
+          token: string | null
+          updated_at: string
+        }
+        Insert: {
+          id?: number
+          token?: string | null
+          updated_at?: string
+        }
+        Update: {
+          id?: number
+          token?: string | null
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      SubcontractContracts: {
+        Row: {
+          contract_amount: number | null
+          created_at: string
+          end_date: string | null
+          id: string
+          needs_review: boolean
+          project_id: number
+          scope: string | null
+          start_date: string | null
+          subcontractor_id: number
+          type: string
+          unit_price: number | null
+        }
+        Insert: {
+          contract_amount?: number | null
+          created_at?: string
+          end_date?: string | null
+          id?: string
+          needs_review?: boolean
+          project_id: number
+          scope?: string | null
+          start_date?: string | null
+          subcontractor_id: number
+          type: string
+          unit_price?: number | null
+        }
+        Update: {
+          contract_amount?: number | null
+          created_at?: string
+          end_date?: string | null
+          id?: string
+          needs_review?: boolean
+          project_id?: number
+          scope?: string | null
+          start_date?: string | null
+          subcontractor_id?: number
+          type?: string
+          unit_price?: number | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "SubcontractContracts_project_id_fkey"
+            columns: ["project_id"]
+            isOneToOne: false
+            referencedRelation: "Projects"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "SubcontractContracts_project_id_fkey"
+            columns: ["project_id"]
+            isOneToOne: false
+            referencedRelation: "projects_directory"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "SubcontractContracts_subcontractor_id_fkey"
+            columns: ["subcontractor_id"]
+            isOneToOne: false
+            referencedRelation: "Subcontractors"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "SubcontractContracts_subcontractor_id_fkey"
+            columns: ["subcontractor_id"]
+            isOneToOne: false
+            referencedRelation: "subcontractors_directory"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       SubcontractorRecords: {
         Row: {
           company_name: string
@@ -1363,6 +1630,7 @@ export type Database = {
           date: string
           id: string
           project_id: number
+          subcontractor_id: number | null
           unit_price: number
           worker_count: number
           worker_name: string | null
@@ -1373,6 +1641,7 @@ export type Database = {
           date: string
           id?: string
           project_id: number
+          subcontractor_id?: number | null
           unit_price?: number
           worker_count: number
           worker_name?: string | null
@@ -1383,11 +1652,26 @@ export type Database = {
           date?: string
           id?: string
           project_id?: number
+          subcontractor_id?: number | null
           unit_price?: number
           worker_count?: number
           worker_name?: string | null
         }
         Relationships: [
+          {
+            foreignKeyName: "subcontractor_records_subcontractor_id_fkey"
+            columns: ["subcontractor_id"]
+            isOneToOne: false
+            referencedRelation: "Subcontractors"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "subcontractor_records_subcontractor_id_fkey"
+            columns: ["subcontractor_id"]
+            isOneToOne: false
+            referencedRelation: "subcontractors_directory"
+            referencedColumns: ["id"]
+          },
           {
             foreignKeyName: "SubcontractorRecords_project_id_fkey"
             columns: ["project_id"]
@@ -1395,7 +1679,41 @@ export type Database = {
             referencedRelation: "Projects"
             referencedColumns: ["id"]
           },
+          {
+            foreignKeyName: "SubcontractorRecords_project_id_fkey"
+            columns: ["project_id"]
+            isOneToOne: false
+            referencedRelation: "projects_directory"
+            referencedColumns: ["id"]
+          },
         ]
+      }
+      Subcontractors: {
+        Row: {
+          active: boolean
+          created_at: string
+          id: number
+          name: string
+          show_in_assignment: boolean
+          standard_unit_price: number
+        }
+        Insert: {
+          active?: boolean
+          created_at?: string
+          id?: number
+          name: string
+          show_in_assignment?: boolean
+          standard_unit_price?: number
+        }
+        Update: {
+          active?: boolean
+          created_at?: string
+          id?: number
+          name?: string
+          show_in_assignment?: boolean
+          standard_unit_price?: number
+        }
+        Relationships: []
       }
       system_settings: {
         Row: {
@@ -1404,6 +1722,7 @@ export type Database = {
           company_name: string | null
           company_tel: string | null
           company_zip: string | null
+          early_rule_start_date: string | null
           est_default_show_approver: boolean
           est_default_show_fixed_fees: boolean
           est_default_show_net: boolean
@@ -1425,6 +1744,7 @@ export type Database = {
           company_name?: string | null
           company_tel?: string | null
           company_zip?: string | null
+          early_rule_start_date?: string | null
           est_default_show_approver?: boolean
           est_default_show_fixed_fees?: boolean
           est_default_show_net?: boolean
@@ -1446,6 +1766,7 @@ export type Database = {
           company_name?: string | null
           company_tel?: string | null
           company_zip?: string | null
+          early_rule_start_date?: string | null
           est_default_show_approver?: boolean
           est_default_show_fixed_fees?: boolean
           est_default_show_net?: boolean
@@ -1467,6 +1788,8 @@ export type Database = {
         Row: {
           created_at: string
           date: string
+          early_overtime_hours: number
+          early_unapproved_hours: number
           end_time: string | null
           hours: number
           id: number
@@ -1475,12 +1798,15 @@ export type Database = {
           project_id: number
           project_task_id: number
           start_time: string | null
+          updated_at: string
           work_allowance: boolean | null
           worker_name: string
         }
         Insert: {
           created_at?: string
           date: string
+          early_overtime_hours?: number
+          early_unapproved_hours?: number
           end_time?: string | null
           hours?: number
           id?: number
@@ -1489,12 +1815,15 @@ export type Database = {
           project_id: number
           project_task_id: number
           start_time?: string | null
+          updated_at?: string
           work_allowance?: boolean | null
           worker_name: string
         }
         Update: {
           created_at?: string
           date?: string
+          early_overtime_hours?: number
+          early_unapproved_hours?: number
           end_time?: string | null
           hours?: number
           id?: number
@@ -1503,6 +1832,7 @@ export type Database = {
           project_id?: number
           project_task_id?: number
           start_time?: string | null
+          updated_at?: string
           work_allowance?: boolean | null
           worker_name?: string
         }
@@ -1515,6 +1845,13 @@ export type Database = {
             referencedColumns: ["id"]
           },
           {
+            foreignKeyName: "TaskRecords_project_id_fkey"
+            columns: ["project_id"]
+            isOneToOne: false
+            referencedRelation: "projects_directory"
+            referencedColumns: ["id"]
+          },
+          {
             foreignKeyName: "TaskRecords_project_task_id_fkey"
             columns: ["project_task_id"]
             isOneToOne: false
@@ -1522,27 +1859,6 @@ export type Database = {
             referencedColumns: ["id"]
           },
         ]
-      }
-      WorkerDailyBreakSettings: {
-        Row: {
-          break_durations: Json
-          date: string
-          updated_at: string
-          worker_name: string
-        }
-        Insert: {
-          break_durations?: Json
-          date: string
-          updated_at?: string
-          worker_name: string
-        }
-        Update: {
-          break_durations?: Json
-          date?: string
-          updated_at?: string
-          worker_name?: string
-        }
-        Relationships: []
       }
       Warehouses: {
         Row: {
@@ -1573,6 +1889,7 @@ export type Database = {
       }
       WorkAllowanceApprovals: {
         Row: {
+          acknowledged_at: string | null
           approved_at: string | null
           approved_by: string | null
           approved_task_names: string[] | null
@@ -1586,6 +1903,7 @@ export type Database = {
           worker_name: string
         }
         Insert: {
+          acknowledged_at?: string | null
           approved_at?: string | null
           approved_by?: string | null
           approved_task_names?: string[] | null
@@ -1599,6 +1917,7 @@ export type Database = {
           worker_name: string
         }
         Update: {
+          acknowledged_at?: string | null
           approved_at?: string | null
           approved_by?: string | null
           approved_task_names?: string[] | null
@@ -1617,6 +1936,13 @@ export type Database = {
             columns: ["project_id"]
             isOneToOne: false
             referencedRelation: "Projects"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "WorkAllowanceApprovals_project_id_fkey"
+            columns: ["project_id"]
+            isOneToOne: false
+            referencedRelation: "projects_directory"
             referencedColumns: ["id"]
           },
         ]
@@ -1666,9 +1992,79 @@ export type Database = {
           },
         ]
       }
+      WorkerDailyBreakSettings: {
+        Row: {
+          break_durations: Json
+          date: string
+          updated_at: string
+          worker_name: string
+        }
+        Insert: {
+          break_durations?: Json
+          date: string
+          updated_at?: string
+          worker_name: string
+        }
+        Update: {
+          break_durations?: Json
+          date?: string
+          updated_at?: string
+          worker_name?: string
+        }
+        Relationships: []
+      }
+      WorkerDailyDepartures: {
+        Row: {
+          date: string
+          departure_time: string
+          early_ok_hours: number
+          early_unapproved_hours: number
+          project_id: number
+          travel_hours: number
+          updated_at: string
+          worker_name: string
+        }
+        Insert: {
+          date: string
+          departure_time: string
+          early_ok_hours?: number
+          early_unapproved_hours?: number
+          project_id: number
+          travel_hours?: number
+          updated_at?: string
+          worker_name: string
+        }
+        Update: {
+          date?: string
+          departure_time?: string
+          early_ok_hours?: number
+          early_unapproved_hours?: number
+          project_id?: number
+          travel_hours?: number
+          updated_at?: string
+          worker_name?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "WorkerDailyDepartures_project_id_fkey"
+            columns: ["project_id"]
+            isOneToOne: false
+            referencedRelation: "Projects"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "WorkerDailyDepartures_project_id_fkey"
+            columns: ["project_id"]
+            isOneToOne: false
+            referencedRelation: "projects_directory"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       Workers: {
         Row: {
           address: string | null
+          auth_user_id: string | null
           birthDate: string | null
           contactInfo: string | null
           cpdsNumber: string | null
@@ -1683,10 +2079,12 @@ export type Database = {
           resignation_date: string | null
           show_in_assignment: boolean
           stamp_url: string | null
+          subcontractor_id: number | null
           worker_type: string
         }
         Insert: {
           address?: string | null
+          auth_user_id?: string | null
           birthDate?: string | null
           contactInfo?: string | null
           cpdsNumber?: string | null
@@ -1701,10 +2099,12 @@ export type Database = {
           resignation_date?: string | null
           show_in_assignment?: boolean
           stamp_url?: string | null
+          subcontractor_id?: number | null
           worker_type?: string
         }
         Update: {
           address?: string | null
+          auth_user_id?: string | null
           birthDate?: string | null
           contactInfo?: string | null
           cpdsNumber?: string | null
@@ -1719,12 +2119,174 @@ export type Database = {
           resignation_date?: string | null
           show_in_assignment?: boolean
           stamp_url?: string | null
+          subcontractor_id?: number | null
           worker_type?: string
         }
-        Relationships: []
+        Relationships: [
+          {
+            foreignKeyName: "workers_subcontractor_id_fkey"
+            columns: ["subcontractor_id"]
+            isOneToOne: true
+            referencedRelation: "Subcontractors"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "workers_subcontractor_id_fkey"
+            columns: ["subcontractor_id"]
+            isOneToOne: true
+            referencedRelation: "subcontractors_directory"
+            referencedColumns: ["id"]
+          },
+        ]
       }
     }
     Views: {
+      projects_directory: {
+        Row: {
+          assignment_target_ninku: number | null
+          bar_color: string | null
+          created_at: string | null
+          display_order: number | null
+          endDate: string | null
+          foreman_worker_id: number | null
+          id: number | null
+          name: string | null
+          order: number | null
+          short_name: string | null
+          show_on_home: boolean | null
+          startDate: string | null
+          status: string | null
+          travel_minutes: number | null
+          work_start_allowed_time: string | null
+        }
+        Insert: {
+          assignment_target_ninku?: number | null
+          bar_color?: string | null
+          created_at?: string | null
+          display_order?: number | null
+          endDate?: string | null
+          foreman_worker_id?: number | null
+          id?: number | null
+          name?: string | null
+          order?: number | null
+          short_name?: string | null
+          show_on_home?: boolean | null
+          startDate?: string | null
+          status?: string | null
+          travel_minutes?: number | null
+          work_start_allowed_time?: string | null
+        }
+        Update: {
+          assignment_target_ninku?: number | null
+          bar_color?: string | null
+          created_at?: string | null
+          display_order?: number | null
+          endDate?: string | null
+          foreman_worker_id?: number | null
+          id?: number | null
+          name?: string | null
+          order?: number | null
+          short_name?: string | null
+          show_on_home?: boolean | null
+          startDate?: string | null
+          status?: string | null
+          travel_minutes?: number | null
+          work_start_allowed_time?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "Projects_foreman_worker_id_fkey"
+            columns: ["foreman_worker_id"]
+            isOneToOne: false
+            referencedRelation: "Workers"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "Projects_foreman_worker_id_fkey"
+            columns: ["foreman_worker_id"]
+            isOneToOne: false
+            referencedRelation: "workers_directory"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      subcontractor_records_directory: {
+        Row: {
+          company_name: string | null
+          date: string | null
+          id: string | null
+          project_id: number | null
+          subcontractor_id: number | null
+          worker_count: number | null
+          worker_name: string | null
+        }
+        Insert: {
+          company_name?: string | null
+          date?: string | null
+          id?: string | null
+          project_id?: number | null
+          subcontractor_id?: number | null
+          worker_count?: number | null
+          worker_name?: string | null
+        }
+        Update: {
+          company_name?: string | null
+          date?: string | null
+          id?: string | null
+          project_id?: number | null
+          subcontractor_id?: number | null
+          worker_count?: number | null
+          worker_name?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "subcontractor_records_subcontractor_id_fkey"
+            columns: ["subcontractor_id"]
+            isOneToOne: false
+            referencedRelation: "Subcontractors"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "subcontractor_records_subcontractor_id_fkey"
+            columns: ["subcontractor_id"]
+            isOneToOne: false
+            referencedRelation: "subcontractors_directory"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "SubcontractorRecords_project_id_fkey"
+            columns: ["project_id"]
+            isOneToOne: false
+            referencedRelation: "Projects"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "SubcontractorRecords_project_id_fkey"
+            columns: ["project_id"]
+            isOneToOne: false
+            referencedRelation: "projects_directory"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      subcontractors_directory: {
+        Row: {
+          active: boolean | null
+          id: number | null
+          name: string | null
+        }
+        Insert: {
+          active?: boolean | null
+          id?: number | null
+          name?: string | null
+        }
+        Update: {
+          active?: boolean | null
+          id?: number | null
+          name?: string | null
+        }
+        Relationships: []
+      }
       v_estimate_category_totals: {
         Row: {
           category_amount: number | null
@@ -1744,6 +2306,7 @@ export type Database = {
           name: string | null
           resignation_date: string | null
           show_in_assignment: boolean | null
+          subcontractor_id: number | null
           worker_type: string | null
         }
         Insert: {
@@ -1752,6 +2315,7 @@ export type Database = {
           name?: string | null
           resignation_date?: string | null
           show_in_assignment?: boolean | null
+          subcontractor_id?: number | null
           worker_type?: string | null
         }
         Update: {
@@ -1760,47 +2324,591 @@ export type Database = {
           name?: string | null
           resignation_date?: string | null
           show_in_assignment?: boolean | null
+          subcontractor_id?: number | null
           worker_type?: string | null
         }
-        Relationships: []
+        Relationships: [
+          {
+            foreignKeyName: "workers_subcontractor_id_fkey"
+            columns: ["subcontractor_id"]
+            isOneToOne: true
+            referencedRelation: "Subcontractors"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "workers_subcontractor_id_fkey"
+            columns: ["subcontractor_id"]
+            isOneToOne: true
+            referencedRelation: "subcontractors_directory"
+            referencedColumns: ["id"]
+          },
+        ]
       }
     }
     Functions: {
+      _approver_name: { Args: { p_declared_name: string }; Returns: string }
+      _assert_staff_linkable: {
+        Args: { p_caller: string; p_lock?: boolean; p_staff_id: number }
+        Returns: {
+          auth_user_id: string | null
+          created_at: string | null
+          id: number
+          is_approver: boolean
+          name: string
+          role: string | null
+        }
+        SetofOptions: {
+          from: "*"
+          to: "office_staff"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
+      _assert_worker_mergeable: {
+        Args: { p_caller: string; p_lock?: boolean; p_worker_id: number }
+        Returns: {
+          address: string | null
+          auth_user_id: string | null
+          birthDate: string | null
+          contactInfo: string | null
+          cpdsNumber: string | null
+          created_at: string
+          display_order: number | null
+          hireDate: string | null
+          id: number
+          kana: string | null
+          lineworks_user_id: string | null
+          name: string | null
+          order: number | null
+          resignation_date: string | null
+          show_in_assignment: boolean
+          stamp_url: string | null
+          subcontractor_id: number | null
+          worker_type: string
+        }
+        SetofOptions: {
+          from: "*"
+          to: "Workers"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
+      _break_overlap_minutes: {
+        Args: { p_date: string; p_from: number; p_to: number; p_worker: string }
+        Returns: number
+      }
+      _calc_early_overtime_hours: {
+        Args: { p_end: string; p_overtime: number; p_start: string }
+        Returns: number
+      }
+      _calc_early_split: {
+        Args: {
+          p_date: string
+          p_end: string
+          p_overtime: number
+          p_project_id: number
+          p_start: string
+        }
+        Returns: Record<string, unknown>
+      }
+      _early_rule_active: { Args: { p_date: string }; Returns: boolean }
+      _early_rule_start_date: { Args: never; Returns: string }
+      _effective_worker: {
+        Args: { p_worker_id: number; p_worker_name: string }
+        Returns: Record<string, unknown>
+      }
+      _is_non_working_day: { Args: { p_date: string }; Returns: boolean }
+      _late_overtime_total: {
+        Args: { p_date: string; p_project_id: number; p_worker_name: string }
+        Returns: number
+      }
+      _leave_part: { Args: { p_title: string }; Returns: string }
+      _leave_weight: { Args: { p_title: string }; Returns: number }
+      _put_worker_departure: {
+        Args: {
+          p_date: string
+          p_departure_time: string
+          p_project_id: number
+          p_worker: string
+        }
+        Returns: number
+      }
+      _refresh_worker_departure: {
+        Args: { p_date: string; p_worker: string }
+        Returns: undefined
+      }
+      _subcontractor_in_ukeoi: {
+        Args: {
+          p_date: string
+          p_project_id: number
+          p_subcontractor_id: number
+        }
+        Returns: boolean
+      }
+      _sync_overtime_approval: {
+        Args: {
+          p_date: string
+          p_project_id: number
+          p_reason: string
+          p_total: number
+          p_worker_name: string
+        }
+        Returns: undefined
+      }
+      _sync_overtime_approval_from_records: {
+        Args: {
+          p_date: string
+          p_project_id: number
+          p_reason: string
+          p_worker_name: string
+        }
+        Returns: undefined
+      }
+      _sync_work_allowance_approval: {
+        Args: {
+          p_date: string
+          p_project_id: number
+          p_task_names: string[]
+          p_worker_name: string
+        }
+        Returns: undefined
+      }
+      _time_minutes: { Args: { p_time: string }; Returns: number }
+      _unapproved_early_total: {
+        Args: { p_date: string; p_project_id: number; p_worker_name: string }
+        Returns: number
+      }
+      _upsert_task_record: {
+        Args: {
+          p_date: string
+          p_project_id: number
+          p_row: Json
+          p_worker_name: string
+        }
+        Returns: number
+      }
+      acknowledge_approvals: {
+        Args: {
+          p_allowance_ids: number[]
+          p_overtime_ids: number[]
+          p_worker_id: number
+          p_worker_name: string
+        }
+        Returns: undefined
+      }
+      add_project_task: {
+        Args: {
+          p_name: string
+          p_order: number
+          p_project_id: number
+          p_worker_id: number
+          p_worker_name?: string
+        }
+        Returns: {
+          created_at: string
+          endDate: string | null
+          estimated_amount: number
+          id: number
+          name: string | null
+          order: number | null
+          progress_percentage: number | null
+          projectId: number | null
+          serviceMasterId: number | null
+          startDate: string | null
+          status: string | null
+          target_hours: number | null
+        }
+        SetofOptions: {
+          from: "*"
+          to: "ProjectTasks"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
       approve_estimate: { Args: { p_estimate_id: number }; Returns: undefined }
+      approve_overtime: {
+        Args: {
+          p_approver_name: string
+          p_approver_worker_id: number
+          p_expected_hours?: number
+          p_expected_updated_at?: string
+          p_id: number
+        }
+        Returns: undefined
+      }
+      approve_work_allowance: {
+        Args: {
+          p_approver_name: string
+          p_approver_worker_id: number
+          p_expected_task_names?: string[]
+          p_expected_updated_at?: string
+          p_id: number
+        }
+        Returns: undefined
+      }
+      assert_can_delete_worker: {
+        Args: { p_caller: string; p_lock?: boolean; p_worker_id: number }
+        Returns: {
+          address: string | null
+          auth_user_id: string | null
+          birthDate: string | null
+          contactInfo: string | null
+          cpdsNumber: string | null
+          created_at: string
+          display_order: number | null
+          hireDate: string | null
+          id: number
+          kana: string | null
+          lineworks_user_id: string | null
+          name: string | null
+          order: number | null
+          resignation_date: string | null
+          show_in_assignment: boolean
+          stamp_url: string | null
+          subcontractor_id: number | null
+          worker_type: string
+        }
+        SetofOptions: {
+          from: "*"
+          to: "Workers"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
+      assert_can_manage_staff_login: {
+        Args: { p_caller: string; p_lock?: boolean; p_staff_id: number }
+        Returns: {
+          auth_user_id: string | null
+          created_at: string | null
+          id: number
+          is_approver: boolean
+          name: string
+          role: string | null
+        }
+        SetofOptions: {
+          from: "*"
+          to: "office_staff"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
+      assert_can_manage_worker_login: {
+        Args: { p_caller: string; p_lock?: boolean; p_worker_id: number }
+        Returns: {
+          address: string | null
+          auth_user_id: string | null
+          birthDate: string | null
+          contactInfo: string | null
+          cpdsNumber: string | null
+          created_at: string
+          display_order: number | null
+          hireDate: string | null
+          id: number
+          kana: string | null
+          lineworks_user_id: string | null
+          name: string | null
+          order: number | null
+          resignation_date: string | null
+          show_in_assignment: boolean
+          stamp_url: string | null
+          subcontractor_id: number | null
+          worker_type: string
+        }
+        SetofOptions: {
+          from: "*"
+          to: "Workers"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
+      assert_can_merge_worker_into_staff: {
+        Args: {
+          p_caller: string
+          p_lock?: boolean
+          p_staff_id: number
+          p_worker_id: number
+        }
+        Returns: {
+          address: string | null
+          auth_user_id: string | null
+          birthDate: string | null
+          contactInfo: string | null
+          cpdsNumber: string | null
+          created_at: string
+          display_order: number | null
+          hireDate: string | null
+          id: number
+          kana: string | null
+          lineworks_user_id: string | null
+          name: string | null
+          order: number | null
+          resignation_date: string | null
+          show_in_assignment: boolean
+          stamp_url: string | null
+          subcontractor_id: number | null
+          worker_type: string
+        }
+        SetofOptions: {
+          from: "*"
+          to: "Workers"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
+      confirm_subcontract_contract: {
+        Args: { p_contract_id: string; p_unit_price: number }
+        Returns: number
+      }
+      count_unread_password_change_logs: { Args: never; Returns: number }
       current_staff_role: { Args: never; Returns: string }
+      current_worker_id: { Args: never; Returns: number }
+      current_worker_name: { Args: never; Returns: string }
+      delete_project: { Args: { p_project_id: number }; Returns: undefined }
+      delete_staff_with_login: {
+        Args: { p_caller: string; p_staff_id: number }
+        Returns: string
+      }
+      delete_worker_project_day: {
+        Args: { p_date: string; p_project_id: number; p_worker_name: string }
+        Returns: undefined
+      }
+      delete_worker_with_login: {
+        Args: { p_caller: string; p_worker_id: number }
+        Returns: string
+      }
+      disable_schedule_share: { Args: never; Returns: undefined }
+      get_my_login_id: { Args: never; Returns: string }
+      get_my_worker: {
+        Args: never
+        Returns: {
+          display_order: number
+          id: number
+          name: string
+          worker_type: string
+        }[]
+      }
       get_next_estimate_seq: { Args: { date_prefix: string }; Returns: string }
+      get_office_staff_emails: {
+        Args: never
+        Returns: {
+          email: string
+          staff_id: number
+        }[]
+      }
+      get_office_staff_login_ids: {
+        Args: never
+        Returns: {
+          legacy_email: string
+          login_id: string
+          staff_id: number
+        }[]
+      }
+      get_project_ninku_summary: {
+        Args: { p_as_of: string; p_project_ids?: number[] }
+        Returns: {
+          consumed_ninku: number
+          project_id: number
+          target_ninku: number
+        }[]
+      }
+      get_project_subcontract_cost: {
+        Args: {
+          p_project_id: number
+          p_worker_id: number
+          p_worker_name: string
+        }
+        Returns: number
+      }
+      get_public_schedule: {
+        Args: { p_end: string; p_key: string; p_start: string }
+        Returns: Json
+      }
       get_substitute_holiday_candidates: {
-        Args: { p_worker_id: number; p_worker_name: string; p_date: string }
-        Returns: { work_date: string; remaining: number }[]
+        Args: { p_date: string; p_worker_id: number; p_worker_name: string }
+        Returns: {
+          remaining: number
+          work_date: string
+        }[]
+      }
+      get_task_record_presence: {
+        Args: { p_end: string; p_start: string }
+        Returns: {
+          date: string
+          project_id: number
+          worker_name: string
+        }[]
+      }
+      get_worker_login_ids: {
+        Args: never
+        Returns: {
+          banned: boolean
+          linked_staff_id: number
+          login_id: string
+          worker_id: number
+        }[]
       }
       is_admin: { Args: never; Returns: boolean }
       is_approver_staff: { Args: never; Returns: boolean }
+      is_declared_foreman: {
+        Args: {
+          p_project_id: number
+          p_worker_id: number
+          p_worker_name: string
+        }
+        Returns: boolean
+      }
+      is_declared_worker: {
+        Args: { p_worker_id: number; p_worker_name: string }
+        Returns: boolean
+      }
+      is_office_or_admin: { Args: never; Returns: boolean }
+      is_personal_worker: { Args: never; Returns: boolean }
+      is_project_foreman: {
+        Args: { p_project_id: number; p_worker_id: number }
+        Returns: boolean
+      }
+      is_resigned: { Args: { p_resignation_date: string }; Returns: boolean }
       is_staff: { Args: never; Returns: boolean }
+      is_subcontractor_worker: {
+        Args: { p_worker_id: number }
+        Returns: boolean
+      }
+      is_system_admin: { Args: never; Returns: boolean }
+      link_office_staff_auth_user: {
+        Args: { p_auth_user_id: string; p_staff_id: number }
+        Returns: undefined
+      }
+      link_staff_login: {
+        Args: { p_auth_user_id: string; p_caller: string; p_staff_id: number }
+        Returns: undefined
+      }
+      link_worker_login: {
+        Args: { p_auth_user_id: string; p_caller: string; p_worker_id: number }
+        Returns: undefined
+      }
+      link_worker_to_staff_login: {
+        Args: { p_caller: string; p_staff_id: number; p_worker_id: number }
+        Returns: undefined
+      }
+      log_admin_password_reset: {
+        Args: {
+          p_caller: string
+          p_forwarded_for?: string
+          p_ip_address?: string
+          p_staff_id: number
+          p_user_agent?: string
+        }
+        Returns: undefined
+      }
+      log_admin_worker_password_reset: {
+        Args: {
+          p_caller: string
+          p_forwarded_for?: string
+          p_ip_address?: string
+          p_user_agent?: string
+          p_worker_id: number
+        }
+        Returns: undefined
+      }
+      log_password_change: { Args: { p_kind?: string }; Returns: undefined }
+      login_id_email_domain: { Args: never; Returns: string }
+      login_id_from_email: { Args: { p_email: string }; Returns: string }
+      mark_password_change_logs_read: {
+        Args: { p_until: string }
+        Returns: undefined
+      }
+      merge_worker_login_into_staff: {
+        Args: {
+          p_caller: string
+          p_expected_auth_user_id: string
+          p_staff_id: number
+          p_worker_id: number
+        }
+        Returns: string
+      }
+      my_foreman_project_ids: { Args: never; Returns: number[] }
+      normalize_company_name: { Args: { p_name: string }; Returns: string }
       overwrite_paste: { Args: { paste_data: Json }; Returns: undefined }
       purge_expired_estimates: { Args: never; Returns: number }
+      recalc_project_early_overtime: {
+        Args: { p_dry_run?: boolean; p_from_date: string; p_project_id: number }
+        Returns: Json
+      }
+      regenerate_schedule_share_token: { Args: never; Returns: string }
       restore_estimate: { Args: { p_estimate_id: number }; Returns: undefined }
       return_estimate: {
         Args: { p_estimate_id: number; p_reason: string }
         Returns: undefined
       }
-      save_worker_day_leave: {
-        Args: { p_worker_id: number; p_worker_name: string; p_date: string; p_entries: Json }
-        Returns: Json
-      }
+      save_daily_report: { Args: { p_payload: Json }; Returns: Json }
       save_estimate_items_v2: {
         Args: { p_estimate_id: number; p_items: Json; p_sheets: Json }
         Returns: Json
       }
       save_estimate_v3: {
         Args: {
-          p_estimate_id: number | null
+          p_approver_staff_id?: number
+          p_estimate_id: number
           p_header: Json
-          p_sheets: Json
           p_items: Json
+          p_sheets: Json
           p_submit?: boolean
-          p_approver_staff_id?: number | null
         }
         Returns: Json
+      }
+      save_worker_day_leave: {
+        Args: {
+          p_date: string
+          p_entries: Json
+          p_worker_id: number
+          p_worker_name: string
+        }
+        Returns: Json
+      }
+      save_worker_departure: {
+        Args: {
+          p_date: string
+          p_departure_time: string
+          p_expected_updated_at?: string
+          p_project_id: number
+          p_worker_name: string
+        }
+        Returns: Json
+      }
+      search_estimate_item_suggestions: {
+        Args: { p_limit?: number; p_query: string }
+        Returns: {
+          last_used: string
+          name: string
+          spec: string
+          unit: string
+          unit_price: number
+          use_count: number
+        }[]
+      }
+      staff_id_for_auth_user: {
+        Args: { p_auth_user_id: string }
+        Returns: number
+      }
+      sync_password_fingerprint: {
+        Args: { p_auth_user_id: string }
+        Returns: undefined
+      }
+      unlink_worker_login: {
+        Args: { p_caller: string; p_worker_id: number }
+        Returns: string
+      }
+      worker_ban_state: {
+        Args: { p_caller: string; p_worker_id: number }
+        Returns: {
+          auth_user_id: string
+          shared: boolean
+          should_ban: boolean
+        }[]
+      }
+      worker_id_for_auth_user: {
+        Args: { p_auth_user_id: string }
+        Returns: number
       }
     }
     Enums: {
@@ -1930,6 +3038,9 @@ export type CompositeTypes<
     : never
 
 export const Constants = {
+  graphql_public: {
+    Enums: {},
+  },
   public: {
     Enums: {},
   },

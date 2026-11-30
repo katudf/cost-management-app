@@ -113,6 +113,26 @@ const DashboardTab = ({
                                 </td>
                             </tr>
                         ))}
+                        {summaryData.travel && (
+                            // 遠方の現場への移動（早出）。目標・見積は無く、実績と労務費だけ。進捗率には入れない
+                            <tr className="border-b bg-slate-50/60">
+                                <td className="p-4">
+                                    <div className="font-bold text-sm">移動（早出）</div>
+                                    <div className="text-[10px] text-slate-400">会社出発から現場での作業開始まで</div>
+                                </td>
+                                <td className="p-4 text-right text-slate-300">-</td>
+                                <td className="p-4">
+                                    <div className="text-[10px] text-slate-500 tracking-tighter">目標: -</div>
+                                    <div className="font-mono font-bold text-slate-700">{summaryData.travel.actual}h <span className="text-[10px] font-normal">（{summaryData.travel.actualNinku}人工）</span></div>
+                                </td>
+                                <td className="p-4 text-xs text-slate-400">進捗の対象外</td>
+                                <td className="p-4 text-center text-slate-300">-</td>
+                                <td className="p-4 text-right">
+                                    <div className="font-black text-red-600">¥{Math.round(summaryData.travel.cost).toLocaleString()}</div>
+                                    <div className="text-[9px] text-slate-400 font-bold">労務費</div>
+                                </td>
+                            </tr>
+                        )}
                     </tbody>
                 </table>
             </div>
