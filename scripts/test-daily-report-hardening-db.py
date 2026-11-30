@@ -458,4 +458,200 @@ check('anon cannot read projects_directory', lambda: run(
 check('_touch_updated_at stays internal', lambda: expect(
     admin_sql("SELECT has_function_privilege('authenticated', 'public._touch_updated_at()', 'EXECUTE')"), 'f', 'internal'))
 
+# =========================================================
+# M3: RLS を絞る（DB-1・DB-2・DB-9）
+# =========================================================
+M3 = 'supabase/migrations/20261120020000_daily_report_rls_tighten.sql'
+for file in ['tests/db/daily-report-rls-fixture.sql',
+             'supabase/migrations/20261112020000_ninku_exclude_subcontractors.sql']:
+    result = raw((root / file).read_text(encoding='utf-8'))
+    assert result.returncode == 0, (file, result.stderr)
+
+# 田中（現場A の職長）の承認申請を、職長のいない現場B に足す（鈴木からは見えなくなるはずの行）
+admin_sql("INSERT INTO \"OvertimeApprovals\" (id, project_id, worker_name, date, status, requested_hours, updated_at) "
+          "VALUES (21, 2, '田中 太郎', '2026-11-21', 'pending', 1, now())")
+admin_sql("INSERT INTO \"WorkerDailyBreakSettings\" (worker_name, date, break_durations) "
+          "VALUES ('田中 太郎', '2026-11-25', '[30, 60, 30]')")
+
+
+def count_where(table, where):
+    return admin_sql(f'SELECT count(*) FROM "{table}" WHERE {where}')
+
+
+# M3 の前: 作業員が他人の日報を読み、書き換えられる（塞ぐ穴の確認）
+check('before M3: a worker can read and rewrite another worker report', lambda: (
+    expect(run(f'SELECT count(*) FROM "TaskRecords" WHERE id = {R_TANAKA}', SUZUKI), '1', 'read'),
+    expect(run(f'UPDATE "TaskRecords" SET note = note WHERE id = {R_TANAKA} RETURNING id', SUZUKI), str(R_TANAKA), 'write'),
+    expect(run('SELECT count(*) FROM "Projects" WHERE "estimatedAmount" IS NOT NULL', SUZUKI), '3', 'amounts'))[-1])
+
+m3_sql = (root / M3).read_text(encoding='utf-8')
+
+
+def m3_applies():
+    result = raw(m3_sql)
+    expect(result.returncode, 0, result.stderr)
+
+
+check('M3 applies', m3_applies)
+check('M3 is re-runnable', m3_applies)
+
+# ---------- TaskRecords（DB-1・DB-2） ----------
+check('worker reads only own rows and rows of projects they lead', lambda: (
+    expect(run('SELECT count(*) FROM "TaskRecords"', SUZUKI),
+           count_where('TaskRecords', "btrim(worker_name) = '鈴木 次郎' OR project_id = 3"), 'suzuki'),
+    expect(run(f'SELECT count(*) FROM "TaskRecords" WHERE id = {R_TANAKA}', SUZUKI), '0', 'not tanaka'))[-1])
+check('foreman reads every row of their project', lambda: (
+    expect(run('SELECT count(*) FROM "TaskRecords" WHERE project_id = 1', TANAKA),
+           count_where('TaskRecords', 'project_id = 1'), 'all of project A'),
+    expect(run('SELECT count(*) FROM "TaskRecords"', TANAKA),
+           count_where('TaskRecords', "btrim(worker_name) = '田中 太郎' OR project_id = 1"), 'own + led'))[-1])
+check('worker cannot update or delete any row directly', lambda: (
+    expect(run(f'UPDATE "TaskRecords" SET note = \'x\' WHERE id IN ({R_TANAKA}, {R_A}) RETURNING id', SUZUKI), '', 'update'),
+    expect(run(f'DELETE FROM "TaskRecords" WHERE id IN ({R_TANAKA}, {R_A}) RETURNING id', SUZUKI), '', 'delete'),
+    expect(count_where('TaskRecords', f'id IN ({R_TANAKA}, {R_A})'), '2', 'kept'))[-1])
+check('worker cannot insert a row directly (even their own)', lambda: run(
+    f"INSERT INTO \"TaskRecords\" (project_id, project_task_id, date, worker_name, hours) "
+    f"VALUES (1, 1, '{D}', '鈴木 次郎', 1)", SUZUKI, fail='row-level security'))
+check('viewer and unlinked logins read no report', lambda: (
+    expect(run('SELECT count(*) FROM "TaskRecords"', VIEWER), '0', 'viewer'),
+    expect(run('SELECT count(*) FROM "TaskRecords"', SPARE), '0', 'spare'))[-1])
+check('office still reads and writes every row', lambda: (
+    expect(run('SELECT count(*) FROM "TaskRecords"', OFFICE), count_where('TaskRecords', 'true'), 'read'),
+    expect(run(f'UPDATE "TaskRecords" SET note = \'office\' WHERE id = {R_TANAKA} RETURNING id', OFFICE), str(R_TANAKA), 'write'))[-1])
+check('worker still saves through the RPC', lambda: (
+    save_payload(SUZUKI, payload(1, inserts=[{'project_task_id': 1, 'hours': 2}], break_durations=[30, 60, 30])),
+    expect(count_where('TaskRecords', f"worker_name = '鈴木 次郎' AND date = '{D}' AND hours = 2"), '1', 'saved'))[-1])
+check('presence still shows everyone for the chart', lambda: expect(
+    run("SELECT string_agg(DISTINCT worker_name, ',' ORDER BY worker_name) "
+        "FROM get_task_record_presence('2026-11-24', '2026-11-25')", SUZUKI), '田中 太郎,鈴木 次郎', 'names'))
+
+# ---------- 承認申請（DB-2） ----------
+check('worker reads only own approvals', lambda: (
+    expect(run('SELECT count(*) FROM "OvertimeApprovals"', SUZUKI),
+           count_where('OvertimeApprovals', "btrim(worker_name) = '鈴木 次郎' OR project_id = 3"), 'overtime'),
+    expect(run('SELECT count(*) FROM "OvertimeApprovals" WHERE id = 21', SUZUKI), '0', 'not tanaka'),
+    expect(run('SELECT count(*) FROM "WorkAllowanceApprovals"', SUZUKI),
+           count_where('WorkAllowanceApprovals', "btrim(worker_name) = '鈴木 次郎' OR project_id = 3"), 'allowance'))[-1])
+check('foreman reads approvals of their project', lambda: (
+    expect(run('SELECT count(*) FROM "OvertimeApprovals" WHERE project_id = 1', TANAKA),
+           count_where('OvertimeApprovals', 'project_id = 1'), 'overtime'),
+    expect(run('SELECT count(*) FROM "WorkAllowanceApprovals" WHERE project_id = 1', TANAKA),
+           count_where('WorkAllowanceApprovals', 'project_id = 1'), 'allowance'))[-1])
+check('worker still cannot write approvals', lambda: expect(
+    run("UPDATE \"OvertimeApprovals\" SET status = 'approved' WHERE id = 1 RETURNING id", TANAKA), '', 'no write'))
+
+# ---------- 休憩設定（DB-1） ----------
+check('worker reads only own break settings', lambda: (
+    expect(run('SELECT string_agg(DISTINCT worker_name, \',\') FROM "WorkerDailyBreakSettings"', SUZUKI), '鈴木 次郎', 'own'),
+    expect(run('SELECT count(*) FROM "WorkerDailyBreakSettings" WHERE worker_name = \'田中 太郎\'', SUZUKI), '0', 'other'))[-1])
+check('old client can still upsert own break settings (temporary policy)', lambda: (
+    run("INSERT INTO \"WorkerDailyBreakSettings\" (worker_name, date, break_durations) VALUES ('鈴木 次郎', '2026-11-27', '[0, 60, 30]') "
+        "ON CONFLICT (worker_name, date) DO UPDATE SET break_durations = EXCLUDED.break_durations", SUZUKI),
+    run("INSERT INTO \"WorkerDailyBreakSettings\" (worker_name, date, break_durations) VALUES ('鈴木 次郎', '2026-11-27', '[15, 60, 15]') "
+        "ON CONFLICT (worker_name, date) DO UPDATE SET break_durations = EXCLUDED.break_durations", SUZUKI),
+    expect(count_where('WorkerDailyBreakSettings', "worker_name = '鈴木 次郎' AND date = '2026-11-27' "
+                       "AND break_durations = '[15, 60, 15]'"), '1', 'upserted'))[-1])
+check('worker cannot write another worker break settings', lambda: (
+    run("INSERT INTO \"WorkerDailyBreakSettings\" (worker_name, date, break_durations) VALUES ('田中 太郎', '2026-11-28', '[]')",
+        SUZUKI, fail='row-level security'),
+    expect(run("UPDATE \"WorkerDailyBreakSettings\" SET break_durations = '[]' WHERE worker_name = '田中 太郎' RETURNING date",
+               SUZUKI), '', 'no update'),
+    expect(run("DELETE FROM \"WorkerDailyBreakSettings\" WHERE worker_name = '鈴木 次郎' RETURNING date", SUZUKI), '', 'no delete'))[-1])
+check('office still writes break settings', lambda: run(
+    "UPDATE \"WorkerDailyBreakSettings\" SET break_durations = '[30, 60, 30]' WHERE worker_name = '田中 太郎' RETURNING date", OFFICE))
+
+# ---------- 現場（DB-9） ----------
+check('worker and viewer cannot read Projects base table', lambda: (
+    expect(run('SELECT count(*) FROM "Projects"', SUZUKI), '0', 'worker'),
+    expect(run('SELECT count(*) FROM "Projects"', VIEWER), '0', 'viewer'),
+    expect(run('SELECT count(*) FROM "Projects"', OFFICE), '3', 'office'))[-1])
+check('projects_directory still lists every project with target ninku', lambda: (
+    expect(run('SELECT count(*) FROM projects_directory', SUZUKI), '3', 'worker'),
+    expect(run('SELECT count(*) FROM projects_directory', VIEWER), '3', 'viewer'),
+    expect(run('SELECT assignment_target_ninku FROM projects_directory WHERE id = 1', SUZUKI), '10', 'target'))[-1])
+NINKU = "SELECT project_id||':'||consumed_ninku::numeric(10,2)||':'||coalesce(target_ninku::text, '-') " \
+        "FROM get_project_ninku_summary('2026-11-30', ARRAY[1]::bigint[])"
+check('ninku summary still works for a worker (reads projects_directory)', lambda: (
+    expect(run(NINKU, SUZUKI), '1:3.50:10', 'worker'),
+    expect(run(NINKU, OFFICE), '1:3.50:10', 'office'),
+    expect(run(NINKU, VIEWER), '1:3.50:10', 'viewer'))[-1])
+check('ninku summary shows nothing to unlinked logins', lambda: expect(run(NINKU, SPARE), '', 'spare'))
+
+# =========================================================
+# M4: 作業員の画面からの保存・承認で、版と「画面で見た値」を必須にする
+# =========================================================
+M4 = 'supabase/migrations/20261120030000_daily_report_enforce.sql'
+m4_sql = (root / M4).read_text(encoding='utf-8')
+
+
+def m4_applies():
+    result = raw(m4_sql)
+    expect(result.returncode, 0, result.stderr)
+
+
+check('M4 applies', m4_applies)
+check('M4 is re-runnable', m4_applies)
+
+D4 = '2026-11-29'
+
+
+def p4(**extra):
+    return {'project_id': 1, 'date': D4, 'worker_id': 2, 'worker_name': '鈴木 次郎',
+            'inserts': [{'project_task_id': 1, 'hours': 1}], **extra}
+
+
+check('old worker screen without versions is refused and nothing is saved', lambda: (
+    save_payload(SUZUKI, p4(break_durations=[30, 60, 30]), fail='画面が古いため送信できません'),
+    save_payload(SUZUKI, p4(expected_versions={}), fail='画面が古いため送信できません'),
+    save_payload(SUZUKI, p4(expected_versions=[], break_durations=[30, 60, 30]), fail='画面が古いため送信できません'),
+    expect(count_where('TaskRecords', f"date = '{D4}'"), '0', 'nothing saved'))[-1])
+check('new worker screen saves', lambda: (
+    save_payload(SUZUKI, p4(expected_versions={}, break_durations=[30, 60, 30])),
+    expect(count_where('TaskRecords', f"date = '{D4}'"), '1', 'saved'))[-1])
+check('office proxy input is not required to send versions', lambda: save_payload(
+    OFFICE, {'project_id': 2, 'date': D4, 'worker_id': 5, 'worker_name': '未発行 五郎',
+             'inserts': [{'project_task_id': 2, 'hours': 1}]}))
+check('worker can no longer write own break settings directly', lambda: (
+    run("INSERT INTO \"WorkerDailyBreakSettings\" (worker_name, date, break_durations) VALUES ('鈴木 次郎', '2026-11-30', '[]')",
+        SUZUKI, fail='row-level security'),
+    expect(run("UPDATE \"WorkerDailyBreakSettings\" SET break_durations = '[]' WHERE worker_name = '鈴木 次郎' RETURNING date",
+               SUZUKI), '', 'no update'),
+    expect(run('SELECT count(*) > 0 FROM "WorkerDailyBreakSettings"', SUZUKI), 't', 'still reads own'))[-1])
+
+admin_sql("INSERT INTO \"OvertimeApprovals\" (id, project_id, worker_name, date, status, requested_hours, updated_at) VALUES "
+          "(31, 1, '鈴木 次郎', '2026-11-15', 'pending', 2, now()), "
+          "(32, 1, '鈴木 次郎', '2026-11-16', 'pending', 1, NULL), "
+          "(33, 1, '鈴木 次郎', '2026-11-17', 'pending', 1, now())")
+admin_sql("INSERT INTO \"WorkAllowanceApprovals\" (id, project_id, worker_name, date, status, task_names, updated_at) VALUES "
+          "(31, 1, '鈴木 次郎', '2026-11-15', 'pending', ARRAY['塗装'], now())")
+
+
+def updated(table, row_id):
+    return admin_sql(f'SELECT updated_at FROM "{table}" WHERE id = {row_id}')
+
+
+check('old foreman screen (3 arguments) cannot approve', lambda: (
+    run("SELECT approve_overtime(31, '田中 太郎', 1)", TANAKA, fail='画面が古いため承認できません'),
+    run("SELECT approve_overtime(31, '田中 太郎', 1, 2)", TANAKA, fail='画面が古いため承認できません'),
+    expect(admin_sql('SELECT status FROM "OvertimeApprovals" WHERE id = 31'), 'pending', 'still pending'))[-1])
+check('foreman approves with the seen hours and updated_at', lambda: (
+    run(f"SELECT approve_overtime(31, '田中 太郎', 1, 2, '{updated('OvertimeApprovals', 31)}')", TANAKA),
+    expect(admin_sql('SELECT status FROM "OvertimeApprovals" WHERE id = 31'), 'approved', 'approved'))[-1])
+check('a request without updated_at can be approved with the seen hours only', lambda: (
+    run("SELECT approve_overtime(32, '田中 太郎', 1, 1)", TANAKA),
+    expect(admin_sql('SELECT status FROM "OvertimeApprovals" WHERE id = 32'), 'approved', 'approved'))[-1])
+check('office approval does not need the seen values', lambda: (
+    run("SELECT approve_overtime(33, '鈴木 次郎', 2)", OFFICE),
+    expect(admin_sql('SELECT status FROM "OvertimeApprovals" WHERE id = 33'), 'approved', 'approved'))[-1])
+check('allowance approval needs the seen task names and updated_at', lambda: (
+    run("SELECT approve_work_allowance(31, '田中 太郎', 1)", TANAKA, fail='画面が古いため承認できません'),
+    run("SELECT approve_work_allowance(31, '田中 太郎', 1, ARRAY['塗装'])", TANAKA, fail='画面が古いため承認できません'),
+    run(f"SELECT approve_work_allowance(31, '田中 太郎', 1, ARRAY['塗装'], '{updated('WorkAllowanceApprovals', 31)}')", TANAKA),
+    expect(admin_sql('SELECT status FROM "WorkAllowanceApprovals" WHERE id = 31'), 'approved', 'approved'))[-1])
+check('M4 keeps the M2 checks (stale versions still conflict)', lambda: run(
+    "SELECT save_daily_report($j$" + json.dumps(p4(expected_versions={str(R_A): '2000-01-01T00:00:00+00:00'},
+                                                   updates=[{'id': R_A, 'data': {'hours': 1}}],
+                                                   break_durations=[30, 60, 30], date=D)) + "$j$::jsonb)",
+    SUZUKI, fail='他の人が先に'))
+
 print(f'{len(passed)} daily-report hardening DB regressions passed; isolated database: {database}')

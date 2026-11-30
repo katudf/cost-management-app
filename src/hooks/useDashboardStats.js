@@ -34,7 +34,7 @@ export function useDashboardStats({ projects, activeProject, hourlyWage }) {
     }, [projects]);
 
     const summaryData = useMemo(() => {
-        if (!activeProject || !activeProject.masterData) return { items: [], totalActual: 0, totalTarget: 0, totalActualNinku: 0, totalTargetNinku: 0, totalPredictedProfitLoss: 0, subcontractorCost: 0 };
+        if (!activeProject || !activeProject.masterData) return { items: [], travel: null, totalActual: 0, totalTarget: 0, totalActualNinku: 0, totalTargetNinku: 0, totalPredictedProfitLoss: 0, subcontractorCost: 0 };
         const items = activeProject.masterData.map(m => {
             const taskRecords = activeProject.records.filter(r => r.taskId === m.id);
             const actual = taskRecords.reduce((sum, r) => sum + Number(r.hours), 0);
@@ -51,9 +51,18 @@ export function useDashboardStats({ projects, activeProject, hourlyWage }) {
             return { ...m, actual, actualNinku, actualNinkuExact, progress, variance, predictedProfitLoss, status: variance < -5 ? 'danger' : variance < 0 ? 'warning' : 'ok' };
         });
 
-        const totalActual = items.reduce((sum, i) => sum + i.actual, 0);
+        // 遠方の現場への移動（早出）。工種には割り振らず、最後の行として出す（進捗率には入れない）
+        const departures = activeProject.departures || [];
+        const travelHours = Math.round(departures.reduce((sum, d) => sum + (Number(d.travel_hours) || 0), 0) * 100) / 100;
+        const travelNinkuExact = departures.reduce((sum, d) => sum + calculateNinkuExact(Number(d.travel_hours) || 0, d.date), 0);
+        const travelCost = travelHours * (Number(hourlyWage) || 0);
+        const travel = travelHours > 0
+            ? { actual: travelHours, actualNinku: roundNinku(travelNinkuExact), cost: travelCost }
+            : null;
+
+        const totalActual = Math.round((items.reduce((sum, i) => sum + i.actual, 0) + travelHours) * 100) / 100;
         const totalTarget = items.reduce((sum, i) => sum + i.target, 0);
-        const totalActualNinku = roundNinku(items.reduce((sum, i) => sum + i.actualNinkuExact, 0));
+        const totalActualNinku = roundNinku(items.reduce((sum, i) => sum + i.actualNinkuExact, 0) + travelNinkuExact);
         // 目標(target)は見積/計画上の合計時間であり日付を持たないため、季節デフォルト(getSeasonConfig(null))で換算する
         const totalTargetNinku = calculateNinku(totalTarget, null);
         const totalPredictedProfitLoss = items.reduce((sum, i) => sum + i.predictedProfitLoss, 0);
@@ -61,11 +70,12 @@ export function useDashboardStats({ projects, activeProject, hourlyWage }) {
 
         return {
             items,
+            travel,
             totalActual,
             totalTarget,
             totalActualNinku,
             totalTargetNinku,
-            totalPredictedProfitLoss: totalPredictedProfitLoss - subcontractorCost,
+            totalPredictedProfitLoss: totalPredictedProfitLoss - subcontractorCost - travelCost,
             subcontractorCost
         };
     }, [activeProject, hourlyWage]);

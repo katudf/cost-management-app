@@ -3,9 +3,18 @@ import { supabase } from '../lib/supabase';
 import { fetchAllPages } from '../lib/fetchAllPages';
 import { PROJECT_STATUS } from '../utils/constants';
 import { fetchSystemSettings, DEFAULT_HOURLY_WAGE } from './useSystemSettings';
+import { fetchDeparturesByProjects } from './useWorkerDepartures';
 
 // マイグレーション（20261112000000）の適用前は契約テーブルが無い（42P01）。その間は契約なし（全記録を常用）として動かす。
 const isMissingTable = (error) => error?.code === '42P01' || error?.code === 'PGRST205';
+
+// 工事基本設定の早出の条件（docs/specs/early-overtime-travel.md）
+const projectEarlyFields = (p) => ({
+    site_address: p.site_address || '',
+    site_distance_km: p.site_distance_km ?? null,
+    travel_minutes: p.travel_minutes ?? null,
+    work_start_allowed_time: p.work_start_allowed_time ? String(p.work_start_allowed_time).slice(0, 5) : null,
+});
 
 export function useSupabaseData(showToast) {
     const [projects, setProjects] = useState([]);
@@ -63,6 +72,7 @@ export function useSupabaseData(showToast) {
             let rData = [];
             let sData = [];
             let ctData = [];
+            let dData = [];
 
             if (activeProjectIds.length > 0) {
                 // 工種・協力業者も、現場が増えると取得上限（1000件）を超えるため全件取得する
@@ -101,6 +111,14 @@ export function useSupabaseData(showToast) {
                     .order('created_at', { ascending: true }));
                 if (ctError && !isMissingTable(ctError)) throw ctError;
                 ctData = contracts || [];
+
+                // 遠方の現場の出発時間（原価の「移動（早出）」）。読めなくても一覧は出す
+                try {
+                    dData = await fetchDeparturesByProjects(activeProjectIds);
+                } catch (e) {
+                    console.error('出発時間の取得エラー:', e);
+                    if (showToast) showToast('会社出発時間を読み込めませんでした。損益の「移動（早出）」が含まれていません。', 'error');
+                }
             }
 
             // system_settings へのアクセスは useSystemSettings.js に集約している
@@ -130,7 +148,9 @@ export function useSupabaseData(showToast) {
                         endDate: p.endDate || null,
                         bar_color: p.bar_color || null,
                         show_on_home: p.show_on_home ?? true,
+                        ...projectEarlyFields(p),
                         masterData: [],
+                        departures: [],
                         records: [],
                         progressData: {},
                         subcontractors: [],
@@ -162,6 +182,7 @@ export function useSupabaseData(showToast) {
                     hours: r.hours || 0,
                     overtime_hours: r.overtime_hours || 0,
                     early_overtime_hours: r.early_overtime_hours || 0,
+                    early_unapproved_hours: r.early_unapproved_hours || 0,
                     note: r.note || ''
                 }));
 
@@ -181,7 +202,9 @@ export function useSupabaseData(showToast) {
                     endDate: p.endDate || null,
                     bar_color: p.bar_color || null,
                     show_on_home: p.show_on_home ?? true,
+                    ...projectEarlyFields(p),
                     masterData,
+                    departures: (dData || []).filter(d => d.project_id === p.id),
                     records,
                     progressData,
                     subcontractors: mySubcontractors,
@@ -291,11 +314,19 @@ export function useSupabaseData(showToast) {
                 hours: r.hours || 0,
                 overtime_hours: r.overtime_hours || 0,
                 early_overtime_hours: r.early_overtime_hours || 0,
+                    early_unapproved_hours: r.early_unapproved_hours || 0,
                 note: r.note || ''
             }));
 
             const subcontractors = sData || [];
             const subcontractContracts = ctData || [];
+            let departures = [];
+            try {
+                departures = await fetchDeparturesByProjects([projectId]);
+            } catch (e) {
+                console.error('出発時間の取得エラー:', e);
+                if (showToast) showToast('会社出発時間を読み込めませんでした。損益の「移動（早出）」が含まれていません。', 'error');
+            }
 
             // projects ステートの更新
             setProjects(prev => prev.map(p => {
@@ -307,6 +338,7 @@ export function useSupabaseData(showToast) {
                         progressData,
                         subcontractors,
                         subcontractContracts,
+                        departures,
                         _isLoaded: true
                     };
                 }

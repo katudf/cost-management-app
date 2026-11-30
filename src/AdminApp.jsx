@@ -1,11 +1,13 @@
 import React, { useState, useMemo, useEffect, useCallback, useRef } from 'react';
 import { useSupabaseData } from './hooks/useSupabaseData';
+import { fetchDeparturesByProjects } from './hooks/useWorkerDepartures';
 import { useProjects } from './hooks/useProjects';
 import { useWorkers } from './hooks/useWorkers';
 import { useSubcontractors } from './hooks/useSubcontractors';
 import { useDashboardStats } from './hooks/useDashboardStats';
 
 import { useToast } from './components/Toast';
+import { useConfirm } from './components/ConfirmProvider';
 import { useAuth } from './hooks/useAuth';
 import { usePasswordChangeLogUnread } from './hooks/usePasswordChangeLogs';
 import LoginScreen from './components/auth/LoginScreen';
@@ -51,6 +53,7 @@ const ImportExcelButton = ({ onClick, className, iconSize = 18 }) => (
 
 const App = () => {
     const { showToast } = useToast();
+    const { confirm } = useConfirm();
     const { isAuthenticated, isLoading: isAuthLoading, currentStaff, currentWorker, signOut, isPasswordRecovery } = useAuth();
     // 作業員・閲覧者のアカウント（同一オリジンでセッション共有）で管理者画面に入れないようにする
     const hasAdminAccess = isAuthenticated && canUseAdminApp(currentStaff?.role);
@@ -485,6 +488,46 @@ const App = () => {
         } catch (e) {
             console.error(e);
             showToast(e?.message || 'PDF出力中にエラーが発生しました。', 'error');
+        } finally {
+            setIsLoading(false);
+        }
+    };
+
+    // PDF保存（印刷画面を通さずにPDFファイルをダウンロード）
+    const downloadWorkerReportPDFFile = async () => {
+        const modalVal = workerOps.exportModalWorker;
+        if (!modalVal || !exportWeekStart) return;
+        const workerNames = Array.isArray(modalVal) ? modalVal : [modalVal];
+        setIsLoading(true);
+        try {
+            const days = buildWeekDays(exportWeekStart);
+            const weekPrefix = buildWeekPrefix(exportWeekStart);
+            const [holidayData, workersDataList, { downloadWorkerReportPDF }] = await Promise.all([
+                fetchCompanyHolidays(),
+                fetchWeeklyReportData({ workerNames, days, projects, workers }),
+                // PDF 生成ライブラリは大きいので、使うときに読み込む
+                import('./WorkerReportPDF'),
+            ]);
+            if (workersDataList.length === 0) {
+                showToast('出力できる日報がありません', 'error');
+                return;
+            }
+            const result = await downloadWorkerReportPDF(workersDataList, weekPrefix, holidayData || [], {
+                confirmShare: () => confirm({
+                    title: '日報PDFができました',
+                    message: '共有メニューを開きます。「"ファイル"に保存」を選ぶと保存できます。',
+                    confirmText: '共有メニューを開く',
+                    variant: 'primary',
+                }),
+            });
+            if (result === 'cancelled') return;
+            workerOps.setExportModalWorker(null);
+            if (result === 'downloaded') {
+                showToast(workerNames.length > 1 ? `${workerNames.length}名分の日報PDFを保存しました` : '日報PDFを保存しました', 'success');
+            }
+        } catch (e) {
+            console.error(e);
+            showToast(e?.message || 'PDF保存中にエラーが発生しました。', 'error');
         } finally {
             setIsLoading(false);
         }
@@ -1046,7 +1089,21 @@ const App = () => {
                     onClose={() => workerOps.setExportModalWorker(null)}
                     onExport={exportWorkerReport}
                     onExportPDF={exportWorkerReportPDF}
+                    onDownloadPDF={downloadWorkerReportPDFFile}
                     isLoading={isLoading}
+                    projects={projects}
+                    onDepartureSaved={async (projectIds) => {
+                        // 損益画面の「移動（早出）」だけ取り直す（画面全体は読み込み中にしない）
+                        try {
+                            const rows = await fetchDeparturesByProjects(projectIds);
+                            setProjects(prev => prev.map(p => (projectIds.includes(p.id)
+                                ? { ...p, departures: rows.filter(d => d.project_id === p.id) }
+                                : p)));
+                        } catch (e) {
+                            console.error('出発時間の再取得エラー:', e);
+                            showToast('損益画面の移動時間を更新できませんでした。画面を読み込み直してください。', 'error');
+                        }
+                    }}
                 />
 
                 {/* 作業員詳細編集モーダル */}

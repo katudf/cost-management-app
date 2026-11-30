@@ -78,6 +78,18 @@ export const exportToExcel = (activeProject, summaryData) => {
             item.status === 'danger' ? '要注意' : item.status === 'warning' ? '警告' : '順調'
         ]);
     });
+    // 遠方の現場への移動（早出）。目標は無く、実績と労務費だけ（工種には割り振らない）
+    if (summaryData.travel) {
+        ws1Data.push([
+            '移動（早出）',
+            '-',
+            summaryData.travel.actual,
+            '-',
+            '-',
+            (-Math.round(summaryData.travel.cost)).toLocaleString() + '円',
+            '-',
+        ]);
+    }
     // 合計行（サマリー）
     ws1Data.push([
         "【合計】",
@@ -90,15 +102,19 @@ export const exportToExcel = (activeProject, summaryData) => {
     ]);
 
     // Excel書き込みデータ作成（詳細用）
+    // 時間外は見出しを 2 段にする（docs/specs/early-overtime-travel.md 決定 #21）:
+    //   承認の区分 = 早出（承認不要）＋ 承認対象（この 2 列を足すと時間外）、原価の区分 = うち移動（早出）
+    const departures = activeProject.departures || [];
     const ws2Data = [
         siteNameRow,
-        ["作業項目", "作業内容", "作業員", "開始", "終了", "実働時間", "時間外", "うち早出", "うち残業", "日付"]
+        ["作業項目", "作業内容", "作業員", "開始", "終了", "実働時間", "時間外", "承認の区分", "", "原価の区分", "日付"],
+        ["", "", "", "", "", "", "", "早出（承認不要）", "承認対象", "うち移動（早出）", ""],
     ];
+    const detailRows = [];
     activeProject.records.forEach(r => {
         const taskName = activeProject.masterData.find(m => m.id === r.taskId)?.task || '不明';
         const overtime = splitRecordOvertime(r);
-
-        ws2Data.push([
+        detailRows.push([
             taskName,
             r.memo || '',
             r.worker || '未設定',
@@ -108,9 +124,33 @@ export const exportToExcel = (activeProject, summaryData) => {
             r.overtime_hours || 0,
             overtime.early,
             overtime.late,
+            0,
             r.date || '',
         ]);
     });
+    // 会社出発から現場での作業開始までの移動を「移動（早出）」の行として出す（開始 = 会社出発時刻）
+    departures.forEach(d => {
+        const earlyOk = Number(d.early_ok_hours) || 0;
+        const earlyUnapproved = Number(d.early_unapproved_hours) || 0;
+        detailRows.push([
+            '移動（早出）',
+            '',
+            d.worker_name || '未設定',
+            formatTimeDisplay(d.departure_time),
+            '',
+            Number(d.travel_hours) || 0,
+            Math.round((earlyOk + earlyUnapproved) * 100) / 100,
+            earlyOk,
+            earlyUnapproved,
+            Math.round((earlyOk + earlyUnapproved) * 100) / 100,
+            d.date || '',
+        ]);
+    });
+    // 日付の新しい順（日報の並びと同じ）。同じ日付の中は元の順
+    detailRows
+        .map((row, index) => ({ row, index }))
+        .sort((a, b) => String(b.row[10]).localeCompare(String(a.row[10])) || a.index - b.index)
+        .forEach(({ row }) => ws2Data.push(row));
 
     const wb = xlsx.utils.book_new();
     const ws1 = xlsx.utils.aoa_to_sheet(ws1Data);
@@ -133,7 +173,7 @@ export const exportToExcel = (activeProject, summaryData) => {
         border: borderStyle
     };
 
-    const applyStyleToSheet = (ws, columnsCount) => {
+    const applyStyleToSheet = (ws, columnsCount, headerRows = 1) => {
         if (!ws['!ref']) return;
 
         // 現場名のセル（A1）をマージする
@@ -150,8 +190,8 @@ export const exportToExcel = (activeProject, summaryData) => {
                         font: { bold: true, sz: 12, name: "BIZ UDゴシック" },
                         alignment: { vertical: "center", horizontal: "left" }
                     };
-                } else if (R === 1) {
-                    ws[cellRef].s = headerStyle;
+                } else if (R >= 1 && R <= headerRows) {
+                    ws[cellRef].s = { ...headerStyle, alignment: { vertical: "center", horizontal: "center", wrapText: true } };
                 } else {
                     ws[cellRef].s = Object.assign({}, ws[cellRef].s || {}, dataStyle);
                 }
@@ -159,8 +199,15 @@ export const exportToExcel = (activeProject, summaryData) => {
         }
     };
 
+    // 2 段の見出しの結合（1 段だけの列は縦に、区分の見出しは横に）
+    const mergeTwoRowHeader = (ws, singleCols, groups) => {
+        if (!ws['!merges']) ws['!merges'] = [];
+        singleCols.forEach(c => ws['!merges'].push({ s: { r: 1, c }, e: { r: 2, c } }));
+        groups.forEach(([c1, c2]) => ws['!merges'].push({ s: { r: 1, c: c1 }, e: { r: 1, c: c2 } }));
+    };
     applyStyleToSheet(ws1, 7);
-    applyStyleToSheet(ws2, 10);
+    applyStyleToSheet(ws2, 11, 2);
+    mergeTwoRowHeader(ws2, [0, 1, 2, 3, 4, 5, 6, 10], [[7, 8]]);
 
     // 作業員別の集計データ作成（レコードごとの日付で季節別に人工数を算出し合算）
     const workerHours = {};
@@ -177,25 +224,44 @@ export const exportToExcel = (activeProject, summaryData) => {
         // 丸める前の値で足し、出力するときに丸める（1件ずつ丸めると合計がずれる）
         workerHours[workerName].ninku += calculateNinkuExact(Number(r.hours || 0), r.date);
     });
+    // 移動（早出）も作業員の労働時間・人工に入れる
+    departures.forEach(d => {
+        const workerName = d.worker_name || '未設定';
+        if (!workerHours[workerName]) {
+            workerHours[workerName] = { hours: 0, overtime: 0, early: 0, late: 0, travel: 0, ninku: 0 };
+        }
+        const earlyOk = Number(d.early_ok_hours) || 0;
+        const earlyUnapproved = Number(d.early_unapproved_hours) || 0;
+        workerHours[workerName].hours += Number(d.travel_hours) || 0;
+        workerHours[workerName].overtime += earlyOk + earlyUnapproved;
+        workerHours[workerName].early += earlyOk;
+        workerHours[workerName].late += earlyUnapproved;
+        workerHours[workerName].travel = (workerHours[workerName].travel || 0) + earlyOk + earlyUnapproved;
+        workerHours[workerName].ninku += calculateNinkuExact(Number(d.travel_hours) || 0, d.date);
+    });
 
     const ws3Data = [
         siteNameRow,
-        ["作業員名", "延べ実労働時間 (h)", "うち時間外 (h)", "うち早出 (h)", "うち残業 (h)", "延べ人工"]
+        ["作業員名", "延べ実労働時間 (h)", "うち時間外 (h)", "承認の区分", "", "原価の区分", "延べ人工"],
+        ["", "", "", "早出（承認不要）", "承認対象", "うち移動（早出）", ""],
     ];
 
     let totalWorkerHours = 0;
     let totalWorkerOvertime = 0;
     let totalWorkerEarly = 0;
     let totalWorkerLate = 0;
+    let totalWorkerTravel = 0;
     let totalWorkerNinku = 0;
     const sortedWorkers = Object.keys(workerHours).sort((a, b) => workerHours[b].hours - workerHours[a].hours);
 
     sortedWorkers.forEach(worker => {
         const { hours, overtime, early, late, ninku } = workerHours[worker];
+        const travel = workerHours[worker].travel || 0;
         totalWorkerHours += hours;
         totalWorkerOvertime += overtime;
         totalWorkerEarly += early;
         totalWorkerLate += late;
+        totalWorkerTravel += travel;
         totalWorkerNinku += ninku;
         ws3Data.push([
             worker,
@@ -203,6 +269,7 @@ export const exportToExcel = (activeProject, summaryData) => {
             parseFloat(overtime.toFixed(1)),
             parseFloat(early.toFixed(1)),
             parseFloat(late.toFixed(1)),
+            parseFloat(travel.toFixed(1)),
             roundNinku(ninku),
         ]);
     });
@@ -213,16 +280,18 @@ export const exportToExcel = (activeProject, summaryData) => {
         parseFloat(totalWorkerOvertime.toFixed(1)),
         parseFloat(totalWorkerEarly.toFixed(1)),
         parseFloat(totalWorkerLate.toFixed(1)),
+        parseFloat(totalWorkerTravel.toFixed(1)),
         roundNinku(totalWorkerNinku)
     ]);
 
     const ws3 = xlsx.utils.aoa_to_sheet(ws3Data);
-    applyStyleToSheet(ws3, 6);
+    applyStyleToSheet(ws3, 7, 2);
+    mergeTwoRowHeader(ws3, [0, 1, 2, 6], [[3, 4]]);
 
     // 列幅の簡易調整
     ws1['!cols'] = [{ wch: 20 }, { wch: 15 }, { wch: 20 }, { wch: 20 }, { wch: 20 }, { wch: 20 }, { wch: 10 }];
-    ws2['!cols'] = [{ wch: 20 }, { wch: 30 }, { wch: 15 }, { wch: 10 }, { wch: 10 }, { wch: 12 }, { wch: 10 }, { wch: 10 }, { wch: 10 }, { wch: 15 }];
-    ws3['!cols'] = [{ wch: 20 }, { wch: 22 }, { wch: 16 }, { wch: 14 }, { wch: 14 }, { wch: 22 }];
+    ws2['!cols'] = [{ wch: 20 }, { wch: 30 }, { wch: 15 }, { wch: 10 }, { wch: 10 }, { wch: 12 }, { wch: 10 }, { wch: 16 }, { wch: 10 }, { wch: 16 }, { wch: 15 }];
+    ws3['!cols'] = [{ wch: 20 }, { wch: 22 }, { wch: 16 }, { wch: 16 }, { wch: 12 }, { wch: 16 }, { wch: 14 }];
 
     // A4横向き印刷設定
     applyA4LandscapePrintSettings(ws1);
@@ -432,10 +501,75 @@ const truncateSiteName = (name, maxLength = 10) => {
 };
 
 /**
+ * 新しい日報の様式（docs/specs/early-overtime-travel.md 決定 #15）に合わせ、
+ * テンプレート（layout_react.json）の現場①の「現場名」の下に「出発時間（早出の時のみ記入）」の行を差し込んだレイアウト。
+ * 差し込んだ行より下の行番号は 1 つずつ下がる。
+ */
+const DEPARTURE_ROW = 5; // 差し込む行（1 始まり）。元の 5 行目（現場①の時間）以降が 1 行下がる
+const insertDepartureRow = (layout) => {
+    const shift = (row) => (row >= DEPARTURE_ROW ? row + 1 : row);
+    const cells = {};
+    for (const [key, def] of Object.entries(layout.cells)) {
+        const match = key.match(/^([A-Z]+)(\d+)$/);
+        if (!match) continue;
+        const row = shift(Number(match[2]));
+        cells[`${match[1]}${row}`] = def ? { ...def, row } : def;
+    }
+    // 差し込む行は、元の時間の行（5 行目）の罫線・書式を写し、値は空にする
+    for (const [key, def] of Object.entries(layout.cells)) {
+        const match = key.match(/^([A-Z]+)(\d+)$/);
+        if (!match || Number(match[2]) !== DEPARTURE_ROW || !def) continue;
+        cells[`${match[1]}${DEPARTURE_ROW}`] = { ...def, row: DEPARTURE_ROW, value: null };
+    }
+    cells[`B${DEPARTURE_ROW}`] = {
+        ...cells[`B${DEPARTURE_ROW}`],
+        value: '出発時間\n(早出の時のみ記入)',
+        font: { ...(cells[`B${DEPARTURE_ROW}`]?.font || {}), size: 9 },
+        align: { ...(cells[`B${DEPARTURE_ROW}`]?.align || {}), wrap: true },
+    };
+
+    const mergedCells = [];
+    layout.mergedCells.forEach(m => {
+        if (m.minRow >= DEPARTURE_ROW) {
+            mergedCells.push({ ...m, minRow: m.minRow + 1, maxRow: m.maxRow + 1 });
+            // 元の時間の行の結合（B:C、日付ごとの 2 列）を、差し込む行にも作る
+            if (m.minRow === DEPARTURE_ROW && m.maxRow === DEPARTURE_ROW) mergedCells.push({ ...m });
+        } else if (m.maxRow >= DEPARTURE_ROW) {
+            // 現場① の縦書きの見出し（A4:A6）のように、差し込む行をまたぐ結合は 1 行伸ばす
+            mergedCells.push({ ...m, maxRow: m.maxRow + 1 });
+        } else {
+            mergedCells.push(m);
+        }
+    });
+
+    const rowHeights = {};
+    for (const [row, height] of Object.entries(layout.rowHeights)) {
+        rowHeights[String(shift(Number(row)))] = height;
+    }
+    rowHeights[String(DEPARTURE_ROW)] = 22;
+    // 1 ページに収めるため、現場①の作業内容の欄を差し込んだ行の分だけ低くする
+    const contentRow = String(DEPARTURE_ROW + 2);
+    rowHeights[contentRow] = Math.max(60, (rowHeights[contentRow] || 91) - 22);
+
+    return { ...layout, rows: layout.rows + 1, cells, mergedCells, rowHeights };
+};
+export const reportLayout = insertDepartureRow(layoutData);
+
+// 現場①②③の行（0 始まり）。現場①だけ出発時間の行を持つ
+export const SITE_ROWS = [
+    { name: 3, departure: 4, time: 5, content: 6 },
+    { name: 7, time: 8, content: 9 },
+    { name: 10, time: 11, content: 12 },
+];
+const SUBCONTRACTOR_ROW = 13; // 協力会社（3 行）
+export const ALLOWANCE_ROW = 19;     // 作業手当
+export const DAILY_TOTAL_ROW = 20;   // 備考
+
+/**
  * 就労日報の単一ワークシートを生成する内部ヘルパー
  */
-const createWorkerReportSheet = (workerName, days, recordsData, projects, subcontractorsData, overtimeApprovals = [], workAllowanceApprovals = [], leaveAssignments = [], companyHolidays = []) => {
-    const { rows: ROWS, cells: templateCells, mergedCells, colWidths, rowHeights } = layoutData;
+const createWorkerReportSheet = (workerName, days, recordsData, projects, subcontractorsData, overtimeApprovals = [], workAllowanceApprovals = [], leaveAssignments = [], companyHolidays = [], departures = []) => {
+    const { rows: ROWS, cells: templateCells, mergedCells, colWidths, rowHeights } = reportLayout;
     const COLS_COUNT = 17; // A〜Q
 
     // 7曜日の日付列 D, F, H, J, L, N, P → 1-indexed: 4, 6, 8, 10, 12, 14, 16
@@ -452,6 +586,7 @@ const createWorkerReportSheet = (workerName, days, recordsData, projects, subcon
             if (!projGroups[pid]) {
                 const proj = projects.find(p => p.id === pid);
                 projGroups[pid] = {
+                    projectId: pid,
                     siteName: proj?.siteName || proj?.name || '不明な現場',
                     sumHours: 0,
                     sumOvertime: 0,
@@ -489,6 +624,7 @@ const createWorkerReportSheet = (workerName, days, recordsData, projects, subcon
                 .sort((a, b) => a.startTimeRaw.localeCompare(b.startTimeRaw));
 
             return {
+                projectId: group.projectId,
                 siteName: group.siteName,
                 sumHours: group.sumHours,
                 sumOvertime: group.sumOvertime,
@@ -496,7 +632,12 @@ const createWorkerReportSheet = (workerName, days, recordsData, projects, subcon
             };
         });
 
-        dateProjectMap[d] = projList;
+        // 出発時間は現場①の欄にあるので、出発先の現場を先頭にする
+        const dep = (departures || []).find(x => x.date === d);
+        const depIndex = dep ? projList.findIndex(g => String(g.projectId) === String(dep.project_id)) : -1;
+        dateProjectMap[d] = depIndex > 0
+            ? [projList[depIndex], ...projList.slice(0, depIndex), ...projList.slice(depIndex + 1)]
+            : projList;
     });
 
     // ---- グリッドをテンプレートの静的値で初期化 ----
@@ -540,16 +681,26 @@ const createWorkerReportSheet = (workerName, days, recordsData, projects, subcon
         grid[2][daySubCols[i] - 1] = '';
     });
 
-    // Rows 4-12: 現場①②③ブロック（データ列をクリア後、実績で埋める）
+    // Rows 4-13: 現場①②③ブロック（データ列をクリア後、実績で埋める）
     for (let g = 0; g < 3; g++) {
-        const baseRow = 3 + g * 3; // 0-indexed
+        const rowsOf = SITE_ROWS[g];
         // データ列をクリア
         for (let di = 0; di < 7; di++) {
             const mc = dayMainCols[di] - 1;
             const sc = daySubCols[di] - 1;
-            grid[baseRow][mc] = '';     grid[baseRow][sc] = '';
-            grid[baseRow + 1][mc] = ''; grid[baseRow + 1][sc] = '';
-            grid[baseRow + 2][mc] = ''; grid[baseRow + 2][sc] = '';
+            [rowsOf.name, rowsOf.departure, rowsOf.time, rowsOf.content].forEach(r => {
+                if (r === undefined) return;
+                grid[r][mc] = ''; grid[r][sc] = '';
+            });
+        }
+        // 現場①の出発時間（会社を出た時刻。"6:00" の形）
+        if (rowsOf.departure !== undefined) {
+            days.forEach((d, i) => {
+                const dep = (departures || []).find(x => x.date === d);
+                grid[rowsOf.departure][dayMainCols[i] - 1] = dep
+                    ? formatTimeDisplay(dep.departure_time).replace(/^0(\d)/, '$1')
+                    : '';
+            });
         }
         // 実績データを埋める
         days.forEach((d, i) => {
@@ -564,24 +715,24 @@ const createWorkerReportSheet = (workerName, days, recordsData, projects, subcon
                         companyHolidays,
                     });
                     if (label) {
-                        grid[baseRow][mc] = label;
+                        grid[rowsOf.name][mc] = label;
                         // 振休の振替元は作業内容の欄に出す
                         if (dateProjectMap[d].length === 0) {
-                            grid[baseRow + 2][mc] = getReportSubstituteNotes(d, { leaveAssignments }).join('\n');
+                            grid[rowsOf.content][mc] = getReportSubstituteNotes(d, { leaveAssignments }).join('\n');
                         }
                     }
                 } else if (g === dateProjectMap[d].length) {
                     // 作業実績のある日の半日休（有給(午前) など）は、最初の空いている現場欄に出す
                     const halfLabel = getReportHalfDayLeaveLabel(d, { hasRecords: true, leaveAssignments });
                     if (halfLabel) {
-                        grid[baseRow][mc] = halfLabel;
-                        grid[baseRow + 2][mc] = getReportSubstituteNotes(d, { leaveAssignments, halfDayOnly: true }).join('\n');
+                        grid[rowsOf.name][mc] = halfLabel;
+                        grid[rowsOf.content][mc] = getReportSubstituteNotes(d, { leaveAssignments, halfDayOnly: true }).join('\n');
                     }
                 }
                 return;
             }
 
-            grid[baseRow][mc] = truncateSiteName(group.siteName);
+            grid[rowsOf.name][mc] = truncateSiteName(group.siteName);
 
             // 時間と作業内容の対応関係を保って改行出力
             const timeSlotLines = group.sortedSlots.map(s => s.timeSlot);
@@ -595,14 +746,14 @@ const createWorkerReportSheet = (workerName, days, recordsData, projects, subcon
                 }
             }
 
-            grid[baseRow + 1][mc] = timeSlotLines.join('\n');
-            grid[baseRow + 2][mc] = taskLines.join('\n');
+            grid[rowsOf.time][mc] = timeSlotLines.join('\n');
+            grid[rowsOf.content][mc] = taskLines.join('\n');
         });
     }
 
-    // Rows 13-15: 協力会社
+    // Rows 14-16: 協力会社
     for (let c = 0; c < 3; c++) {
-        const row = 12 + c;
+        const row = SUBCONTRACTOR_ROW + c;
         days.forEach((d, i) => {
             const daySubs = (subcontractorsData || []).filter(s => s.date === d);
             const sub = daySubs[c];
@@ -611,15 +762,16 @@ const createWorkerReportSheet = (workerName, days, recordsData, projects, subcon
         });
     }
 
-    // Rows 16-18: 使用材料（データなし、テンプレートの空セルのまま）
+    // Rows 17-19: 使用材料（データなし、テンプレートの空セルのまま）
 
-    // Row 19: 作業手当（時間外時間の合計 + 手当対象作業の「作業名 実働h」を併記）
+    // Row 20: 作業手当（承認が要る時間外の合計 + 手当対象作業の「作業名 実働h」を併記）
     days.forEach((d, i) => {
         const dayRecords = (recordsData || []).filter(r => r.date === d);
+        const dayDepartures = (departures || []).filter(x => x.date === d);
         const allowanceLines = buildWorkAllowanceLines(dayRecords, d, workAllowanceApprovals);
 
-        // 早出（承認不要）と残業（職長の承認が必要）を分けて出す。承認サインは残業の承認者
-        const overtime = buildDayOvertimeLines(dayRecords, d, overtimeApprovals);
+        // 早出は出さず、職長の承認が要る時間外を「残業」として出す。承認サインは残業の承認者
+        const overtime = buildDayOvertimeLines(dayRecords, d, overtimeApprovals, dayDepartures);
         const lines = [...overtime.lines];
         let approverName = overtime.approverName;
         lines.push(...allowanceLines);
@@ -636,17 +788,18 @@ const createWorkerReportSheet = (workerName, days, recordsData, projects, subcon
             if (approvedAllowanceRow) approverName = approvedAllowanceRow.approved_by;
         }
 
-        grid[18][dayMainCols[i] - 1] = lines.join('\n');
-        grid[18][daySubCols[i] - 1]  = approverName;
+        grid[ALLOWANCE_ROW][dayMainCols[i] - 1] = lines.join('\n');
+        grid[ALLOWANCE_ROW][daySubCols[i] - 1]  = approverName;
     });
 
-    // Row 20: 備考（実働時間 + 人工数サマリー）
+    // Row 21: 備考（実働時間 + 人工数サマリー）。会社出発からの移動時間も含める
     days.forEach((d, i) => {
         const dayRecords = (recordsData || []).filter(r => r.date === d);
-        const dayTotal = dayRecords.reduce((sum, r) => sum + Number(r.hours || 0), 0);
-        grid[19][dayMainCols[i] - 1] = dayTotal > 0
+        const travel = (departures || []).filter(x => x.date === d).reduce((sum, x) => sum + (Number(x.travel_hours) || 0), 0);
+        const dayTotal = dayRecords.reduce((sum, r) => sum + Number(r.hours || 0), 0) + travel;
+        grid[DAILY_TOTAL_ROW][dayMainCols[i] - 1] = dayTotal > 0
             ? `${dayTotal.toFixed(1)}h (${calculateNinku(dayTotal, d)}人工)` : '';
-        grid[19][daySubCols[i] - 1]  = '';
+        grid[DAILY_TOTAL_ROW][daySubCols[i] - 1]  = '';
     });
 
     // ---- ワークシートを構築 ----
@@ -665,9 +818,10 @@ const createWorkerReportSheet = (workerName, days, recordsData, projects, subcon
         if (!ws[cellRef]) ws[cellRef] = { t: 's', v: '' };
         const style = buildCellStyle(cellDef);
 
-        // 時間セル (5, 8, 11) と 作業内容セル (6, 9, 12)、作業手当セル (19) の
-        // D, F, H, J, L, N, P 列について wrapText を強制適用
-        const isTargetRow = [5, 6, 8, 9, 11, 12, 19].includes(rowNum);
+        // 時間セル (6, 9, 12) と 作業内容セル (7, 10, 13)、作業手当セル (20) の
+        // D, F, H, J, L, N, P 列について wrapText を強制適用（1 始まり。出発時間の行を差し込んだ後の行番号）
+        const isTargetRow = [SITE_ROWS[0].time, SITE_ROWS[0].content, SITE_ROWS[1].time, SITE_ROWS[1].content,
+            SITE_ROWS[2].time, SITE_ROWS[2].content, ALLOWANCE_ROW].map(r => r + 1).includes(rowNum);
         const isTargetCol = dayMainCols.includes(colNum);
         if (isTargetRow && isTargetCol) {
             if (!style.alignment) style.alignment = {};
@@ -705,7 +859,7 @@ const createWorkerReportSheet = (workerName, days, recordsData, projects, subcon
     }
 
     // ---- 余白（xlsx-js-style が対応している唯一の印刷設定） ----
-    const ps = layoutData.pageSetup;
+    const ps = reportLayout.pageSetup;
     ws['!margins'] = {
         left:   ps.margins.left_mm   / 25.4,
         right:  ps.margins.right_mm  / 25.4,
@@ -722,8 +876,8 @@ const createWorkerReportSheet = (workerName, days, recordsData, projects, subcon
  * 就労日報のExcel出力を生成
  * layout_react.json のレイアウト（罫線・フォント・結合・サイズ）を忠実に再現する
  */
-export const generateWorkerReportExcel = (workerName, weekPrefix, days, recordsData, projects, subcontractorsData) => {
-    const { ws, ps } = createWorkerReportSheet(workerName, days, recordsData, projects, subcontractorsData);
+export const generateWorkerReportExcel = (workerName, weekPrefix, days, recordsData, projects, subcontractorsData, departures = []) => {
+    const { ws, ps } = createWorkerReportSheet(workerName, days, recordsData, projects, subcontractorsData, [], [], [], [], departures);
     const wb = xlsx.utils.book_new();
     xlsx.utils.book_append_sheet(wb, ws, '就労日報');
 
@@ -743,8 +897,8 @@ export const generateMultipleWorkersReportExcel = (workersDataList, weekPrefix) 
     let globalPs = null;
 
     workersDataList.forEach(data => {
-        const { workerName, days, recordsData, projects, subcontractorsData, overtimeApprovals, workAllowanceApprovals, leaveAssignments, companyHolidays } = data;
-        const { ws, ps } = createWorkerReportSheet(workerName, days, recordsData, projects, subcontractorsData, overtimeApprovals, workAllowanceApprovals, leaveAssignments, companyHolidays);
+        const { workerName, days, recordsData, projects, subcontractorsData, overtimeApprovals, workAllowanceApprovals, leaveAssignments, companyHolidays, departures } = data;
+        const { ws, ps } = createWorkerReportSheet(workerName, days, recordsData, projects, subcontractorsData, overtimeApprovals, workAllowanceApprovals, leaveAssignments, companyHolidays, departures);
         // シート名は作業員名にする（Excelのシート名制限31字に収まるようにスライス）
         const sheetName = workerName.slice(0, 31);
         xlsx.utils.book_append_sheet(wb, ws, sheetName);

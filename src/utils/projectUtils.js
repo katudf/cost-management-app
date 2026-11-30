@@ -116,11 +116,12 @@ export function calcWeightedProgress(items) {
  * @param {number} hourlyWage 時間単価
  * @param {Array<{worker_count: number|string, unit_price?: number|string}>} [subcontractors]
  * @param {Array} [contracts] 協力業者の契約（常用/請負）。省略時は全記録を常用として計上
+ * @param {number} [travelHours] 遠方の現場への移動（早出）の時間。工種には割り振らず、実績と損益にだけ入れる
  * @returns {{totalTarget: number, totalActual: number, overallProgress: number,
- *            subcontractorCost: number, predictedProfitLoss: number}}
- *          overallProgress は丸めなし。predictedProfitLoss は協力業者原価を差し引いた後の値
+ *            subcontractorCost: number, travelCost: number, predictedProfitLoss: number}}
+ *          overallProgress は丸めなし（移動は含めない）。predictedProfitLoss は協力業者原価と移動の労務費を差し引いた後の値
  */
-export function summarizeTaskCosts(items, hourlyWage, subcontractors = [], contracts = []) {
+export function summarizeTaskCosts(items, hourlyWage, subcontractors = [], contracts = [], travelHours = 0) {
     let totalTarget = 0;
     let totalActual = 0;
     let totalPredictedProfitLoss = 0;
@@ -135,14 +136,26 @@ export function summarizeTaskCosts(items, hourlyWage, subcontractors = [], contr
     });
 
     const subcontractorCost = calcSubcontractorCost(subcontractors, contracts);
+    const travel = Number(travelHours) || 0;
+    const travelCost = travel * (Number(hourlyWage) || 0);
 
     return {
         totalTarget,
-        totalActual,
+        totalActual: totalActual + travel,
         overallProgress: calcWeightedProgress(items),
         subcontractorCost,
-        predictedProfitLoss: totalPredictedProfitLoss - subcontractorCost,
+        travelCost,
+        predictedProfitLoss: totalPredictedProfitLoss - subcontractorCost - travelCost,
     };
+}
+
+/**
+ * 現場の移動（早出）の時間の合計。WorkerDailyDepartures の travel_hours を足す。
+ * @param {Array<{travel_hours?: number|string}>|null|undefined} departures
+ * @returns {number}
+ */
+export function sumTravelHours(departures) {
+    return Math.round((departures || []).reduce((sum, d) => sum + (Number(d.travel_hours) || 0), 0) * 100) / 100;
 }
 
 export const calculateProjectsSummary = (projects, hourlyWage) => {
@@ -159,7 +172,7 @@ export const calculateProjectsSummary = (projects, hourlyWage) => {
         }));
 
         const { totalActual, totalTarget, overallProgress: overallProgressValue, predictedProfitLoss } =
-            summarizeTaskCosts(items, hourlyWage, proj.subcontractors, proj.subcontractContracts);
+            summarizeTaskCosts(items, hourlyWage, proj.subcontractors, proj.subcontractContracts, sumTravelHours(proj.departures));
 
         let overallProgress = Math.round(overallProgressValue);
         if (proj.status === PROJECT_STATUS.COMPLETED && masterData.length === 0) {

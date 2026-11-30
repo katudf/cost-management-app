@@ -264,5 +264,7 @@ export async function saveDailyReport(payload) {
         approvalSyncFailed: data?.approval_sync_failed === true,
         breakSaved: data?.break_saved === true,
         versions: data?.versions && typeof data.versions === 'object' ? data.versions : null,
+        // 保存後の出発時間の行（WorkerDailyDepartures）。無ければ null、古い DB では undefined
+        departure: data && 'departure' in data ? (data.departure ?? null) : undefined,
     };
 }

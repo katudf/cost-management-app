@@ -20,7 +20,7 @@ import {
     saveDailyReport,
     saveWorkerDailyBreakSettings,
 } from './hooks/useDailyReport';
-import { Loader2, LogOut, HardHat, CheckCircle2, AlertCircle, BellRing, Save, Trash2, PlusCircle, Clock, X, Wifi, WifiOff, FileText, CalendarDays, CopyPlus, GripVertical, ChevronDown, KeyRound, UserCog } from 'lucide-react';
+import { Loader2, LogOut, HardHat, CheckCircle2, AlertCircle, BellRing, Save, Trash2, PlusCircle, Clock, X, Wifi, WifiOff, FileText, Download, CalendarDays, CopyPlus, GripVertical, ChevronDown, KeyRound, UserCog } from 'lucide-react';
 import WorkerAssignmentView from './components/worker/WorkerAssignmentView';
 import QuarterTimeSelect from './components/worker/QuarterTimeSelect';
 import DayLeaveSection from './components/worker/DayLeaveSection';
@@ -29,7 +29,8 @@ import LoginScreen from './components/auth/LoginScreen';
 import ResetPasswordScreen from './components/auth/ResetPasswordScreen';
 import { useToast } from './components/Toast';
 import { useConfirm } from './components/ConfirmProvider';
-import { calculateWorkHours, calculateNinku, getSeasonConfig, formatTimeDisplay, splitRecordOvertime, getStandardBreakDurations, resolveSavedBreakDurations, inferOvernight } from './utils/workTimeUtils';
+import { calculateWorkHours, calculateNinku, getSeasonConfig, formatTimeDisplay, splitRecordOvertime, getStandardBreakDurations, resolveSavedBreakDurations, inferOvernight, toMinutes, isEarlyRuleActive, getDepartureTarget, calculateDepartureHours } from './utils/workTimeUtils';
+import { fetchDeparturesForWorker } from './hooks/useWorkerDepartures';
 import { PROJECT_STATUS, WORKER_TYPE, SESSION_KIND } from './utils/constants';
 import { isResigned } from './utils/resignation';
 import { readStorage, writeStorage, removeStorage, readJson, workerStorageKey as workerKeyFor, projectStorageKey as projectKeyFor } from './utils/safeStorage';
@@ -129,6 +130,7 @@ const WorkerApp = () => {
         return true;
     };
     const [isExportingPDF, setIsExportingPDF] = useState(false);
+    const [isDownloadingPDF, setIsDownloadingPDF] = useState(false);
     const [isCopyingPreviousDay, setIsCopyingPreviousDay] = useState(false);
     const [saveMessage, setSaveMessage] = useState('');
 
@@ -165,6 +167,14 @@ const WorkerApp = () => {
     // 休憩設定を読み込めなかった（標準値で表示している）。そのまま送ると保存済みの休憩を標準値で上書きする
     const [breakSettingsLoadFailed, setBreakSettingsLoadFailed] = useState(false);
     const [isBreakSettingsExpanded, setIsBreakSettingsExpanded] = useState(false);
+    // 早出の新しいルールの適用開始日（system_settings.early_rule_start_date）。null は未設定（08:00 より前はすべて承認不要）
+    const [earlyRuleStartDate, setEarlyRuleStartDate] = useState(null);
+    // この作業員・日付の出発時間（WorkerDailyDepartures の行）。loaded が false の間・読めなかったときは、送信で出発時間に触れない
+    const [dayDeparture, setDayDeparture] = useState({ key: null, row: null, loaded: false });
+    // 会社出発時間の入力欄（"HH:MM"。空は出発時間なし）
+    const [departureInput, setDepartureInput] = useState('');
+    // 下書きから復元した出発時間。出発時間の読み込みで上書きしないよう、読み込み後に当てる
+    const restoredDepartureRef = useRef(null);
     const [draftQueue, setDraftQueue] = useState([]);
     const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
     const [isOnline, setIsOnline] = useState(navigator.onLine);
@@ -274,6 +284,14 @@ const WorkerApp = () => {
                         .catch(error => ({ data: null, error }))
                 );
                 if (settingsData && settingsData.hourly_wage) setHourlyWage(settingsData.hourly_wage);
+
+                // 早出の適用開始日。列が無い古い DB で時給の読み込みを巻き込まないよう、別に読む
+                const { data: earlyRuleData } = await fetchWithCache('early-rule-start-date',
+                    () => fetchSystemSettings('early_rule_start_date')
+                        .then(data => ({ data, error: null }))
+                        .catch(error => ({ data: null, error }))
+                );
+                setEarlyRuleStartDate(earlyRuleData?.early_rule_start_date || null);
             } catch (error) {
                 console.error('Initialization error:', error);
             } finally {
@@ -365,6 +383,49 @@ const WorkerApp = () => {
         }).finally(() => { if (active) setIsLoadingBreakSettings(false); });
         return () => { active = false; };
     }, [loggedInWorker, selectedDate]);
+
+    // 会社出発時間（遠方の現場の早出）は作業員・日付単位。休憩設定と同じく、日付を切り替えたら読み直す
+    useEffect(() => {
+        if (!loggedInWorker || !selectedDate) {
+            setDayDeparture({ key: null, row: null, loaded: false });
+            return undefined;
+        }
+        const key = `${loggedInWorker.id}|${selectedDate}`;
+        let active = true;
+        setDayDeparture({ key, row: null, loaded: false });
+        fetchWithCache(`worker-departure-${loggedInWorker.id}-${selectedDate}`,
+            () => fetchDeparturesForWorker(loggedInWorker.name, selectedDate, selectedDate)
+                .then(rows => ({ data: rows[0] ?? null, error: null }))
+                .catch(error => ({ data: null, error }))
+        ).then(({ data, error }) => {
+            if (!active) return;
+            if (error) throw error;
+            setDayDeparture({ key, row: data ?? null, loaded: true });
+        }).catch(error => {
+            console.error('Departure load error:', error);
+            if (active) {
+                setDayDeparture({ key, row: null, loaded: false });
+                showToast('会社出発時間を読み込めませんでした。通信状態を確認してから、日付を選び直してください。', 'error');
+            }
+        });
+        return () => { active = false; };
+    }, [loggedInWorker, selectedDate]);
+
+    // 入力欄は、読み込んだ出発時間がこの現場（現場①）のものなら、その時刻にする
+    useEffect(() => {
+        const restored = restoredDepartureRef.current;
+        if (restored && restored.date === selectedDate && String(restored.projectId) === String(selectedProjectId)) {
+            // 復元先の作業員・日付の出発時間を読み終えてから入れる（切り替え直後は前の日付の状態が残っている）
+            if (!dayDeparture.loaded || dayDeparture.key !== `${loggedInWorker?.id}|${restored.date}`) return;
+            restoredDepartureRef.current = null;
+            setDepartureInput(restored.value || '');
+            return;
+        }
+        const row = dayDeparture.row;
+        setDepartureInput(row && String(row.project_id) === String(selectedProjectId)
+            ? formatTimeDisplay(row.departure_time)
+            : '');
+    }, [dayDeparture, selectedProjectId, selectedDate, loggedInWorker]);
 
     // 旧来の有給用の現場は、その日に入力済みのとき（チップから過去分を開いたとき）だけ選べる。
     // 端末保存から復元した場合などで、入力の無い日に選ばれたままなら選択を外す
@@ -741,6 +802,41 @@ const WorkerApp = () => {
             showToast(e?.message || 'PDF出力中にエラーが発生しました。', 'error');
         } finally {
             setIsExportingPDF(false);
+        }
+    };
+
+    // 日報PDF保存（印刷画面を通さずにPDFファイルをダウンロード。週の決め方は日報出力と同じ）
+    const handleDownloadReportPDF = async () => {
+        if (!loggedInWorker) return;
+        setIsDownloadingPDF(true);
+        try {
+            const days = buildWeekDays(selectedDate, { alignToMonday: true });
+            const weekPrefix = buildWeekPrefix(days[0]);
+            const [holidayData, workerData, { downloadWorkerReportPDF }] = await Promise.all([
+                fetchCompanyHolidays(),
+                fetchWorkerReportData({
+                    workerName: loggedInWorker.name,
+                    days,
+                    projects,
+                    foremanWorkerId: loggedInWorker.id,
+                }),
+                // PDF 生成ライブラリは大きいので、使うときに読み込む
+                import('./WorkerReportPDF'),
+            ]);
+            const result = await downloadWorkerReportPDF([workerData], weekPrefix, holidayData || [], {
+                confirmShare: () => confirm({
+                    title: '日報PDFができました',
+                    message: '共有メニューを開きます。「"ファイル"に保存」を選ぶと保存できます。',
+                    confirmText: '共有メニューを開く',
+                    variant: 'primary',
+                }),
+            });
+            if (result === 'downloaded') showToast('日報PDFを保存しました', 'success');
+        } catch (e) {
+            console.error(e);
+            showToast(e?.message || 'PDF保存中にエラーが発生しました。', 'error');
+        } finally {
+            setIsDownloadingPDF(false);
         }
     };
 
@@ -1123,6 +1219,7 @@ const WorkerApp = () => {
                     deletedSubcontractorIds,
                     breakDurations: dailyBreakSettings?.durations,
                     overtimeReason,
+                    departureTime: departureInput,
                     isAutoSaved: true,
                 });
                 // 自動保存の失敗（容量超過など）はここでは通知しない。
@@ -1132,18 +1229,23 @@ const WorkerApp = () => {
             }, 1000);
             return () => clearTimeout(timer);
         }
-    }, [tasks, subcontractors, deletedSubcontractorIds, dailyBreakSettings, overtimeReason, hasUnsavedChanges, selectedProjectId, selectedDate, loggedInWorker]);
+    }, [tasks, subcontractors, deletedSubcontractorIds, dailyBreakSettings, overtimeReason, departureInput, hasUnsavedChanges, selectedProjectId, selectedDate, loggedInWorker]);
 
     // ========== 時間自動計算 (各タスク×各スロット) ==========
     const defaultBreakDurations = getStandardBreakDurations(selectedDate);
     const effectiveBreakDurations = dailyBreakSettings?.workerName === loggedInWorker?.name && dailyBreakSettings?.date === selectedDate
         ? dailyBreakSettings.durations
         : defaultBreakDurations;
+    // 早出の新しいルール（docs/specs/early-overtime-travel.md）。適用開始日以降は、現場の条件の内側だけが承認不要の早出
+    const earlyRuleActive = isEarlyRuleActive(selectedDate, earlyRuleStartDate);
+    const selectedProjectInfo = projects.find(p => String(p.id) === String(selectedProjectId));
+    const selectedAllowedStart = selectedProjectInfo?.work_start_allowed_time ? formatTimeDisplay(selectedProjectInfo.work_start_allowed_time) : null;
     const tasksWithCalculation = useMemo(() => {
         return tasks.map(t => {
             const slotCalcs = t.time_slots.map(slot => {
                 if (slot.start_time && slot.end_time) {
-                    const c = calculateWorkHours(slot.start_time, slot.end_time, selectedDate, slot.is_overnight, effectiveBreakDurations);
+                    const c = calculateWorkHours(slot.start_time, slot.end_time, selectedDate, slot.is_overnight, effectiveBreakDurations,
+                        { active: earlyRuleActive, allowedStart: selectedAllowedStart });
                     return { ...c, has_input: true };
                 }
                 // 管理者が時間数だけで入れた行は、保存済みの時間数で数える（入力欄は空なので has_input は false のまま。
@@ -1151,20 +1253,51 @@ const WorkerApp = () => {
                 if (slot.hours_only && !slot.start_time && !slot.end_time && slot.saved_hours != null) {
                     const overtime = Number(slot.saved_overtime_hours) || 0;
                     const early = Math.min(overtime, Number(slot.saved_early_overtime_hours) || 0);
-                    return { netWorkHours: Number(slot.saved_hours) || 0, overtimeHours: overtime, earlyOvertimeHours: early, lateOvertimeHours: Math.round((overtime - early) * 100) / 100, regularHours: 0, breakMinutes: 0, grossMinutes: 0, has_input: false };
+                    return { netWorkHours: Number(slot.saved_hours) || 0, overtimeHours: overtime, earlyOvertimeHours: early, earlyUnapprovedHours: 0, lateOvertimeHours: Math.round((overtime - early) * 100) / 100, regularHours: 0, breakMinutes: 0, grossMinutes: 0, has_input: false };
                 }
-                return { netWorkHours: 0, overtimeHours: 0, earlyOvertimeHours: 0, lateOvertimeHours: 0, regularHours: 0, breakMinutes: 0, grossMinutes: 0, has_input: false };
+                return { netWorkHours: 0, overtimeHours: 0, earlyOvertimeHours: 0, earlyUnapprovedHours: 0, lateOvertimeHours: 0, regularHours: 0, breakMinutes: 0, grossMinutes: 0, has_input: false };
             });
             const total_hours = slotCalcs.reduce((s, c) => s + c.netWorkHours, 0);
             const total_overtime = slotCalcs.reduce((s, c) => s + c.overtimeHours, 0);
-            // 早出は承認不要、残業（終業後）は職長の承認が必要
+            // 承認不要の早出と、職長の承認が要る時間外（終業後の残業 + 条件外の早出）
             const total_early = slotCalcs.reduce((s, c) => s + c.earlyOvertimeHours, 0);
             const total_late = slotCalcs.reduce((s, c) => s + c.lateOvertimeHours, 0);
+            const total_early_unapproved = slotCalcs.reduce((s, c) => s + (c.earlyUnapprovedHours || 0), 0);
             const total_break = slotCalcs.reduce((s, c) => s + c.breakMinutes, 0);
             const has_any_input = slotCalcs.some(c => c.has_input);
-            return { ...t, slotCalcs, total_hours: Math.round(total_hours * 100) / 100, total_overtime: Math.round(total_overtime * 100) / 100, total_early: Math.round(total_early * 100) / 100, total_late: Math.round(total_late * 100) / 100, total_break, has_any_input };
+            return { ...t, slotCalcs, total_hours: Math.round(total_hours * 100) / 100, total_overtime: Math.round(total_overtime * 100) / 100, total_early: Math.round(total_early * 100) / 100, total_late: Math.round(total_late * 100) / 100, total_early_unapproved: Math.round(total_early_unapproved * 100) / 100, total_break, has_any_input };
         });
-    }, [tasks, selectedDate, effectiveBreakDurations]);
+    }, [tasks, selectedDate, effectiveBreakDurations, earlyRuleActive, selectedAllowedStart]);
+
+    // ========== 会社出発時間（遠方の現場の早出） ==========
+    // 現場①（その日のいちばん早い開始の現場）のときだけ欄を出す
+    const thisFirstStart = tasks.reduce((first, t) => t.time_slots.reduce((f, slot) => {
+        if (!slot.start_time || !slot.end_time) return f;
+        return f === null || toMinutes(slot.start_time) < toMinutes(f) ? slot.start_time : f;
+    }, first), null);
+    const otherFirstStart = workerDailyAllRecords.reduce((first, r) => {
+        if (String(r.project_id) === String(selectedProjectId) || !r.start_time) return first;
+        const start = formatTimeDisplay(r.start_time);
+        return first === null || toMinutes(start) < toMinutes(first) ? start : first;
+    }, null);
+    const isFirstSite = thisFirstStart
+        ? (otherFirstStart === null || toMinutes(thisFirstStart) < toMinutes(otherFirstStart))
+        : otherFirstStart === null;
+    const departureTarget = getDepartureTarget(selectedProjectInfo?.travel_minutes, selectedAllowedStart);
+    const departureRowHere = !!dayDeparture.row && String(dayDeparture.row.project_id) === String(selectedProjectId);
+    const departureRowElsewhere = !!dayDeparture.row && !departureRowHere;
+    const isDepartureKeyCurrent = dayDeparture.key === `${loggedInWorker?.id}|${selectedDate}`;
+    const showDepartureField = earlyRuleActive && dayDeparture.loaded && isDepartureKeyCurrent
+        && ((!!departureTarget && isFirstSite) || departureRowHere);
+    const departureCalc = calculateDepartureHours(
+        showDepartureField ? departureInput : '', thisFirstStart, selectedDate,
+        selectedProjectInfo?.travel_minutes, selectedAllowedStart, effectiveBreakDurations, earlyRuleActive
+    );
+    // 読み込んだ出発時間（この現場のもの）から入力欄が変わったか。変わっていなければ送信で出発時間に触れない
+    const loadedDepartureInput = departureRowHere ? formatTimeDisplay(dayDeparture.row.departure_time) : '';
+    const isDepartureChanged = departureInput !== loadedDepartureInput;
+    const isDepartureBeforeTarget = !!(showDepartureField && departureInput && departureTarget
+        && toMinutes(departureInput) < toMinutes(departureTarget));
 
     // 時間帯ラップ（重複）チェック。
     // 判定ロジックは timeOverlapUtils に切り出してユニットテストで固定済み。
@@ -1227,6 +1360,16 @@ const WorkerApp = () => {
         setDeletedSubcontractorIds(draft.deletedSubcontractorIds || []);
         // 古い下書きには理由が無い。その場合は入力欄の理由をそのまま残す
         if (typeof draft.overtimeReason === 'string') setOvertimeReason(draft.overtimeReason);
+        // 出発時間を持つ下書きは、出発時間の読み込みの後に入力欄へ戻す
+        if (typeof draft.departureTime === 'string') {
+            restoredDepartureRef.current = { date: draft.selectedDate, projectId: String(draft.selectedProjectId), value: draft.departureTime };
+            // 同じ現場・日付なら、読み込み済みの出発時間の上にそのまま戻す（切り替えが無いので同期の処理は走らない）
+            if (sameDate && sameProject && dayDeparture.loaded
+                && dayDeparture.key === `${loggedInWorker.id}|${draft.selectedDate}`) {
+                restoredDepartureRef.current = null;
+                setDepartureInput(draft.departureTime);
+            }
+        }
         setHasUnsavedChanges(true);
         showToast('下書きを復元しました。内容を確認し「実績を送信」ボタンを押してください。', 'success');
     };
@@ -1311,6 +1454,17 @@ const WorkerApp = () => {
             // 取り直せなかったときに古い内容を残さないよう、先に消しておく
             refreshDailyRecordCaches(loggedInWorker.id, selectedDate, [String(project.id)], null);
 
+            // その現場への会社出発時間も DB で一緒に消えたので、読み直す（古い版のまま送ると競合で止まる）
+            try {
+                const [latestDeparture] = await fetchDeparturesForWorker(loggedInWorker.name, selectedDate, selectedDate);
+                writeCache(`worker-departure-${loggedInWorker.id}-${selectedDate}`, latestDeparture ?? null);
+                setDayDeparture({ key: `${loggedInWorker.id}|${selectedDate}`, row: latestDeparture ?? null, loaded: true });
+            } catch (e) {
+                console.error('Departure reload after delete failed:', e);
+                setDayDeparture({ key: `${loggedInWorker.id}|${selectedDate}`, row: null, loaded: false });
+                showToast('会社出発時間を読み込めませんでした。日付を選び直してください。', 'error');
+            }
+
             // workerDailyAllRecords を再取得
             const latestDailyRecords = await fetchWorkerDailyRecords(loggedInWorker.name, selectedDate);
             setWorkerDailyAllRecords(latestDailyRecords);
@@ -1359,6 +1513,16 @@ const WorkerApp = () => {
         if (subcontractors.some(s => s.company_name && (s.worker_count <= 0 || !Number.isInteger(Number(s.worker_count))))) {
             showToast('協力業者の人数は1以上の整数を入力してください。', 'error');
             hasValidationError = true;
+        }
+
+        if (showDepartureField && departureInput) {
+            if (!thisFirstStart) {
+                showToast('会社出発時間を入れるときは、この現場の作業時間も入力してください。', 'error');
+                hasValidationError = true;
+            } else if (toMinutes(departureInput) >= toMinutes(thisFirstStart)) {
+                showToast(`会社出発時間は、この現場の作業開始（${thisFirstStart}）より前にしてください。`, 'error');
+                hasValidationError = true;
+            }
         }
 
         if (hasValidationError) return;
@@ -1481,7 +1645,11 @@ const WorkerApp = () => {
                 const startTime = formatTimeDisplay(record.start_time);
                 const endTime = formatTimeDisplay(record.end_time);
                 const isOvernight = inferOvernight(startTime, endTime);
-                const calculated = calculateWorkHours(startTime, endTime, targetDate, isOvernight, effectiveBreakDurations);
+                const otherProject = projects.find(p => String(p.id) === projectKey);
+                const calculated = calculateWorkHours(startTime, endTime, targetDate, isOvernight, effectiveBreakDurations, {
+                    active: earlyRuleActive,
+                    allowedStart: otherProject?.work_start_allowed_time ? formatTimeDisplay(otherProject.work_start_allowed_time) : null,
+                });
                 otherProjectOvertimeTotals.set(projectKey, otherProjectOvertimeTotals.get(projectKey) + calculated.lateOvertimeHours);
                 if (!currentProjectIds.has(record.id) && !deletedRecordIds.has(record.id)) {
                     updateOps.push({
@@ -1510,11 +1678,12 @@ const WorkerApp = () => {
             }
 
             // 残業承認の同期対象（この現場は理由つき、休憩再計算で残業が変わる他現場は理由を維持）
-            // 承認が要るのは残業（終業後）だけ。早出は承認申請に含めない
+            // 承認が要るのは、終業後の残業と条件外の早出（作業・会社出発）。条件内の早出は承認申請に含めない。
+            // 承認申請の時間は DB が保存済みの日報から求める（ここで求めた値は承認済みが戻るかの判定に使うだけ）
             const round2 = (value) => Math.round(value * 100) / 100;
             const overtimeTotal = round2(tasksWithCalculation.reduce(
                 (sum, tc) => sum + (Number(tc.total_late) || 0), 0
-            ));
+            ) + departureCalc.earlyUnapprovedHours);
             const overtimeSyncs = [
                 { project_id: Number(selectedProjectId), total: overtimeTotal, reason: overtimeReason ?? null },
                 ...[...otherProjectOvertimeTotals].map(([projectId, total]) => ({ project_id: Number(projectId), total: round2(total) })),
@@ -1527,7 +1696,7 @@ const WorkerApp = () => {
             const progressPayload = isForeman ? buildProgressPayload(tasks) : [];
 
             // 日報・進捗・協力業者・承認申請・休憩設定を1トランザクションで保存する（途中で失敗しても何も保存されない）
-            const { insertedIds, remapped, approvalSyncFailed, breakSaved, versions } = await saveDailyReport({
+            const { insertedIds, remapped, approvalSyncFailed, breakSaved, versions, departure: savedDeparture } = await saveDailyReport({
                 worker_name: loggedInWorker.name,
                 worker_id: loggedInWorker.id,
                 project_id: Number(selectedProjectId),
@@ -1538,6 +1707,15 @@ const WorkerApp = () => {
                 expected_versions: expectedVersions,
                 progress: progressPayload,
                 break_durations: effectiveBreakDurations,
+                // 会社出発時間。欄を出していないとき（現場①でない・遠方でない・読み込めていない）や、
+                // 読み込んだ値から変えていないときは送らず、保存済みの値に触れない（事務の修正と競合させない）
+                ...(showDepartureField && isDepartureChanged ? {
+                    departure: {
+                        project_id: Number(selectedProjectId),
+                        departure_time: departureInput || null,
+                        expected_updated_at: dayDeparture.row?.updated_at ?? null,
+                    },
+                } : {}),
                 deleted_subcontractor_ids: isForeman ? deletedSubcontractorIds : [],
                 subcontractor_updates: subcontractorUpdates,
                 subcontractor_inserts: subInsertPayloads,
@@ -1548,6 +1726,13 @@ const WorkerApp = () => {
                     .map(tc => tc.name),
             });
 
+            // 保存後の出発時間（DB が求めた移動時間を含む）。次の送信の版にもなる
+            if (savedDeparture !== undefined) {
+                writeCache(`worker-departure-${loggedInWorker.id}-${targetDate}`, savedDeparture);
+                if (isStillSubmitTarget()) {
+                    setDayDeparture({ key: `${loggedInWorker.id}|${targetDate}`, row: savedDeparture, loaded: true });
+                }
+            }
             // 保存後の版（この日の全現場の行）を覚え、次の送信で使う
             if (versions) rememberRecordVersions(Object.entries(versions).map(([id, updatedAt]) => ({ id, updated_at: updatedAt })));
             const sentProgress = new Map(progressPayload.map(p => [p.id, p.progress_percentage]));
@@ -1574,8 +1759,8 @@ const WorkerApp = () => {
                 && overtimeTotal > 0
                 && round2(dayOvertimeApproval.approved_hours ?? 0) !== overtimeTotal
             ) {
-                // DB 関数 _sync_overtime_approval と同じ判定: 承認済みの残業時間が変わると承認待ちに戻る
-                showToast('承認済みの残業時間が変わったため、もう一度職長の承認待ちになりました。', 'warning');
+                // DB 関数 _sync_overtime_approval と同じ判定: 承認済みの時間外が変わると承認待ちに戻る
+                showToast('承認済みの時間外が変わったため、もう一度職長の承認待ちになりました。', 'warning');
             }
             // 承認状態とお知らせを取り直す（承認待ちに戻ったお知らせは消える）
             const savedProjectId = String(selectedProjectId);
@@ -1689,7 +1874,9 @@ const WorkerApp = () => {
             }).join('・');
             // 描画時の totalDailyHours は送信開始時点の値なので、保存した内容と最新の他現場実績から計算し直す
             const savedDailyHours = tasksWithCalculation.reduce((sum, tc) => sum + (tc.total_hours || 0), 0)
-                + sumOtherProjectsHours(latestDailyRecords, selectedProjectId, targetDate, effectiveBreakDurations);
+                + departureCalc.travelHours
+                + sumOtherProjectsHours(latestDailyRecords, selectedProjectId, targetDate, effectiveBreakDurations)
+                + (departureRowElsewhere ? Number(dayDeparture.row.travel_hours) || 0 : 0);
             if (isStillSubmitTarget() && !approvalSyncFailed && !breakSaveFailed) {
                 setSaveMessage(`日報を送信しました｜本日合計 ${savedDailyHours.toFixed(1)}h｜休憩 ${breakSummary}`);
                 setTimeout(() => setSaveMessage(''), 5000);
@@ -1707,6 +1894,7 @@ const WorkerApp = () => {
                     deletedSubcontractorIds,
                     breakDurations: effectiveBreakDurations,
                     overtimeReason,
+                    departureTime: departureInput,
                 });
                 setDraftQueue(prev => upsertIntoQueue(prev, entry));
                 if (saved) {
@@ -1776,16 +1964,19 @@ const WorkerApp = () => {
     const isForeman = activeProject && activeProject.foreman_worker_id === loggedInWorker.id;
     const seasonConfig = getSeasonConfig(selectedDate);
 
-    const totalInputHours = tasksWithCalculation.reduce((s, t) => s + (t.total_hours || 0), 0);
-    // 残業理由の入力欄は、承認が要る残業（終業後）だけを対象にする
-    const totalInputOvertimeHours = tasksWithCalculation.reduce((s, t) => s + (t.total_late || 0), 0);
+    // 会社出発からの移動時間は、この現場（現場①）の時間・人工に入れる
+    const totalInputHours = tasksWithCalculation.reduce((s, t) => s + (t.total_hours || 0), 0) + departureCalc.travelHours;
+    // 理由の入力欄は、承認が要る時間外（終業後の残業 + 条件外の早出）を対象にする
+    const totalInputOvertimeHours = tasksWithCalculation.reduce((s, t) => s + (t.total_late || 0), 0) + departureCalc.earlyUnapprovedHours;
+    const totalInputEarlyUnapprovedHours = tasksWithCalculation.reduce((s, t) => s + (t.total_early_unapproved || 0), 0) + departureCalc.earlyUnapprovedHours;
     const currentSiteNinku = calculateNinku(totalInputHours, selectedDate);
     const selectedProjectNinku = ninkuByProject[Number(selectedProjectId)];
     const selectedProjectNinkuLabel = selectedProjectNinku
         ? formatNinkuRatio(selectedProjectNinku.consumedNinku, selectedProjectNinku.targetNinku)
         : '';
 
-    const otherProjectsHours = sumOtherProjectsHours(workerDailyAllRecords, selectedProjectId, selectedDate, effectiveBreakDurations);
+    const otherProjectsHours = sumOtherProjectsHours(workerDailyAllRecords, selectedProjectId, selectedDate, effectiveBreakDurations)
+        + (departureRowElsewhere ? Number(dayDeparture.row.travel_hours) || 0 : 0);
     const totalDailyHours = totalInputHours + otherProjectsHours;
 
 
@@ -1871,6 +2062,16 @@ const WorkerApp = () => {
                     >
                         {isExportingPDF ? <Loader2 size={18} className="animate-spin" /> : <FileText size={18} />}
                         <span className="hidden sm:inline">日報出力</span>
+                    </button>
+                    <button
+                        onClick={handleDownloadReportPDF}
+                        disabled={isDownloadingPDF}
+                        aria-label="日報PDF保存"
+                        title="日報PDF保存"
+                        className="flex items-center justify-center gap-1 bg-blue-700 hover:bg-blue-800 disabled:opacity-60 w-10 h-10 sm:w-auto sm:h-auto sm:px-3 sm:py-1.5 rounded-lg text-sm font-bold transition shrink-0"
+                    >
+                        {isDownloadingPDF ? <Loader2 size={18} className="animate-spin" /> : <Download size={18} />}
+                        <span className="hidden sm:inline">PDF保存</span>
                     </button>
                     <div
                         className={`flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-bold shrink-0 ${isOnline ? 'bg-blue-700' : 'bg-orange-500'}`}
@@ -2277,7 +2478,7 @@ const WorkerApp = () => {
                             <div className="bg-white border border-amber-200 rounded-2xl shadow-sm overflow-hidden mb-2">
                                 <div className="bg-amber-500 px-4 py-3 flex gap-2 items-center text-white shadow-sm">
                                     <Clock className="shrink-0 w-5 h-5" />
-                                    <h3 className="font-bold text-sm">承認待ちの残業（{pendingApprovals.length}件）</h3>
+                                    <h3 className="font-bold text-sm">承認待ちの時間外（{pendingApprovals.length}件）</h3>
                                 </div>
                                 <div className="p-3 flex flex-col gap-2 bg-amber-50">
                                     {pendingApprovals.map(a => {
@@ -2290,7 +2491,9 @@ const WorkerApp = () => {
                                                         {a.date} ・ {proj?.name || '現場'}
                                                     </div>
                                                     <div className="text-xs font-black text-orange-600 mt-0.5">
-                                                        残業 {Number(a.requested_hours).toFixed(1)}H
+                                                        {Number(a.requested_early_hours) > 0
+                                                            ? `時間外 ${Number(a.requested_hours).toFixed(1)}H（うち早出 ${Number(a.requested_early_hours).toFixed(1)}H・残業 ${Math.max(0, Number(a.requested_hours) - Number(a.requested_early_hours)).toFixed(1)}H）`
+                                                            : `残業 ${Number(a.requested_hours).toFixed(1)}H`}
                                                     </div>
                                                     {a.reason && (
                                                         <div className="text-[11px] text-slate-600 mt-1 bg-slate-50 rounded px-2 py-1 break-words">
@@ -2352,6 +2555,60 @@ const WorkerApp = () => {
                                             </div>
                                         );
                                     })}
+                                </div>
+                            </div>
+                        )}
+
+                        {/* ========== 会社出発時間（遠方の現場の早出。現場①のときだけ） ========== */}
+                        {showDepartureField && (
+                            <div className="bg-white rounded-2xl shadow-sm border border-sky-200 overflow-hidden">
+                                <div className="bg-sky-50 px-4 py-3 border-b border-sky-100 flex items-center gap-2">
+                                    <Clock size={16} className="text-sky-600" />
+                                    <h3 className="font-bold text-sky-800 text-sm leading-snug">会社出発時間（早出の時のみ記入）</h3>
+                                </div>
+                                <div className="p-4 flex flex-col gap-2">
+                                    <div className="flex items-center gap-2">
+                                        <div className="flex-1">
+                                            <QuarterTimeSelect value={departureInput} label="会社出発時間"
+                                                onChange={(v) => { setDepartureInput(v || ''); setHasUnsavedChanges(true); }} />
+                                        </div>
+                                        {departureTarget && departureInput !== departureTarget && (
+                                            <button
+                                                type="button"
+                                                onClick={() => { setDepartureInput(departureTarget); setHasUnsavedChanges(true); }}
+                                                className="shrink-0 h-12 px-3 rounded-xl border-2 border-sky-200 bg-white text-sky-700 text-xs font-bold hover:bg-sky-50 transition"
+                                            >
+                                                目安を入れる
+                                            </button>
+                                        )}
+                                        {departureInput && (
+                                            <button
+                                                type="button"
+                                                onClick={() => { setDepartureInput(''); setHasUnsavedChanges(true); }}
+                                                aria-label="会社出発時間を消す"
+                                                title="会社出発時間を消す"
+                                                className="shrink-0 w-10 h-12 flex items-center justify-center rounded-xl text-slate-400 hover:text-red-500 hover:bg-red-50 transition"
+                                            >
+                                                <X size={16} />
+                                            </button>
+                                        )}
+                                    </div>
+                                    <p className="text-[11px] text-slate-500 font-medium">
+                                        {departureTarget ? `目安 ${departureTarget}（会社出発）。` : ''}
+                                        会社（集合場所）を出た時刻を入れます。自宅から直行した日は入れません。
+                                    </p>
+                                    {departureInput && thisFirstStart && departureCalc.travelHours > 0 && (
+                                        <div className="flex items-center gap-1.5 flex-wrap">
+                                            <span className="text-[10px] font-bold text-emerald-600 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded">移動 {departureCalc.travelHours.toFixed(1)}h</span>
+                                            {departureCalc.earlyOkHours > 0 && <span className="text-[10px] font-bold text-sky-700 bg-sky-50 border border-sky-200 px-2 py-0.5 rounded">早出 {departureCalc.earlyOkHours.toFixed(1)}h</span>}
+                                            {departureCalc.earlyUnapprovedHours > 0 && <span className="text-[10px] font-bold text-orange-600 bg-orange-50 border border-orange-200 px-2 py-0.5 rounded">早出（要承認） {departureCalc.earlyUnapprovedHours.toFixed(1)}h</span>}
+                                        </div>
+                                    )}
+                                    {isDepartureBeforeTarget && (
+                                        <p className="text-xs font-bold text-orange-600 flex items-center gap-1">
+                                            <AlertCircle size={14} className="shrink-0" /> 目安より早い出発です。目安より前の分は職長の承認が必要です。
+                                        </p>
+                                    )}
                                 </div>
                             </div>
                         )}
@@ -2432,7 +2689,8 @@ const WorkerApp = () => {
                                                     <div className="flex items-center gap-1.5 ml-1 flex-wrap">
                                                         <span className="text-[10px] font-bold text-emerald-600 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded">実働 {sc.netWorkHours.toFixed(1)}h</span>
                                                         {sc.earlyOvertimeHours > 0 && <span className="text-[10px] font-bold text-sky-700 bg-sky-50 border border-sky-200 px-2 py-0.5 rounded">早出 {sc.earlyOvertimeHours.toFixed(1)}h</span>}
-                                                        {sc.lateOvertimeHours > 0 && <span className="text-[10px] font-bold text-orange-600 bg-orange-50 border border-orange-200 px-2 py-0.5 rounded">残業 {sc.lateOvertimeHours.toFixed(1)}h</span>}
+                                                        {sc.earlyUnapprovedHours > 0 && <span className="text-[10px] font-bold text-orange-600 bg-orange-50 border border-orange-200 px-2 py-0.5 rounded">早出（要承認） {sc.earlyUnapprovedHours.toFixed(1)}h</span>}
+                                                        {sc.lateOvertimeHours - (sc.earlyUnapprovedHours || 0) > 0.001 && <span className="text-[10px] font-bold text-orange-600 bg-orange-50 border border-orange-200 px-2 py-0.5 rounded">残業 {(sc.lateOvertimeHours - (sc.earlyUnapprovedHours || 0)).toFixed(1)}h</span>}
                                                         {sc.breakMinutes > 0 && <span className="text-[10px] font-bold text-slate-400 bg-slate-50 border border-slate-200 px-2 py-0.5 rounded">休憩{sc.breakMinutes}分控除</span>}
                                                     </div>
                                                 )}
@@ -2454,7 +2712,8 @@ const WorkerApp = () => {
                                                 <span className="text-xs font-bold text-orange-600">
                                                     （うち{[
                                                         t.total_early > 0 ? `早出 ${t.total_early.toFixed(1)}h` : null,
-                                                        t.total_late > 0 ? `残業 ${t.total_late.toFixed(1)}h` : null,
+                                                        t.total_early_unapproved > 0 ? `早出（要承認） ${t.total_early_unapproved.toFixed(1)}h` : null,
+                                                        t.total_late - t.total_early_unapproved > 0.001 ? `残業 ${(t.total_late - t.total_early_unapproved).toFixed(1)}h` : null,
                                                     ].filter(Boolean).join('・')}）
                                                 </span>
                                             )}
@@ -2507,9 +2766,9 @@ const WorkerApp = () => {
                                 <div className="bg-orange-50 px-4 py-3 border-b border-orange-100 flex items-center gap-2">
                                     <Clock size={16} className="text-orange-500" />
                                     <h3 className="font-bold text-orange-800 text-sm leading-snug">
-                                        残業 {totalInputOvertimeHours.toFixed(1)}H の理由（任意）
+                                        承認が必要な時間外 {totalInputOvertimeHours.toFixed(1)}H の理由（任意）
                                     </h3>
-                                    <span className="ml-auto text-[10px] font-bold text-orange-600 shrink-0">職長の承認が必要（早出は不要）</span>
+                                    <span className="ml-auto text-[10px] font-bold text-orange-600 shrink-0">{totalInputEarlyUnapprovedHours > 0 ? `うち早出 ${totalInputEarlyUnapprovedHours.toFixed(1)}H。` : ''}職長の承認が必要（条件内の早出は不要）</span>
                                 </div>
                                 <div className="p-4">
                                     <textarea

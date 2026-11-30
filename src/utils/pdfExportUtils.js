@@ -1,6 +1,4 @@
-import { calculateNinku, formatTimeDisplay } from './workTimeUtils';
-import { buildDayOvertimeLines } from './overtimeReportUtils';
-import { getReportDayOffLabel, getReportHalfDayLeaveLabel, getReportSubstituteNotes } from './reportDayOffUtils';
+import { buildWorkerReportModel, REPORT_FOOTNOTE_LINES } from './workerReportModel';
 
 /**
  * 共通のCSSスタイル定義
@@ -207,79 +205,17 @@ const COMMON_CSS_STYLE = `
 /**
  * 日報用HTMLパーツ（単一作業員用）を生成するヘルパー
  */
-const createWorkerReportHTMLPart = (workerName, days, recordsData, projects, subcontractorsData, companyHolidays, overtimeApprovals = [], workAllowanceApprovals = [], leaveAssignments = []) => {
-    const dayNames = ["(月)", "(火)", "(水)", "(木)", "(金)", "(土)", "(日)"];
-
-    // 日付ごと・現場ごとのグループ化
-    const dateProjectMap = {};
-    days.forEach(d => {
-        const dayRecords = (recordsData || []).filter(r => r.date === d);
-        const projGroups = {};
-        dayRecords.forEach(r => {
-            const pid = r.ProjectTasks?.projectId || r.project_id;
-            if (!projGroups[pid]) {
-                const proj = projects.find(p => p.id === pid);
-                projGroups[pid] = {
-                    siteName: proj?.siteName || proj?.name || '不明な現場',
-                    sumHours: 0,
-                    sumOvertime: 0,
-                    slots: {},
-                };
-            }
-            const taskName = r.ProjectTasks?.name || '不明な作業';
-            const displayName = r.note ? `${taskName}(${r.note})` : taskName;
-            projGroups[pid].sumHours += Number(r.hours || 0);
-            projGroups[pid].sumOvertime += Number(r.overtime_hours || 0);
-            // 時間帯ごとに作業内容をまとめる（時間未設定は空文字の時間帯）。Excel 出力と同じまとめ方
-            const hasTime = r.start_time && r.end_time;
-            const timeSlot = hasTime
-                ? `${formatTimeDisplay(r.start_time)} 〜 ${formatTimeDisplay(r.end_time)}`
-                : '';
-            if (!projGroups[pid].slots[timeSlot]) {
-                projGroups[pid].slots[timeSlot] = {
-                    timeSlot,
-                    // 時間未設定は最後に回す
-                    sortKey: hasTime ? `${formatTimeDisplay(r.start_time)}-${formatTimeDisplay(r.end_time)}` : '99:99',
-                    items: [],
-                };
-            }
-            projGroups[pid].slots[timeSlot].items.push(displayName);
-        });
-        // 各現場の時間帯を開始時刻（同じなら終了時刻）の昇順に並べる
-        dateProjectMap[d] = Object.values(projGroups).map(group => ({
-            siteName: group.siteName,
-            sumHours: group.sumHours,
-            sumOvertime: group.sumOvertime,
-            sortedSlots: Object.values(group.slots)
-                .map(s => ({ ...s, items: [...new Set(s.items)] }))
-                .sort((a, b) => a.sortKey.localeCompare(b.sortKey)),
-        }));
+const createWorkerReportHTMLPart = (workerName, days, recordsData, projects, subcontractorsData, companyHolidays, overtimeApprovals = [], workAllowanceApprovals = [], leaveAssignments = [], departures = []) => {
+    const model = buildWorkerReportModel({
+        workerName, days, recordsData, projects, subcontractorsData,
+        companyHolidays, overtimeApprovals, workAllowanceApprovals, leaveAssignments, departures,
     });
-
-    // 作業実績のない日の区分（有給 / 休日 など）。作業がある日は null
-    const dayOffLabels = {};
-    days.forEach(d => {
-        dayOffLabels[d] = getReportDayOffLabel(d, {
-            hasRecords: (dateProjectMap[d] || []).length > 0,
-            leaveAssignments,
-            companyHolidays,
-        });
-    });
-
-    // 作業実績のある日の半日休（有給(午前) など）。最初の空いている現場欄に出し、3 つとも埋まっていれば現場③の作業内容に添える
-    const halfDayLeaveLabels = {};
-    days.forEach(d => {
-        halfDayLeaveLabels[d] = getReportHalfDayLeaveLabel(d, {
-            hasRecords: (dateProjectMap[d] || []).length > 0,
-            leaveAssignments,
-        });
-    });
+    const lines = arr => arr.map(s => esc(s)).join('<br/>');
 
     // 日付ヘッダー
-    const dateHeaders = days.map((d, i) => {
-        const parts = d.split('-');
-        return `<th class="day-header" colspan="2">${parseInt(parts[1])}/${parseInt(parts[2])}<br/><span class="dow">${dayNames[i]}</span></th>`;
-    }).join('');
+    const dateHeaders = model.dayHeaders.map(h =>
+        `<th class="day-header" colspan="2">${h.date}<br/><span class="dow">${h.dow}</span></th>`
+    ).join('');
 
     // ======== 現場ブロック（現場①②③ 各3行）========
     // Excel側は1つ目のブロックのみ行が高い（名前28px/時間28px、2・3つ目は23px）ため、
@@ -287,53 +223,50 @@ const createWorkerReportHTMLPart = (workerName, days, recordsData, projects, sub
     let siteRowsHTML = '';
     for (let g = 0; g < 3; g++) {
         const sizeClass = g === 0 ? '-first' : '';
-        let nameRow = `<td rowspan="3" class="group-cell">現場&#${9312 + g};</td><td class="item-cell" colspan="2" style="font-size: 12px;">現場名</td>`;
+        // 現場①だけ「出発時間（早出の時のみ記入）」の行を持つ
+        const hasDeparture = g === 0;
+        let nameRow = `<td rowspan="${hasDeparture ? 4 : 3}" class="group-cell">現場&#${9312 + g};</td><td class="item-cell" colspan="2" style="font-size: 12px;">現場名</td>`;
+        let departureRow = `<td class="item-cell" colspan="2" style="font-size: 10px; line-height: 1;">出発時間<br/><span style="font-size: 6px;">(早出の時のみ記入)</span></td>`;
         let timeRow = `<td class="item-cell" colspan="2" style="font-size: 12px;">時間</td>`;
         let contentRow = `<td class="item-cell" colspan="2" style="font-size: 12px;">作業<br/>内容</td>`;
 
-        days.forEach(d => {
-            const group = (dateProjectMap[d] || [])[g];
-            if (group) {
-                nameRow += `<td class="data-cell site-name${sizeClass}" colspan="2">${esc(group.siteName)}</td>`;
+        model.siteRows[g].forEach(cell => {
+            if (cell.kind === 'work') {
+                nameRow += `<td class="data-cell site-name${sizeClass}" colspan="2">${esc(cell.siteName)}</td>`;
                 // 時間と作業内容は 1 行ずつ同じ時間帯で対応させる
-                const hasAnyTime = group.sortedSlots.some(s => s.timeSlot);
-                const timeLines = hasAnyTime ? group.sortedSlots.map(s => s.timeSlot) : [];
                 let timeStyle = '';
-                if (timeLines.length >= 3) {
+                if (cell.timeLines.length >= 3) {
                     timeStyle = 'font-size: 7.0px; line-height: 1.1;';
-                } else if (timeLines.length === 2) {
+                } else if (cell.timeLines.length === 2) {
                     timeStyle = 'font-size: 9.5px; line-height: 1.1;';
                 }
-                const timeText = timeLines.map(t => t || '&nbsp;').join('<br/>');
+                const timeText = cell.timeLines.map(t => t || '&nbsp;').join('<br/>');
                 timeRow += `<td class="data-cell time-data${sizeClass}" colspan="2" style="${timeStyle}">${timeText || ': 　〜　:'}</td>`;
-                const uniqueItems = group.sortedSlots.map(s => s.items.join('、'));
-                if (g === 2 && halfDayLeaveLabels[d]) {
-                    const notes = getReportSubstituteNotes(d, { leaveAssignments, halfDayOnly: true });
-                    uniqueItems.push(`【${[halfDayLeaveLabels[d], ...notes].join(' ')}】`);
-                }
                 let contentStyle = '';
-                if (uniqueItems.length >= 6) {
+                if (cell.contentLines.length >= 6) {
                     contentStyle = 'font-size: 7.0px; line-height: 1.1;';
-                } else if (uniqueItems.length === 5) {
+                } else if (cell.contentLines.length === 5) {
                     contentStyle = 'font-size: 8.5px; line-height: 1.1;';
-                } else if (uniqueItems.length === 4) {
+                } else if (cell.contentLines.length === 4) {
                     contentStyle = 'font-size: 9.5px; line-height: 1.1;';
                 }
-                contentRow += `<td class="data-cell content-data" colspan="2" style="${contentStyle}">${uniqueItems.map(i => esc(i)).join('<br/>')}</td>`;
-            } else if ((g === 0 && dayOffLabels[d]) || (g > 0 && g === (dateProjectMap[d] || []).length && halfDayLeaveLabels[d])) {
-                const label = g === 0 ? dayOffLabels[d] : halfDayLeaveLabels[d];
-                // 振休の振替元は作業内容の欄に出す（作業実績のある日は半日の振休だけ）
-                const notes = getReportSubstituteNotes(d, { leaveAssignments, halfDayOnly: g > 0 });
-                nameRow += `<td class="data-cell site-name${sizeClass}" colspan="2">${esc(label)}</td>`;
+                contentRow += `<td class="data-cell content-data" colspan="2" style="${contentStyle}">${lines(cell.contentLines)}</td>`;
+            } else if (cell.kind === 'label') {
+                nameRow += `<td class="data-cell site-name${sizeClass}" colspan="2">${esc(cell.siteName)}</td>`;
                 timeRow += `<td class="data-cell time-data${sizeClass}" colspan="2">&nbsp;</td>`;
-                contentRow += `<td class="data-cell content-data" colspan="2">${notes.length > 0 ? notes.map(n => esc(n)).join('<br/>') : '&nbsp;'}</td>`;
+                contentRow += `<td class="data-cell content-data" colspan="2">${cell.contentLines.length > 0 ? lines(cell.contentLines) : '&nbsp;'}</td>`;
             } else {
                 nameRow += `<td class="data-cell site-name${sizeClass}" colspan="2">&nbsp;</td>`;
                 timeRow += `<td class="data-cell time-data${sizeClass}" colspan="2">: 　〜　:</td>`;
                 contentRow += `<td class="data-cell content-data" colspan="2">&nbsp;</td>`;
             }
         });
-        siteRowsHTML += `<tr>${nameRow}</tr><tr>${timeRow}</tr><tr>${contentRow}</tr>`;
+        if (hasDeparture) {
+            model.departureTimes.forEach(t => {
+                departureRow += `<td class="data-cell time-data" colspan="2">${t ? esc(t) : '&nbsp;'}</td>`;
+            });
+        }
+        siteRowsHTML += `<tr>${nameRow}</tr>${hasDeparture ? `<tr>${departureRow}</tr>` : ''}<tr>${timeRow}</tr><tr>${contentRow}</tr>`;
     }
 
     // ======== 協力会社（3社 × 1行 = 3行）========
@@ -343,11 +276,9 @@ const createWorkerReportHTMLPart = (workerName, days, recordsData, projects, sub
         let row = isFirst ? `<td rowspan="3" class="group-cell">協力会社</td>` : '';
         row += `<td class="item-cell item-label-name">社名${['①', '②', '③'][c]}</td>`;
         row += `<td class="item-cell item-label-qty sub-item">人数</td>`;
-        days.forEach(d => {
-            const daySubs = (subcontractorsData || []).filter(s => s.date === d);
-            const sub = daySubs[c];
-            row += `<td class="data-cell data-cell-l">${sub ? esc(sub.company_name) : '&nbsp;'}</td>`;
-            row += `<td class="data-cell data-cell-r">${sub ? sub.worker_count : '&nbsp;'}</td>`;
+        model.subcontractorRows[c].forEach(sub => {
+            row += `<td class="data-cell data-cell-l">${sub ? esc(sub.name) : '&nbsp;'}</td>`;
+            row += `<td class="data-cell data-cell-r">${sub ? esc(String(sub.count)) : '&nbsp;'}</td>`;
         });
         subcontractorsHTML += `<tr class="sub-row">${row}</tr>`;
     }
@@ -371,63 +302,21 @@ const createWorkerReportHTMLPart = (workerName, days, recordsData, projects, sub
     let otRow = `<td class="group-cell">作業手当</td>`;
     otRow += `<td class="item-cell item-label-name" style="writing-mode: horizontal-tb; text-align: center; vertical-align: middle; font-size: 12px; line-height: 1.1;">時<br/>間<br/>(H)</td>`;
     otRow += `<td class="item-cell item-label-qty sub-item vertical-label">承認サイン</td>`;
-    days.forEach(d => {
-        const dayRecords = (recordsData || []).filter(r => r.date === d);
-        // 手当対象作業を作業項目ごとに集計
-        const taskMap = {};
-        dayRecords.forEach(r => {
-            if (!r.work_allowance) return;
-            const taskName = r.ProjectTasks?.name || '不明な作業';
-            taskMap[taskName] = (taskMap[taskName] || 0) + Number(r.hours || 0);
-        });
-        // 対象工種がある現場のうち、承認されていない現場が1つでもあれば「未承認」
-        const allowanceProjectIds = [...new Set(
-            dayRecords.filter(r => r.work_allowance).map(r => String(r.project_id))
-        )];
-        const hasUnapprovedAllowance = allowanceProjectIds.some(pid =>
-            !(workAllowanceApprovals || []).some(a =>
-                String(a.project_id) === pid && a.date === d && a.status === 'approved'
-            )
-        );
-        const allowanceLines = Object.entries(taskMap).map(([name, hours]) =>
-            `${esc(name)} ${hours.toFixed(1)}h${hasUnapprovedAllowance ? '（未承認）' : ''}`
-        );
-
-        // 早出（承認不要）と残業（職長の承認が必要）を分けて出す。承認サインは残業の承認者
-        const overtime = buildDayOvertimeLines(dayRecords, d, overtimeApprovals);
-        const lines = [...overtime.lines];
-        let approverName = overtime.approverName;
-        lines.push(...allowanceLines);
-
-        // 承認サインが未設定なら、作業手当の承認者名で補完する
-        if (!approverName && allowanceProjectIds.length > 0) {
-            const approvedAllowanceRow = (workAllowanceApprovals || []).find(a =>
-                allowanceProjectIds.includes(String(a.project_id)) &&
-                a.date === d && a.status === 'approved' && a.approved_by
-            );
-            if (approvedAllowanceRow) approverName = approvedAllowanceRow.approved_by;
-        }
-
-        const cellHTML = lines.length > 0 ? lines.join('<br/>') : '&nbsp;';
+    model.allowance.forEach(a => {
+        const cellHTML = a.lines.length > 0 ? lines(a.lines) : '&nbsp;';
         otRow += `<td class="data-cell data-cell-l" style="font-size: 9px; line-height: 1.15; text-align: left; padding: 1px 2px;">${cellHTML}</td>`;
-        otRow += `<td class="data-cell data-cell-r sign-cell">${approverName ? esc(approverName) : '&nbsp;'}</td>`;
+        otRow += `<td class="data-cell data-cell-r sign-cell">${a.approverName ? esc(a.approverName) : '&nbsp;'}</td>`;
     });
 
     // ======== 備考（1行：日計 実働/人工 を表示）========
     let dailyTotalRow = `<td class="group-cell">備考</td><td class="item-cell" colspan="2">実働/人工</td>`;
-    days.forEach(d => {
-        const dayRecords = (recordsData || []).filter(r => r.date === d);
-        const dayTotal = dayRecords.reduce((sum, r) => sum + Number(r.hours || 0), 0);
-        if (dayTotal > 0) {
-            const dayNinku = calculateNinku(dayTotal, d);
-            dailyTotalRow += `<td class="data-cell daily-total" colspan="2">${dayTotal.toFixed(1)}h（${dayNinku}人工）</td>`;
-        } else {
-            dailyTotalRow += `<td class="data-cell note-cell" colspan="2">&nbsp;</td>`;
-        }
+    model.dailyTotals.forEach(total => {
+        dailyTotalRow += total
+            ? `<td class="data-cell daily-total" colspan="2">${total}</td>`
+            : `<td class="data-cell note-cell" colspan="2">&nbsp;</td>`;
     });
 
-    const startYear = new Date(days[0]).getFullYear();
-    const reiwaYear = startYear - 2018;
+    const reiwaYear = model.reiwaYear;
 
     return `
     <div class="report-wrapper">
@@ -475,11 +364,7 @@ const createWorkerReportHTMLPart = (workerName, days, recordsData, projects, sub
 
                     <!-- 注意書き。表の行にして縦罫線を表の外枠とそろえる -->
                     <tr>
-                        <td class="footnote" colspan="17">
-                            ※作業手当時間欄：対象作業がある場合、作業内容と作業時間を記入しすること。<br/>
-                            　手当対象作業：ブラスト、ブラスト砂回収、吹付け、屋根吹付け（手元は無し）、金属溶射、塗膜剥離（吹付け含む）、サンダーケレン、早出・残業（残業予定時間を事前に報告のこと）<br/>
-                            ※上長承認欄：上長承認が無い場合、支給対象外となる場合があります。
-                        </td>
+                        <td class="footnote" colspan="17">${REPORT_FOOTNOTE_LINES.join('<br/>')}</td>
                     </tr>
                 </tbody>
             </table>
@@ -511,8 +396,8 @@ const openPrintWindow = (html, autoPrint = true) => {
  * 就労日報のPDF出力（ブラウザ印刷ダイアログ経由）
  * 手書き日報フォームに準拠したレイアウト
  */
-export const generateWorkerReportPDF = (workerName, weekPrefix, days, recordsData, projects, subcontractorsData, companyHolidays = [], leaveAssignments = []) => {
-    const part = createWorkerReportHTMLPart(workerName, days, recordsData, projects, subcontractorsData, companyHolidays, [], [], leaveAssignments);
+export const generateWorkerReportPDF = (workerName, weekPrefix, days, recordsData, projects, subcontractorsData, companyHolidays = [], leaveAssignments = [], departures = []) => {
+    const part = createWorkerReportHTMLPart(workerName, days, recordsData, projects, subcontractorsData, companyHolidays, [], [], leaveAssignments, departures);
 
     const html = `<!DOCTYPE html>
 <html lang="ja">
@@ -541,10 +426,10 @@ export const generateMultipleWorkersReportPDF = (workersDataList, weekPrefix, co
     if (!workersDataList || workersDataList.length === 0) return;
 
     const parts = workersDataList.map((data, idx) => {
-        const { workerName, days, recordsData, projects, subcontractorsData, overtimeApprovals, workAllowanceApprovals, leaveAssignments } = data;
+        const { workerName, days, recordsData, projects, subcontractorsData, overtimeApprovals, workAllowanceApprovals, leaveAssignments, departures } = data;
         // 作業員ごとに取得した休日（週の範囲）を優先し、無ければ共通の引数を使う
         const holidays = data.companyHolidays || companyHolidays;
-        const part = createWorkerReportHTMLPart(workerName, days, recordsData, projects, subcontractorsData, holidays, overtimeApprovals, workAllowanceApprovals, leaveAssignments);
+        const part = createWorkerReportHTMLPart(workerName, days, recordsData, projects, subcontractorsData, holidays, overtimeApprovals, workAllowanceApprovals, leaveAssignments, departures);
         const isLast = idx === workersDataList.length - 1;
         const breakDiv = isLast ? '' : '<div class="page-break"></div>';
         return part + breakDiv;

@@ -28,7 +28,11 @@ CREATE TABLE public.Projects (
   customerId int8,           -- 顧客ID
   bar_color text,            -- 配置図での表示色
   foreman_worker_id int8,    -- 職長（作業員ID）
-  is_prime_contractor bool DEFAULT false -- 元請フラグ
+  is_prime_contractor bool DEFAULT false, -- 元請フラグ
+  site_address text,          -- 現場の住所（Google マップの経路リンク用）
+  site_distance_km numeric,   -- 会社から現場までの距離（km）。記録用
+  travel_minutes int4,        -- 片道の移動時間（分）。NULL でなければ遠方の現場（1〜600）
+  work_start_allowed_time time -- 作業開始可能時刻（08:00 より前）。NULL でなければ現場環境の早出あり
 );
 ```
 
@@ -82,8 +86,27 @@ CREATE TABLE public.TaskRecords (
   project_task_id int8 NOT NULL,  -- 作業項目ID
   worker_name text NOT NULL,      -- 作業員名
   hours float8 NOT NULL,          -- 実働時間（h）
-  overtime_hours numeric NOT NULL DEFAULT 0, -- 残業時間（h）
+  overtime_hours numeric NOT NULL DEFAULT 0, -- 時間外の合計（h）
+  early_overtime_hours numeric NOT NULL DEFAULT 0,   -- うち承認不要の早出（DB のトリガーが求める）
+  early_unapproved_hours numeric NOT NULL DEFAULT 0, -- うち承認が要る早出（DB のトリガーが求める）
   note text                       -- 備考
+);
+```
+
+### WorkerDailyDepartures (会社出発時間)
+遠方の現場の早出。作業員×日付で 1 行。時間の列は DB が求める（`docs/specs/early-overtime-travel.md`）。
+
+```sql
+CREATE TABLE public."WorkerDailyDepartures" (
+  worker_name text NOT NULL,
+  date date NOT NULL,
+  project_id bigint NOT NULL REFERENCES "Projects"(id) ON DELETE CASCADE, -- 出発先（現場①）
+  departure_time time NOT NULL,               -- 会社を出た時刻
+  travel_hours numeric NOT NULL DEFAULT 0,    -- 出発から現場①での作業開始まで（休憩を除く）
+  early_ok_hours numeric NOT NULL DEFAULT 0,  -- うち 08:00 より前で承認不要
+  early_unapproved_hours numeric NOT NULL DEFAULT 0, -- うち 08:00 より前で承認が要る（出発の目安より前）
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (worker_name, date)
 );
 ```
 
@@ -293,7 +316,8 @@ CREATE TABLE public.system_settings (
   est_default_show_net bool NOT NULL DEFAULT true,
   est_default_show_subtotals bool NOT NULL DEFAULT false,
   est_default_stamp_header text NOT NULL DEFAULT 'company',
-  est_default_show_approver bool NOT NULL DEFAULT false
+  est_default_show_approver bool NOT NULL DEFAULT false,
+  early_rule_start_date date  -- 早出の新しいルールの適用開始日（NULL は 08:00 より前をすべて承認不要）。設定は admin だけ
 );
 ```
 

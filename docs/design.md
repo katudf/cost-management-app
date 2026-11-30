@@ -129,7 +129,8 @@ AdminApp
   - 就労日報（Excel/PDF）では、作業実績のある日の半日休を最初の空いている現場欄に出し、3 つとも埋まっていれば現場③の作業内容に添える（`utils/reportDayOffUtils.js`）
   - 振休の振替元は、休みの区分を出した現場欄の「作業内容」に「振替元 11/8(日)」と出す（半日の振休が 2 つなら「振替元(午前) …」のように時間帯を添える。現場③に添える場合は【振休(午後) 振替元 11/8(日)】）。配置表から入れた振替元なしの振休は出さない
 - 協力業者作業記録の追加
-- 残業・作業手当の申請（早出は申請不要）。承認は作業員画面で現場の職長が行う
+- 残業・作業手当の申請（条件内の早出は申請不要。条件外の早出は残業に合算して申請。`docs/specs/early-overtime-travel.md`）。承認は作業員画面で現場の職長が行う
+- 遠方の現場（工事基本設定に片道の移動時間がある現場）が現場①の日は、会社出発時間を入力する（`WorkerDailyDepartures`。自宅から直行した日は入れない）
 - 承認された残業・作業手当のお知らせ（本人が「確認した」を押すまで画面上部に表示。`lib/approvalNotices.js`）
 - 配置表（工程表）の参照
 - オフラインキャッシュ（`utils/offlineCache.js`）による通信断時の入力保持
@@ -233,7 +234,21 @@ Supabase (PostgreSQL)
 | date | date | 作業日 |
 | hours | numeric | 作業時間 |
 | overtime_hours | numeric | 時間外の合計（早出 + 残業） |
-| early_overtime_hours | numeric | 時間外のうち早出（定時開始前）。DB のトリガーが開始・終了時刻から求める。残業 = overtime_hours − early_overtime_hours |
+| early_overtime_hours | numeric | 時間外のうち承認不要の早出。DB のトリガーが開始・終了時刻と現場の作業開始可能時刻から求める。承認が要る時間外 = overtime_hours − early_overtime_hours |
+| early_unapproved_hours | numeric | 時間外のうち承認が要る早出（08:00 より前で条件外の分）。DB のトリガーが求める |
+
+#### WorkerDailyDepartures（会社出発時間）
+
+作業員×日付で 1 行。遠方の現場の早出（会社を出てから現場①で作業を始めるまで）。書き込みは DB 関数 `save_daily_report`（作業員画面）と `save_worker_departure`（管理画面）だけ。
+
+| カラム | 型 | 説明 |
+|--------|-----|------|
+| worker_name / date | text / date (PK) | |
+| project_id | int8 (FK → Projects) | 出発先の現場（現場①） |
+| departure_time | time | 会社を出た時刻 |
+| travel_hours | numeric | 出発から現場①での作業開始まで（休憩を除く）。労働時間・人工と、現場の原価「移動（早出）」に入る。DB が求める |
+| early_ok_hours / early_unapproved_hours | numeric | 移動のうち 08:00 より前の分を、出発の目安以降（承認不要）と目安より前（承認が要る）に分けたもの。DB が求める |
+| updated_at | timestamptz | 版（楽観ロック） |
 | work_content | text | 作業内容メモ |
 | created_at | timestamptz | |
 
@@ -477,11 +492,16 @@ window.addEventListener('beforeunload', (e) => {
 - **人工数** = 実労働時間 ÷ 7.5（`calculateNinkuExact`）。複数の日報は丸めずに足してから小数第1位に丸める（`roundNinku`）
 - **実労働時間** = 終了 − 開始 − 勤務時間帯と重なる休憩
 - **時間外** = 早出（定時開始 08:00 より前）+ 残業（定時終了後。夏季 17:30・冬季 17:00。日をまたいだ分を含む）
-- **早出**は職長の承認不要。**残業**は職長の承認が必要（`OvertimeApprovals` に残業だけの時間で起票）
+- **早出**の承認の要否は、現場の早出の条件（工事基本設定）で決まる（`docs/specs/early-overtime-travel.md`。適用開始日 `system_settings.early_rule_start_date` 以降の日報だけ）:
+  - 作業開始可能時刻（`Projects.work_start_allowed_time`）から 08:00 までの作業は承認不要。それより前と、作業開始可能時刻の無い現場の 08:00 より前は承認が必要
+  - 遠方の現場（`Projects.travel_minutes`）は、会社出発時間から現場①の作業開始までを労働時間・人工に入れる。08:00 より前の分のうち、出発の目安（（作業開始可能時刻、無ければ 08:00）− 移動時間 を 15 分単位に切り下げた時刻）以降は承認不要、目安より前は承認が必要
+  - 適用開始日より前の日報と、適用開始日が未設定の間は、08:00 より前はすべて承認不要
+- **残業**（終業後）と承認が必要な早出は、職長の承認が必要（`OvertimeApprovals` に合算して起票。`requested_early_hours` にうち早出を持つ）
 - 作業員は日ごとに休憩の長さを縮められる（`WorkerDailyBreakSettings`。休憩の時刻は動かさない）。日報を送るたびに保存され、保存が無い日はその季節の標準の長さを使う。
   - 規則の変更で季節が変わった日（2026年11月）に旧規則の季節の標準の長さ（15分・60分・15分）が残っていれば、新しい季節の標準の長さに読み替える（`resolveSavedBreakDurations`）。
 - 保存済みの日報（`TaskRecords.hours` / `overtime_hours`）は保存時の値のまま。季節の規則を変えても自動では計算し直さず、作業員画面で編集して保存し直したときに計算し直す。
-- 早出（`TaskRecords.early_overtime_hours`）は DB のトリガーが開始・終了時刻と時間外の合計から求める（季節によらず 08:00 より前の分。マイグレーション `20261105040000_compute_early_overtime_in_db.sql`）。
+- 早出（`TaskRecords.early_overtime_hours` / `early_unapproved_hours`）は DB のトリガーが開始・終了時刻と時間外の合計、現場の作業開始可能時刻から求める（季節によらず 08:00 より前の分。マイグレーション `20261105040000_compute_early_overtime_in_db.sql` と `20261130000000_early_overtime_conditions.sql`）。現場の条件を後から変えたときは、工事基本設定で確認のうえ `recalc_project_early_overtime` で計算し直す（承認済みの申請は変えない）。
+- 会社出発からの移動（`WorkerDailyDepartures.travel_hours`）は、現場の人工・労務費と予測損益に入れるが、工種の実績・進捗率には入れない（損益画面では工種の一覧の最後に「移動（早出）」の行として出す）。
 - **労務費の損益**は時間 × 人工単価（円/時間）で求める（`utils/projectUtils.js` の `calcPredictedProfitLoss`）。
 
 ### 原価集計（DashboardTab / useDashboardStats）

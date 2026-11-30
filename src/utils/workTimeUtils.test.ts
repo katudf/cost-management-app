@@ -138,6 +138,7 @@ describe('workTimeUtils', () => {
         netWorkHours: 0,
         overtimeHours: 0,
         earlyOvertimeHours: 0,
+        earlyUnapprovedHours: 0,
         lateOvertimeHours: 0,
         regularHours: 0,
       };
@@ -152,6 +153,7 @@ describe('workTimeUtils', () => {
         netWorkHours: 0,
         overtimeHours: 0,
         earlyOvertimeHours: 0,
+        earlyUnapprovedHours: 0,
         lateOvertimeHours: 0,
         regularHours: 0,
       };
@@ -245,20 +247,20 @@ describe('workTimeUtils', () => {
 
   describe('splitRecordOvertime', () => {
     it('保存済みの行の時間外を早出と残業に分ける', () => {
-      expect(splitRecordOvertime({ overtime_hours: 3, early_overtime_hours: 1 })).toEqual({ total: 3, early: 1, late: 2 });
+      expect(splitRecordOvertime({ overtime_hours: 3, early_overtime_hours: 1 })).toEqual({ total: 3, early: 1, late: 2, earlyUnapproved: 0 });
     });
 
     it('早出の値が無い行は全部を残業として扱う', () => {
-      expect(splitRecordOvertime({ overtime_hours: 2 })).toEqual({ total: 2, early: 0, late: 2 });
-      expect(splitRecordOvertime({ overtime_hours: '1.5', early_overtime_hours: null })).toEqual({ total: 1.5, early: 0, late: 1.5 });
+      expect(splitRecordOvertime({ overtime_hours: 2 })).toEqual({ total: 2, early: 0, late: 2, earlyUnapproved: 0 });
+      expect(splitRecordOvertime({ overtime_hours: '1.5', early_overtime_hours: null })).toEqual({ total: 1.5, early: 0, late: 1.5, earlyUnapproved: 0 });
     });
 
     it('早出が合計を超えていても、合計を上限にする', () => {
-      expect(splitRecordOvertime({ overtime_hours: 1, early_overtime_hours: 2 })).toEqual({ total: 1, early: 1, late: 0 });
+      expect(splitRecordOvertime({ overtime_hours: 1, early_overtime_hours: 2 })).toEqual({ total: 1, early: 1, late: 0, earlyUnapproved: 0 });
     });
 
     it('行が無ければすべて 0', () => {
-      expect(splitRecordOvertime(null)).toEqual({ total: 0, early: 0, late: 0 });
+      expect(splitRecordOvertime(null)).toEqual({ total: 0, early: 0, late: 0, earlyUnapproved: 0 });
     });
   });
 

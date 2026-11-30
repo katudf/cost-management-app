@@ -3,6 +3,7 @@ import { toDateStr, addDays, getMonday } from '../utils/dateUtils';
 import { fetchApprovalsForReport } from '../lib/overtimeApprovals';
 import { fetchWorkAllowanceApprovalsForReport } from '../lib/workAllowanceApprovals';
 import { fetchCompanyHolidays } from './useCompanyHolidays';
+import { fetchDeparturesForWorker } from './useWorkerDepartures';
 
 /**
  * 週報（日報の週次出力）のデータ収集を一箇所に集約するモジュール。
@@ -126,9 +127,16 @@ export const fetchWorkerReportData = async ({
         companyHolidays = await fetchCompanyHolidays({ from: days[0], to: days[6] });
     } catch (e) { console.error('Failed to fetch company holidays:', e); }
 
+    // 会社出発時間（遠方の現場の早出）。出発時間の行と、備考の時間・作業手当欄の残業に使う
+    let departures = [];
+    try {
+        departures = await fetchDeparturesForWorker(workerName, days[0], days[6]);
+    } catch (e) { console.error('Failed to fetch departures:', e); }
+
     return {
         workerName,
         days,
+        departures,
         recordsData: recordsData || [],
         projects,
         subcontractorsData,

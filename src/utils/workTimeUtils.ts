@@ -196,40 +196,68 @@ export interface WorkHoursResult {
     netWorkHours: number;
     /** 時間外の合計（早出 + 残業） */
     overtimeHours: number;
-    /** 早出: 定時開始前の時間外。職長の承認は不要 */
+    /** 承認不要の早出。適用開始日以降は、現場の作業開始可能時刻から 08:00 までの分だけ */
     earlyOvertimeHours: number;
-    /** 残業: 定時終了後の時間外（日をまたいだ分を含む）。職長の承認が必要 */
+    /** 承認が要る早出（08:00 より前のうち、承認不要に入らなかった分）。lateOvertimeHours に含まれる */
+    earlyUnapprovedHours: number;
+    /** 承認が要る時間外（時間外 − 承認不要の早出）。終業後の残業と、承認が要る早出の合計 */
     lateOvertimeHours: number;
     regularHours: number;
 }
+
+/**
+ * 早出の新しいルール（docs/specs/early-overtime-travel.md）の条件。
+ * DB のトリガー `_calc_early_split` と同じ計算にする。
+ */
+export interface EarlyRuleOptions {
+    /** その日付に新しいルールを使うか（適用開始日以降か） */
+    active: boolean;
+    /** 現場の作業開始可能時刻 "HH:MM"。無ければ 08:00 より前はすべて承認が要る */
+    allowedStart?: string | null;
+}
+
+/** 適用開始日（"YYYY-MM-DD"。null は未設定）以降の日付か */
+export const isEarlyRuleActive = (
+    dateStr: string | null | undefined,
+    ruleStartDate: string | null | undefined
+): boolean => {
+    if (!dateStr || !ruleStartDate) return false;
+    return dateStr.slice(0, 10) >= ruleStartDate.slice(0, 10);
+};
+
+const ZERO_RESULT: WorkHoursResult = {
+    grossMinutes: 0,
+    breakMinutes: 0,
+    netWorkHours: 0,
+    overtimeHours: 0,
+    earlyOvertimeHours: 0,
+    earlyUnapprovedHours: 0,
+    lateOvertimeHours: 0,
+    regularHours: 0,
+};
 
 /**
  * @param {string} startTime - "HH:MM"
  * @param {string} endTime   - "HH:MM"
  * @param {string} dateStr   - "YYYY-MM-DD"
  * @param {boolean} isOvernight - 翌日（日跨ぎ）フラグ
- * @returns {WorkHoursResult} { grossMinutes, breakMinutes, netWorkHours, overtimeHours, regularHours }
+ * @param {number[]} breakDurations - 日別の休憩の長さ（分）
+ * @param {EarlyRuleOptions} earlyRule - 早出の新しいルール。省略または active=false なら 08:00 より前はすべて承認不要
+ * @returns {WorkHoursResult}
  */
 export const calculateWorkHours = (
-    startTime: string | null | undefined, 
-    endTime: string | null | undefined, 
-    dateStr: string | null | undefined, 
+    startTime: string | null | undefined,
+    endTime: string | null | undefined,
+    dateStr: string | null | undefined,
     isOvernight = false,
-    breakDurations?: number[]
+    breakDurations?: number[],
+    earlyRule?: EarlyRuleOptions
 ): WorkHoursResult => {
     const startMin = toMinutes(startTime);
     let endMin = toMinutes(endTime);
 
     if (startMin === null || endMin === null) {
-        return {
-            grossMinutes: 0,
-            breakMinutes: 0,
-            netWorkHours: 0,
-            overtimeHours: 0,
-            earlyOvertimeHours: 0,
-            lateOvertimeHours: 0,
-            regularHours: 0,
-        };
+        return { ...ZERO_RESULT };
     }
 
     if (isOvernight) {
@@ -237,15 +265,7 @@ export const calculateWorkHours = (
     }
 
     if (endMin <= startMin) {
-        return {
-            grossMinutes: 0,
-            breakMinutes: 0,
-            netWorkHours: 0,
-            overtimeHours: 0,
-            earlyOvertimeHours: 0,
-            lateOvertimeHours: 0,
-            regularHours: 0,
-        };
+        return { ...ZERO_RESULT };
     }
 
     const config = getSeasonConfig(dateStr);
@@ -308,7 +328,21 @@ export const calculateWorkHours = (
     const regularHours = Math.max(0, netWorkHours - overtimeHours);
     // 合計と内訳が丸めでずれないよう、残業は「丸めた合計 − 丸めた早出」で出す
     const roundedOvertime = round2(overtimeHours);
-    const roundedEarly = round2(earlyOvertimeMinutes / 60);
+    // 08:00 より前の分（DB の _calc_early_overtime_hours と同じく時間外の合計を超えない）
+    const roundedBefore8 = Math.min(roundedOvertime, round2(earlyOvertimeMinutes / 60));
+
+    // 早出の新しいルール: 作業開始可能時刻から 08:00 までだけが承認不要（DB の _calc_early_split と同じ）
+    let roundedEarly = roundedBefore8;
+    if (earlyRule?.active && roundedBefore8 > 0) {
+        const allowedMin = toMinutes(earlyRule.allowedStart);
+        if (allowedMin === null) {
+            roundedEarly = 0;
+        } else {
+            const from = Math.max(startMin, allowedMin);
+            const okHours = round2(Math.max(0, Math.min(endMin, config.scheduledStart) - from) / 60);
+            roundedEarly = Math.min(roundedBefore8, okHours);
+        }
+    }
 
     return {
         grossMinutes,
@@ -316,9 +350,104 @@ export const calculateWorkHours = (
         netWorkHours: round2(netWorkHours),
         overtimeHours: roundedOvertime,
         earlyOvertimeHours: roundedEarly,
+        earlyUnapprovedHours: round2(roundedBefore8 - roundedEarly),
         lateOvertimeHours: round2(roundedOvertime - roundedEarly),
         regularHours: round2(regularHours),
     };
+};
+
+// ============================================================
+// 遠方の現場の出発時間（会社を出た時刻）
+// ============================================================
+
+/** "HH:MM" を分から作る（0〜1439 に収める） */
+export const minutesToTime = (minutes: number): string => {
+    const m = ((Math.round(minutes) % 1440) + 1440) % 1440;
+    return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+};
+
+/** 出発の目安の刻み（分）。作業員画面の時刻は 15 分刻みで選ぶので、目安も 15 分単位に切り下げる */
+export const DEPARTURE_TARGET_STEP = 15;
+
+/**
+ * 出発の目安（分）= （作業開始可能時刻、なければ 08:00）− 片道の移動時間 を 15 分単位に切り下げた値。
+ * 例: 08:00 − 95 分 = 06:25 → 06:15。DB の `_refresh_worker_departure` と同じ。
+ */
+const departureTargetMinutes = (travel: number, allowedStart?: string | null): number => {
+    const base = toMinutes(allowedStart) ?? (toMinutes('08:00') as number);
+    return Math.floor((base - travel) / DEPARTURE_TARGET_STEP) * DEPARTURE_TARGET_STEP;
+};
+
+/**
+ * 出発の目安 "HH:MM"（15 分単位に切り下げ）。移動時間が無い（遠方でない）現場は null。
+ */
+export const getDepartureTarget = (
+    travelMinutes: number | string | null | undefined,
+    allowedStart?: string | null
+): string | null => {
+    const travel = Number(travelMinutes);
+    if (travelMinutes == null || travelMinutes === '' || !Number.isFinite(travel) || travel <= 0) return null;
+    return minutesToTime(departureTargetMinutes(travel, allowedStart));
+};
+
+export interface DepartureHoursResult {
+    /** 出発から現場①での作業開始までの時間（休憩を除く）。労働時間・人工・原価「移動（早出）」に入れる */
+    travelHours: number;
+    /** そのうち 08:00 より前で、承認不要の分 */
+    earlyOkHours: number;
+    /** そのうち 08:00 より前で、出発の目安より早い分（承認が要る） */
+    earlyUnapprovedHours: number;
+}
+
+/**
+ * 出発時間から移動と早出の時間を求める。DB の `_refresh_worker_departure` と同じ計算。
+ * 画面の表示用で、保存値は DB が決める。
+ *
+ * @param departure     会社を出た時刻 "HH:MM"
+ * @param firstStart    現場①での最初の作業開始 "HH:MM"
+ * @param dateStr       "YYYY-MM-DD"
+ * @param travelMinutes 現場の片道の移動時間（分）。無ければ 08:00 より前はすべて承認が要る
+ * @param allowedStart  現場の作業開始可能時刻 "HH:MM"
+ * @param breakDurations 日別の休憩の長さ（分）
+ * @param ruleActive    適用開始日以降か（以前なら承認が要る分は 0）
+ */
+export const calculateDepartureHours = (
+    departure: string | null | undefined,
+    firstStart: string | null | undefined,
+    dateStr: string | null | undefined,
+    travelMinutes: number | string | null | undefined,
+    allowedStart: string | null | undefined,
+    breakDurations: number[] | undefined,
+    ruleActive: boolean
+): DepartureHoursResult => {
+    const zero = { travelHours: 0, earlyOkHours: 0, earlyUnapprovedHours: 0 };
+    const dep = toMinutes(departure);
+    const first = toMinutes(firstStart);
+    if (dep === null || first === null || first <= dep) return zero;
+
+    const config = getSeasonConfig(dateStr);
+    let breakMinutes = 0;
+    config.breaks.forEach((brk, index) => {
+        const length = Math.min(brk.e - brk.s, Math.max(0, Number(breakDurations?.[index] ?? (brk.e - brk.s))));
+        breakMinutes += overlapMinutes(dep, first, brk.s, brk.s + length);
+    });
+    const travelHours = round2((first - dep - breakMinutes) / 60);
+
+    const earlyEnd = Math.min(first, config.scheduledStart);
+    if (dep >= earlyEnd) return { travelHours, earlyOkHours: 0, earlyUnapprovedHours: 0 };
+    const early = round2((earlyEnd - dep) / 60);
+
+    let unapproved = 0;
+    if (ruleActive) {
+        const target = getDepartureTarget(travelMinutes, allowedStart);
+        if (target === null) {
+            unapproved = early;
+        } else {
+            const targetDep = departureTargetMinutes(Number(travelMinutes), allowedStart);
+            unapproved = round2(Math.max(0, Math.min(targetDep, earlyEnd) - dep) / 60);
+        }
+    }
+    return { travelHours, earlyOkHours: round2(early - unapproved), earlyUnapprovedHours: unapproved };
 };
 
 // ============================================================
@@ -326,21 +455,33 @@ export const calculateWorkHours = (
 // ============================================================
 
 export interface OvertimeSplit {
+    /** 時間外の合計 */
     total: number;
+    /** 承認不要の早出 */
     early: number;
+    /** 承認が要る時間外（承認が要る早出を含む） */
     late: number;
+    /** late のうち、承認が要る早出 */
+    earlyUnapproved: number;
 }
 
 /**
- * TaskRecords の行（overtime_hours = 時間外の合計、early_overtime_hours = うち早出）から内訳を出す。
- * 早出の列が無い・空の行（管理者が時間数だけで入力した行など）は、すべて残業として扱う。
+ * TaskRecords の行（overtime_hours = 時間外の合計、early_overtime_hours = うち承認不要の早出、
+ * early_unapproved_hours = うち承認が要る早出）から内訳を出す。
+ * 早出の列が無い・空の行（管理者が時間数だけで入力した行など）は、すべて承認が要る時間外として扱う。
  */
 export const splitRecordOvertime = (
-    record: { overtime_hours?: number | string | null; early_overtime_hours?: number | string | null } | null | undefined
+    record: {
+        overtime_hours?: number | string | null;
+        early_overtime_hours?: number | string | null;
+        early_unapproved_hours?: number | string | null;
+    } | null | undefined
 ): OvertimeSplit => {
     const total = Math.max(0, Number(record?.overtime_hours) || 0);
     const early = Math.min(total, Math.max(0, Number(record?.early_overtime_hours) || 0));
-    return { total, early, late: round2(total - early) };
+    const late = round2(total - early);
+    const earlyUnapproved = Math.min(late, Math.max(0, Number(record?.early_unapproved_hours) || 0));
+    return { total, early, late, earlyUnapproved };
 };
 
 // ============================================================
