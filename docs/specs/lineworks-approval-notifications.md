@@ -75,7 +75,7 @@
 
 | 種類（`kind`） | きっかけ | 宛先 | 本文の例 |
 |---|---|---|---|
-| `overtime_pending` | `OvertimeApprovals` が承認待ちになった（作られた、または承認済みから戻った） | §2.3 の承認する人（作業員） | 【残業の承認待ち】〇〇現場 12/2 山田太郎 残業 2.0 時間。作業員画面から承認してください。（URL） |
+| `overtime_pending` | `OvertimeApprovals` が承認待ちになった（作られた、または承認済みから戻った） | §2.3 の承認する人（作業員） | 【残業の承認待ち】〇〇現場 12/2 山田太郎 時間外 2.0 時間（うち早出 1.0 時間）。作業員画面から承認してください。（URL） |
 | `allowance_pending` | `WorkAllowanceApprovals` が承認待ちになった | 担当職長 | 【作業手当の承認待ち】〇〇現場 12/2 山田太郎（ケレン）。… |
 | `overtime_approved` / `allowance_approved` | 承認済みになった（承認した人が本人でないとき） | 申請した作業員（`worker_name` が一致する、退職していない作業員） | 【残業が承認されました】〇〇現場 12/2 2.0 時間（承認: 佐藤）。 |
 | `estimate_pending` | `estimates.status` が `pending` になった | 承認者（`approver_staff_id`） | 【見積の承認依頼】〇〇様 〇〇工事 見積 No.123（依頼: 鈴木）。管理者画面から確認してください。（URL） |
@@ -131,7 +131,7 @@
 ### 4.3 Edge Function `lineworks-dispatch`（新規）
 
 - ユーザーのログインでは呼ばない。DB（pg_net）から呼ぶ（`verify_jwt = false`）。
-  リクエストの中身は使わず、outbox に積まれた行を送るだけなので、だれが呼んでも送る内容・宛先は変えられない（§7-1）
+  DB が付けるヘッダ `x-dispatch-token` を表 `lineworks_dispatch_token` の値と比べる。リクエストの本文は使わず、outbox に積まれた行を送るだけ（§7-1）
 - `status = 'pending'`（と、送り直し対象の `failed` で `attempts < 3`）の行を `FOR UPDATE SKIP LOCKED` で取り、`sending` にしてから送る（重複送信を防ぐ）
 - 宛先の LINE WORKS ID はここで引く（Q1: 担当者は `office_staff.lineworks_user_id` → 空なら紐づく作業員の ID）
 - `lineworks_enabled` が OFF なら `disabled` にして送らない
@@ -172,9 +172,10 @@
 
 ## 7. 実装で変えた点・足した点（2026-12-02）
 
-1. **Edge Function の呼び出しに秘密値を使わない**（§4.3 を変更）。`lineworks-dispatch` はリクエストの中身を読まず、
-   `claim_notification_outbox` で取り出した行を送るだけにした。だれが呼んでも、すでに積まれた通知が早めに送られるだけで、
-   内容・宛先は変えられない。秘密値を Secrets と Vault の 2 か所で管理する手間をなくした。
+1. **Edge Function の呼び出しの確かめ方を変えた**（§4.3 を変更）。合言葉は Secrets・Vault に手で入れず、マイグレーションが
+   表 `lineworks_dispatch_token`（画面からは読めない）に作る。DB はこの値をヘッダ `x-dispatch-token` に付けて呼び、
+   `lineworks-dispatch` は service role で同じ表を読んで比べ、合わなければ outbox に触らずに 401 を返す。
+   リクエストの本文は使わない（積まれた行を送るだけ）。
    呼び出し先の URL は DB 関数 `_lineworks_dispatch_url()` に固定で書いた（管理者が書き換えられる `system_settings` には置かない）
 2. **全体の ON/OFF が OFF のときは outbox に積まない**（§4.2 に追加）。設定前に「`disabled`」の行がたまらないようにした。
    送る直前にも確かめ、その間に OFF になった行は `disabled` にする
@@ -183,14 +184,21 @@
 4. **既存の不具合の修正**: `lineworks.ts` の秘密鍵の読み込みで、Secrets に入れたとき改行が「`\n`」の 2 文字に化けた鍵を
    直す処理が、正規表現の書き方の誤り（`/\n/` → 本物の改行に当たる）で何もしていなかった。`/\\n/` に直し、テストを足した
    （`supabase/functions/_shared/lineworks.test.ts`）。共通処理は `supabase/functions/_shared/lineworks.ts` に移した
-5. 1 人宛ての通知を複数通に分けて送る途中で失敗すると、送り直しのときに送れていた分も、もう一度送る（重複を許す）
+5. 1 人宛ての通知を複数通に分けたときは、1 通送るごとにその通の行を送信済みにする。途中の通で失敗したら、
+   送れていない行だけを失敗にする（送り直しで届いた通を重ねて送らない）。送信済みの書き戻しに失敗したときは、
+   ほかの宛先への送信を続け、ログに残す（その行は 10 分後に送り直され、重複して届く）
 6. `src/types/supabase.ts`（自動生成）は更新していない。マイグレーションを本番に適用したあとで生成し直す
+7. **残業の本文は「時間外 X 時間（うち早出 Y 時間）」**。`requested_hours` は条件外の早出を含む合計で、
+   早出の内訳 `requested_early_hours` は日報の保存で申請を作った「あと」に別の UPDATE で入る。
+   承認待ちの通知では早出を `_unapproved_early_total()` で日報から数え直し、承認済みの通知では行の値を使う
+8. 設定画面は、担当者の ID（このマイグレーションで足した列）が読めなくても、作業員の ID と手動送信は使えるようにした
+   （画面が先に本番に出ても壊れない）
 
 ### 7.1 検証
 
 | 検証 | 結果 |
 |---|---|
-| DB: `python scripts/test-lineworks-notifications-db.py --port <別クラスタ>`（pg_net・pg_cron は呼び出しを記録するだけの代わりを使う） | 2026-12-02 に 15 件すべて通過 |
-| Edge Function の送信処理: `npx vitest run supabase/functions/lineworks-dispatch supabase/functions/_shared` | 12 件すべて通過 |
-| `npx vitest run --exclude 'scratch/**'` / `npx vite build` | 741 件通過 / 成功 |
+| DB: `python scripts/test-lineworks-notifications-db.py --port <別クラスタ>`（pg_net・pg_cron は呼び出しを記録するだけの代わりを使う） | 2026-12-02 に 17 件すべて通過 |
+| Edge Function の送信処理: `npx vitest run supabase/functions/lineworks-dispatch supabase/functions/_shared` | 16 件すべて通過 |
+| `npx vitest run --exclude 'scratch/**'` / `npx vite build` | 745 件通過 / 成功 |
 | LINE WORKS への実送信、本番の pg_net・pg_cron | 未検証（認証情報が未登録のため） |

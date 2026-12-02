@@ -133,8 +133,11 @@ const LineWorksApprovalNotifications = ({ enabled, workers, staff }) => {
     };
 
     const recipientName = (p) => {
-        const list = p.recipient_type === 'worker' ? workers : staff;
-        return list.find(x => x.id === p.recipient_id)?.name ?? `（削除済み #${p.recipient_id}）`;
+        // workers は在籍中の人だけ。退職した人・削除した人は名前を出せないので、番号だけ出す
+        if (p.recipient_type === 'worker') {
+            return workers.find(x => x.id === p.recipient_id)?.name ?? `（在籍していない作業員 #${p.recipient_id}）`;
+        }
+        return staff.find(x => x.id === p.recipient_id)?.name ?? `（担当者 #${p.recipient_id}）`;
     };
 
     return (

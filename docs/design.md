@@ -579,7 +579,7 @@ window.addEventListener('beforeunload', (e) => {
 | `manage-staff-login` | 担当者・作業員（`target: 'worker'`）のログインID発行・割り当て・パスワードリセット・ID変更・削除、作業員の退職日に合わせた BAN（Service Role キー使用。作業員は [`specs/worker-login.md`](specs/worker-login.md)） |
 | `invite-staff` | 担当者の招待メール送信（移行期間のみ。画面からは呼ばない。フェーズ2で削除） |
 | `lineworks-notify` | LINE WORKS Bot から作業員へのテキストの手動送信（管理者のみ。システム設定 → LINE WORKS） |
-| `lineworks-dispatch` | 承認の LINE WORKS 通知の送信。DB（pg_net）から呼ばれ、`notification_outbox` に積まれた行を送る（`verify_jwt = false`） |
+| `lineworks-dispatch` | 承認の LINE WORKS 通知の送信。DB（pg_net）から呼ばれ、`notification_outbox` に積まれた行を送る（`verify_jwt = false`。代わりに DB が付けるヘッダ `x-dispatch-token` を `lineworks_dispatch_token` と比べる） |
 
 ### LINE WORKS（承認の通知）
 

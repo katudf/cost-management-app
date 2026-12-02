@@ -63,6 +63,20 @@ REVOKE ALL ON public.notification_outbox FROM anon, authenticated;
 GRANT SELECT ON public.notification_outbox TO authenticated;
 
 -- ---------------------------------------------------------
+-- Edge Function lineworks-dispatch を呼ぶときの合言葉
+-- ---------------------------------------------------------
+-- lineworks-dispatch はログインを確かめない（verify_jwt = false）。DB から呼ぶときにこの値をヘッダ x-dispatch-token に付け、
+-- 関数は service role でこの表を読んで同じかを確かめる。合わない呼び出しは outbox に触らずに断る。
+-- 値はマイグレーションで作るので、Secrets や Vault に手で入れる必要はない。画面（anon / authenticated）からは読めない
+CREATE TABLE IF NOT EXISTS public.lineworks_dispatch_token (
+  id    integer PRIMARY KEY DEFAULT 1 CHECK (id = 1),
+  token text NOT NULL DEFAULT replace(gen_random_uuid()::text, '-', '') || replace(gen_random_uuid()::text, '-', '')
+);
+INSERT INTO public.lineworks_dispatch_token (id) VALUES (1) ON CONFLICT (id) DO NOTHING;
+ALTER TABLE public.lineworks_dispatch_token ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.lineworks_dispatch_token FROM anon, authenticated;
+
+-- ---------------------------------------------------------
 -- 小さな関数
 -- ---------------------------------------------------------
 -- 送り先の Edge Function。本番プロジェクトは 1 つだけなので固定にする
@@ -142,6 +156,7 @@ DECLARE
   v_detail text;
   v_reason text;
   v_head text;
+  v_early numeric;
 BEGIN
   SELECT * INTO s FROM public.system_settings WHERE id = 1;
   IF NOT FOUND OR NOT s.lineworks_enabled THEN
@@ -152,9 +167,17 @@ BEGIN
   v_head := public._project_label(NEW.project_id) || ' ' || to_char(NEW.date, 'FMMM/FMDD') || ' ' || btrim(NEW.worker_name);
   -- 2 つの表で列が違う。plpgsql は式ごとに NEW の列を解決するので、片方にしかない列は IF の中でだけ読む
   IF v_is_overtime THEN
-    v_detail := '残業 ' || public._fmt_hours(NEW.requested_hours) || ' 時間'
-      || CASE WHEN coalesce(NEW.requested_early_hours, 0) > 0
-              THEN '・早出 ' || public._fmt_hours(NEW.requested_early_hours) || ' 時間' ELSE '' END;
+    -- requested_hours は承認が要る時間外の合計で、条件外の早出も含む（20261130000000 の _late_overtime_total）。
+    -- 早出の内訳（requested_early_hours）は、日報の保存で申請を作った「あと」に別の UPDATE で入る
+    -- （_sync_overtime_approval_from_records）。承認待ちになった時点ではまだ古いので、日報から数え直す
+    IF NEW.status = 'pending' THEN
+      v_early := LEAST(coalesce(public._unapproved_early_total(NEW.project_id, NEW.worker_name, NEW.date), 0),
+                       coalesce(NEW.requested_hours, 0));
+    ELSE
+      v_early := coalesce(NEW.requested_early_hours, 0);
+    END IF;
+    v_detail := '時間外 ' || public._fmt_hours(NEW.requested_hours) || ' 時間'
+      || CASE WHEN v_early > 0 THEN '（うち早出 ' || public._fmt_hours(v_early) || ' 時間）' ELSE '' END;
     v_reason := nullif(btrim(coalesce(NEW.reason, '')), '');
   ELSE
     v_detail := '作業手当（' || coalesce(nullif(array_to_string(
@@ -319,7 +342,9 @@ BEGIN
   PERFORM net.http_post(
     url := public._lineworks_dispatch_url(),
     body := '{}'::jsonb,
-    headers := jsonb_build_object('Content-Type', 'application/json'),
+    headers := jsonb_build_object(
+      'Content-Type', 'application/json',
+      'x-dispatch-token', (SELECT token FROM public.lineworks_dispatch_token WHERE id = 1)),
     timeout_milliseconds := 30000
   );
 EXCEPTION WHEN OTHERS THEN

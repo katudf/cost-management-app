@@ -413,7 +413,7 @@ entrypoint = "./functions/gemini-optimize/index.ts"
 verify_jwt = false
 
 # 承認の LINE WORKS 通知。DB（pg_net）から呼ぶのでログインは確かめない。
-# リクエストの中身は使わず、notification_outbox に積まれた行を送るだけ（docs/specs/lineworks-approval-notifications.md §4.3）
+# 代わりに DB が付けるヘッダ x-dispatch-token を表 lineworks_dispatch_token と比べる（docs/specs/lineworks-approval-notifications.md §4.3）
 [functions.lineworks-dispatch]
 verify_jwt = false
 import_map = "./functions/lineworks-dispatch/deno.json"

@@ -30,23 +30,35 @@ const LineWorksSettings = () => {
     const [staff, setStaff] = useState([]);
     const [draftStaffIds, setDraftStaffIds] = useState({});
     const [savingStaffIds, setSavingStaffIds] = useState(false);
+    const [staffLoadError, setStaffLoadError] = useState(false);
 
     const load = useCallback(async () => {
         try {
-            const [isEnabled, workerRows, staffRows] = await Promise.all([
+            // 担当者の ID は承認の通知のマイグレーションで足した列。読めなくても、作業員の ID と手動送信は使えるようにする
+            const [isEnabled, workerRows, staffResult] = await Promise.all([
                 fetchLineWorksEnabled(),
                 fetchWorkerLineWorksIds(),
-                fetchStaffLineWorksIds(),
+                fetchStaffLineWorksIds().then(
+                    rows => ({ rows }),
+                    error => ({ error }),
+                ),
             ]);
             setEnabled(isEnabled);
             setWorkers(workerRows);
             setDraftIds(
                 Object.fromEntries(workerRows.map(w => [w.id, w.lineworks_user_id || '']))
             );
-            setStaff(staffRows);
-            setDraftStaffIds(
-                Object.fromEntries(staffRows.map(s => [s.id, s.lineworks_user_id || '']))
-            );
+            if (staffResult.error) {
+                console.error('担当者の LINE WORKS ID の取得エラー:', staffResult.error);
+                setStaffLoadError(true);
+                showToast('担当者の LINE WORKS ID を読み込めませんでした: ' + staffResult.error.message, 'error');
+            } else {
+                setStaffLoadError(false);
+                setStaff(staffResult.rows);
+                setDraftStaffIds(
+                    Object.fromEntries(staffResult.rows.map(s => [s.id, s.lineworks_user_id || '']))
+                );
+            }
         } catch (e) {
             console.error('LINE WORKS設定の取得エラー:', e);
             showToast('LINE WORKS設定の取得に失敗しました: ' + e.message, 'error');
@@ -263,6 +275,10 @@ const LineWorksSettings = () => {
 
                 {!loaded ? (
                     <div className="text-center text-slate-400 py-8">読み込み中...</div>
+                ) : staffLoadError ? (
+                    <div className="text-center text-slate-400 py-8">
+                        読み込めませんでした。承認の通知の DB 変更が本番に入っていない可能性があります。
+                    </div>
                 ) : staff.length === 0 ? (
                     <div className="text-center text-slate-400 py-8">担当者がいません</div>
                 ) : (

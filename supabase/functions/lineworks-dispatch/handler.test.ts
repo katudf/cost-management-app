@@ -1,5 +1,8 @@
 import { describe, it, expect } from 'vitest';
-import { composeMessages, dispatchOutbox, MAX_TEXT_LENGTH, type DispatchStore, type OutboxRow } from './handler.ts';
+import {
+    composeChunks, composeMessages, dispatchOutbox, isValidDispatchToken, MAX_TEXT_LENGTH,
+    type DispatchStore, type OutboxRow,
+} from './handler.ts';
 
 const row = (id: number, recipient_type: 'worker' | 'staff', recipient_id: number, message: string): OutboxRow =>
     ({ id, kind: 'overtime_pending', recipient_type, recipient_id, message, attempts: 1 });
@@ -106,6 +109,32 @@ describe('dispatchOutbox', () => {
         expect(marks).toContainEqual({ ids: [1], status: 'failed', error: '送信失敗 (400): bad' });
     });
 
+    it('分けた 2 通目で失敗したら、届いた 1 通目の行は送信済み、残りだけ失敗にする（送り直しで重複させない）', async () => {
+        const long = 'あ'.repeat(600);
+        const { store, marks } = fakeStore({
+            rows: [row(1, 'worker', 10, long), row(2, 'worker', 10, long)],
+            workers: new Map([[10, 'x']]),
+        });
+        let calls = 0;
+        const getSender = async () => async () => { calls += 1; if (calls === 2) throw new Error('送信失敗 (500)'); };
+        expect(await dispatchOutbox(store, getSender)).toMatchObject({ sent: 1, failed: 1 });
+        expect(marks).toEqual([
+            { ids: [1], status: 'sent', error: undefined },
+            { ids: [2], status: 'failed', error: '送信失敗 (500)' },
+        ]);
+    });
+
+    it('結果の書き戻しに失敗しても、ほかの宛先への送信は続ける', async () => {
+        const { store } = fakeStore({
+            rows: [row(1, 'worker', 10, 'A'), row(2, 'worker', 11, 'B')],
+            workers: new Map([[10, 'a'], [11, 'b']]),
+        });
+        store.mark = async (ids) => { if (ids.includes(1)) throw new Error('db down'); };
+        const { sent, getSender } = fakeSender();
+        await expect(dispatchOutbox(store, getSender)).resolves.toMatchObject({ sent: 2 });
+        expect(sent.map(s => s.userId)).toEqual(['a', 'b']);
+    });
+
     it('認証情報が無いなど送る前に失敗したら、送る予定の行をすべて失敗にする', async () => {
         const { store, marks } = fakeStore({
             rows: [row(1, 'worker', 10, 'A'), row(2, 'worker', 99, 'B')],
@@ -117,5 +146,24 @@ describe('dispatchOutbox', () => {
             { ids: [2], status: 'no_recipient', error: undefined },
             { ids: [1], status: 'failed', error: 'LINE WORKS の設定が不足しています' },
         ]);
+    });
+});
+
+describe('composeChunks', () => {
+    it('1 通ごとに、入れた行の id を返す', () => {
+        const long = 'あ'.repeat(600);
+        expect(composeChunks([{ id: 7, message: long }, { id: 8, message: 'B' }, { id: 9, message: long }], null)
+            .map(c => c.ids)).toEqual([[7, 8], [9]]);
+    });
+});
+
+describe('isValidDispatchToken', () => {
+    it('同じ値だけを通す', () => {
+        expect(isValidDispatchToken('abc123', 'abc123')).toBe(true);
+        expect(isValidDispatchToken('abc124', 'abc123')).toBe(false);
+        expect(isValidDispatchToken('abc', 'abc123')).toBe(false);
+        expect(isValidDispatchToken(null, 'abc123')).toBe(false);
+        expect(isValidDispatchToken('', '')).toBe(false);
+        expect(isValidDispatchToken('abc123', undefined)).toBe(false);
     });
 });

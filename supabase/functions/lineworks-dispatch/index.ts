@@ -1,14 +1,15 @@
 // 承認の LINE WORKS 通知を送る（設計: docs/specs/lineworks-approval-notifications.md §4.3）
 //
 // DB（pg_net）から呼ばれる。outbox に積んだとき＋5 分おきの送り直し。
-// ログインは確かめない（verify_jwt = false）。リクエストの中身は使わず、DB の notification_outbox に
-// すでに積まれた行を送るだけなので、だれが呼んでも送る内容・宛先は変えられない。
+// ログインは確かめない（verify_jwt = false）。代わりに、DB が付けるヘッダ x-dispatch-token を
+// 表 lineworks_dispatch_token の値と比べ、合わなければ outbox に触らずに断る。
+// リクエストの本文は使わず、DB の notification_outbox にすでに積まれた行を送るだけ。
 // 同時に呼ばれても、行は claim_notification_outbox（FOR UPDATE SKIP LOCKED）で 1 回しか取り出さない。
 
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts"
 import { createClient } from "jsr:@supabase/supabase-js@2"
 import { getAccessToken, loadConfig, sendTextMessage } from "../_shared/lineworks.ts"
-import { dispatchOutbox, type DispatchStore, type OutboxRow } from "./handler.ts"
+import { dispatchOutbox, isValidDispatchToken, type DispatchStore, type OutboxRow } from "./handler.ts"
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } })
@@ -28,6 +29,17 @@ serve(async (req) => {
       return json({ error: "server misconfigured" }, 500)
     }
     const admin = createClient(supabaseUrl, serviceRoleKey)
+
+    // DB からの呼び出しかを合言葉で確かめる
+    const { data: tokenRow, error: tokenError } = await admin
+      .from("lineworks_dispatch_token")
+      .select("token")
+      .eq("id", 1)
+      .maybeSingle()
+    if (tokenError) throw tokenError
+    if (!isValidDispatchToken(req.headers.get("x-dispatch-token"), tokenRow?.token)) {
+      return json({ error: "unauthorized" }, 401)
+    }
 
     const store: DispatchStore = {
       async claim(limit) {

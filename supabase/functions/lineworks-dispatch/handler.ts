@@ -35,29 +35,52 @@ export type SendText = (userId: string, text: string) => Promise<void>
 /** LINE WORKS のテキスト上限 */
 export const MAX_TEXT_LENGTH = 1000
 
+export interface MessageChunk {
+  text: string
+  /** この 1 通に入れた outbox の行 */
+  ids: number[]
+}
+
 /**
  * 1 人宛ての本文をまとめる。1000 文字を超えるときは複数通に分ける。
  * URL があれば各通の最後に付ける。1 件で上限を超える本文は切り詰める。
+ * 1 通ごとにどの行を入れたかを返す（途中の通で失敗したとき、送れた行だけを送信済みにするため）。
  */
-export function composeMessages(messages: string[], url: string | null): string[] {
+export function composeChunks(rows: { id: number; message: string }[], url: string | null): MessageChunk[] {
   const footer = url ? `\n\n${url}` : ''
   const limit = MAX_TEXT_LENGTH - footer.length
   const separator = '\n\n'
-  const chunks: string[] = []
-  let current = ''
-  for (const raw of messages) {
-    const msg = raw.length > limit ? raw.slice(0, limit - 1) + '…' : raw
+  const chunks: MessageChunk[] = []
+  let current: MessageChunk | null = null
+  for (const row of rows) {
+    const msg = row.message.length > limit ? row.message.slice(0, limit - 1) + '…' : row.message
     if (!current) {
-      current = msg
-    } else if (current.length + separator.length + msg.length <= limit) {
-      current += separator + msg
+      current = { text: msg, ids: [row.id] }
+    } else if (current.text.length + separator.length + msg.length <= limit) {
+      current.text += separator + msg
+      current.ids.push(row.id)
     } else {
       chunks.push(current)
-      current = msg
+      current = { text: msg, ids: [row.id] }
     }
   }
   if (current) chunks.push(current)
-  return chunks.map((c) => c + footer)
+  return chunks.map((c) => ({ text: c.text + footer, ids: c.ids }))
+}
+
+/** 本文だけを返す composeChunks */
+export function composeMessages(messages: string[], url: string | null): string[] {
+  return composeChunks(messages.map((message, id) => ({ id, message })), url).map((c) => c.text)
+}
+
+/**
+ * 呼び出しの合言葉（ヘッダ x-dispatch-token）が DB の値と同じか。長さが同じなら比べる時間を一定にする。
+ */
+export function isValidDispatchToken(given: string | null, expected: string | null | undefined): boolean {
+  if (!given || !expected || given.length !== expected.length) return false
+  let diff = 0
+  for (let i = 0; i < given.length; i++) diff |= given.charCodeAt(i) ^ expected.charCodeAt(i)
+  return diff === 0
 }
 
 const cleanUrl = (url: string | null) => (url && url.trim() ? url.trim() : null)
@@ -128,20 +151,41 @@ export async function dispatchOutbox(
     return result
   }
 
+  // 1 通送るたびに、その通に入れた行だけを送信済みにする。途中の通で失敗したら、送れていない行だけを失敗にする
+  // （送り直しで、届いた通をもう一度送らないため）
   for (const group of groups.values()) {
-    const ids = group.rows.map((r) => r.id)
-    try {
-      for (const text of composeMessages(group.rows.map((r) => r.message), group.url)) {
-        await send(group.userId, text)
+    const chunks = composeChunks(group.rows, group.url)
+    for (let i = 0; i < chunks.length; i++) {
+      try {
+        await send(group.userId, chunks[i].text)
+      } catch (e) {
+        const rest = chunks.slice(i).flatMap((c) => c.ids)
+        await markSafely(store, rest, 'failed', errorMessage(e))
+        result.failed += rest.length
+        break
       }
-      await store.mark(ids, 'sent')
-      result.sent += ids.length
-    } catch (e) {
-      await store.mark(ids, 'failed', errorMessage(e))
-      result.failed += ids.length
+      await markSafely(store, chunks[i].ids, 'sent')
+      result.sent += chunks[i].ids.length
     }
   }
   return result
+}
+
+/**
+ * 結果の書き戻しに失敗しても、ほかの宛先への送信は続ける。
+ * 書き戻せなかった行は sending のまま残り、10 分後に送り直しの対象になる（そのときは重複して届く）ので、ログに残す。
+ */
+async function markSafely(
+  store: DispatchStore,
+  ids: number[],
+  status: 'sent' | 'failed',
+  error?: string,
+): Promise<void> {
+  try {
+    await store.mark(ids, status, error)
+  } catch (e) {
+    console.error(`lineworks-dispatch: could not mark outbox rows ${ids.join(',')} as ${status}:`, errorMessage(e))
+  }
 }
 
 function errorMessage(e: unknown): string {
