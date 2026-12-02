@@ -411,3 +411,9 @@ entrypoint = "./functions/gemini-optimize/index.ts"
 # Native PDF viewer requests authenticate with the expiring Storage signed token.
 [functions.estimate-pdf]
 verify_jwt = false
+
+# 承認の LINE WORKS 通知。DB（pg_net）から呼ぶのでログインは確かめない。
+# リクエストの中身は使わず、notification_outbox に積まれた行を送るだけ（docs/specs/lineworks-approval-notifications.md §4.3）
+[functions.lineworks-dispatch]
+verify_jwt = false
+import_map = "./functions/lineworks-dispatch/deno.json"

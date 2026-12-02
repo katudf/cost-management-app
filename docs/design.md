@@ -578,6 +578,16 @@ window.addEventListener('beforeunload', (e) => {
 | `gemini-optimize` | Gemini API のプロキシ（APIキーをサーバー側で秘匿） |
 | `manage-staff-login` | 担当者・作業員（`target: 'worker'`）のログインID発行・割り当て・パスワードリセット・ID変更・削除、作業員の退職日に合わせた BAN（Service Role キー使用。作業員は [`specs/worker-login.md`](specs/worker-login.md)） |
 | `invite-staff` | 担当者の招待メール送信（移行期間のみ。画面からは呼ばない。フェーズ2で削除） |
+| `lineworks-notify` | LINE WORKS Bot から作業員へのテキストの手動送信（管理者のみ。システム設定 → LINE WORKS） |
+| `lineworks-dispatch` | 承認の LINE WORKS 通知の送信。DB（pg_net）から呼ばれ、`notification_outbox` に積まれた行を送る（`verify_jwt = false`） |
+
+### LINE WORKS（承認の通知）
+
+- 残業・作業手当の承認待ち／承認済み、見積の承認依頼／承認・差し戻しを、LINE WORKS Bot から本人へ個人宛てに送る。設計は [`specs/lineworks-approval-notifications.md`](specs/lineworks-approval-notifications.md)
+- DB のトリガーが `notification_outbox` に積み、pg_net で `lineworks-dispatch` を呼ぶ。送れなければ pg_cron が 5 分おきに 3 回まで送り直す
+- 宛先は `Workers.lineworks_user_id`（作業員）と `office_staff.lineworks_user_id`（担当者。空なら同じログインの作業員の ID）
+- 認証情報は Edge Functions の Secrets（`LINEWORKS_*`）。共通処理は `supabase/functions/_shared/lineworks.ts`
+- 種類ごとの ON/OFF と通知に入れる URL は `system_settings`（システム設定 → LINE WORKS）
 
 ### Google Generative AI (Gemini)
 

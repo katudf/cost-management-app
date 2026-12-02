@@ -40,11 +40,14 @@ export async function saveLineWorksEnabled(enabled) {
     await updateSystemSettings({ lineworks_enabled: enabled });
 }
 
-/** 作業員の LINE WORKS ユーザーID一覧を取得する（在籍中のみ）。 */
+/**
+ * 作業員の LINE WORKS ユーザーID一覧を取得する（在籍中のみ）。
+ * auth_user_id は、同じログインに紐づく担当者の宛先を表示するのに使う（担当者側の ID が空なら作業員側を使う）。
+ */
 export async function fetchWorkerLineWorksIds() {
     const { data, error } = await supabase
         .from('Workers')
-        .select('id, name, lineworks_user_id, display_order')
+        .select('id, name, lineworks_user_id, display_order, auth_user_id')
         .is('resignation_date', null)
         .order('display_order', { ascending: true });
 
@@ -61,4 +64,70 @@ export async function saveWorkerLineWorksId(workerId, lineworksUserId) {
         .eq('id', workerId);
 
     if (error) throw error;
+}
+
+// ---------------------------------------------------------
+// 承認の通知（設計: docs/specs/lineworks-approval-notifications.md）
+// 通知は DB のトリガーが notification_outbox に積み、Edge Function lineworks-dispatch が送る。
+// 画面からは設定の読み書きと、送れなかった通知の確認だけをする。
+// ---------------------------------------------------------
+
+/** 承認の通知の種類ごとの ON/OFF の列（system_settings） */
+export const APPROVAL_NOTIFY_KEYS = [
+    'lineworks_notify_approval_pending',
+    'lineworks_notify_approval_result',
+    'lineworks_notify_estimate_request',
+    'lineworks_notify_estimate_result',
+];
+
+const APPROVAL_NOTIFY_COLUMNS = [
+    ...APPROVAL_NOTIFY_KEYS,
+    'lineworks_worker_app_url',
+    'lineworks_admin_app_url',
+].join(', ');
+
+/** 承認の通知の設定（種類ごとの ON/OFF と本文に入れる URL）を取得する。 */
+export async function fetchApprovalNotifySettings() {
+    return (await fetchSystemSettings(APPROVAL_NOTIFY_COLUMNS)) ?? {};
+}
+
+/** 承認の通知の設定を保存する。渡した列だけを更新する。 */
+export async function saveApprovalNotifySettings(patch) {
+    await updateSystemSettings(patch);
+}
+
+/** 担当者（事務・管理者）の LINE WORKS ID 一覧。システム管理者は画面に出さない。 */
+export async function fetchStaffLineWorksIds() {
+    const { data, error } = await supabase
+        .from('office_staff')
+        .select('id, name, role, auth_user_id, lineworks_user_id')
+        .neq('role', 'system_admin')
+        .order('id', { ascending: true });
+
+    if (error) throw error;
+    return data ?? [];
+}
+
+/** 担当者1名の LINE WORKS ID を保存する。空文字は未設定(null)として扱う。 */
+export async function saveStaffLineWorksId(staffId, lineworksUserId) {
+    const value = lineworksUserId?.trim() ? lineworksUserId.trim() : null;
+    const { error } = await supabase
+        .from('office_staff')
+        .update({ lineworks_user_id: value })
+        .eq('id', staffId);
+
+    if (error) throw error;
+}
+
+/** 送れなかった承認の通知（失敗・宛先なし）を新しい順に取得する。 */
+export async function fetchRecentNotificationProblems(limit = 20) {
+    const { data, error } = await supabase
+        .from('notification_outbox')
+        .select('id, kind, recipient_type, recipient_id, status, attempts, last_error, created_at')
+        .in('status', ['failed', 'no_recipient'])
+        .order('id', { ascending: false })
+        .limit(limit);
+
+    if (error) throw error;
+    return data ?? [];
 }

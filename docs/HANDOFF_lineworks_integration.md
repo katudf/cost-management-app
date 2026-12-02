@@ -6,6 +6,10 @@
 >
 > **保留理由: 作業者に LINE WORKS の副管理者権限がまだ付与されていないため。**
 > 権限付与後、本書の「§5 再開手順」から作業を再開してください。
+>
+> **追記（2026-12-02）**: 本番の Secrets に `LINEWORKS_*` が未登録であることを `supabase secrets list` で確認（関数 `lineworks-notify` は 2026-10-26 にデプロイ済み）。
+> 承認の自動通知（残業・作業手当・見積）を足した。設計と本番へ出す手順は [`specs/lineworks-approval-notifications.md`](specs/lineworks-approval-notifications.md) §5。
+> 共通処理 `lineworks.ts` は `supabase/functions/_shared/lineworks.ts` に移し、秘密鍵の `\n` を改行に戻す処理の不具合を直した（同 §7-4）。本書 §3-2 のファイル構成は移す前のもの。
 
 ---
 
@@ -20,7 +24,7 @@
 
 ### 今回のスコープ外
 
-- 日報未提出リマインド等の自動通知・定期実行
+- 日報未提出リマインド等の自動通知・定期実行（承認の自動通知は 2026-12-02 に追加。`specs/lineworks-approval-notifications.md`）
 - Bot からの受信（Callback / 双方向のやり取り）
 - トークルーム（グループ）への送信 — 現状は個人宛のみ
 - テキスト以外のメッセージタイプ（画像・リンク・ボタン等）
