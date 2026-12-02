@@ -6,16 +6,18 @@ import { isMissingRpcError } from '../utils/supabaseErrors';
  * UIコンポーネントから supabase.from() を直接呼ばず、必ずここを経由する。
  *
  * 承認単位: 日次 × 作業員(worker_name) × 現場(project_id) で1件。
- * 対象: 残業（定時終了後の時間外）だけ。早出（定時開始前）は承認不要なので申請に含めない。
+ * 対象: 残業（定時終了後の時間外）と、条件外の早出（承認が要る早出。requested_early_hours にうち早出を持つ）。
+ *       条件内の早出は承認不要なので申請に含めない（docs/specs/early-overtime-travel.md）。
  * 申請起票: 日報保存時、残業合計 > 0 で pending を自動起票（既存があれば更新）。
  *           起票・更新・削除は DB 関数 save_daily_report が日報と同じトランザクションで行う。
- * 承認: 職長が自現場の pending を承認（自己承認可）。
+ * 承認: 職長が自現場の pending を承認（自己承認可）。現場管理者（Projects.site_manager_1〜4_worker_id）を入れた現場では、
+ *       管理者の申請は管理者 1 番目が承認し、職長は承認できない（utils/siteManagers.js、docs/specs/site-manager-overtime-approval.md）。
  * 再承認: 承認後に残業合計が変わったら pending に戻す（approved_hours で差分検知）。
  */
 
 /**
- * 職長が担当する現場の承認待ち残業を取得する。
- * @param {number[]} projectIds - 職長が foreman を務める現場ID配列
+ * 指定した現場の承認待ち残業を取得する（職長の分と現場管理者の分の振り分けは呼び出し側で splitApprovalsBySiteManager を使う）。
+ * @param {number[]} projectIds - 職長、または現場管理者 1 番目を務める現場ID配列
  * @returns {Promise<Array>}
  */
 export async function fetchPendingApprovals(projectIds) {

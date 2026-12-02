@@ -2,6 +2,7 @@ import { useState, useCallback } from 'react';
 import { supabase } from '../lib/supabase';
 import { fetchAllPages } from '../lib/fetchAllPages';
 import { PROJECT_STATUS } from '../utils/constants';
+import { getSiteManagerSlots, toSiteManagerColumns } from '../utils/siteManagers';
 import { fetchSystemSettings, DEFAULT_HOURLY_WAGE } from './useSystemSettings';
 import { fetchDeparturesByProjects } from './useWorkerDepartures';
 
@@ -142,6 +143,7 @@ export function useSupabaseData(showToast) {
                         short_name: p.short_name || '',
                         status: p.status || PROJECT_STATUS.SCHEDULED,
                         foreman_worker_id: p.foreman_worker_id || null,
+                        ...toSiteManagerColumns(getSiteManagerSlots(p)),
                         customerId: p.customerId || null,
                         is_prime_contractor: p.is_prime_contractor || false,
                         startDate: p.startDate || null,
@@ -196,6 +198,7 @@ export function useSupabaseData(showToast) {
                     short_name: p.short_name || '',
                     status: p.status || PROJECT_STATUS.SCHEDULED,
                     foreman_worker_id: p.foreman_worker_id || null,
+                    ...toSiteManagerColumns(getSiteManagerSlots(p)),
                     customerId: p.customerId || null,
                     is_prime_contractor: p.is_prime_contractor || false,
                     startDate: p.startDate || null,

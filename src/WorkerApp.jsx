@@ -53,6 +53,7 @@ import { fetchCompanyHolidays } from './hooks/useCompanyHolidays';
 import { generateMultipleWorkersReportPDF } from './utils/pdfExportUtils';
 import { buildWeekDays, buildWeekPrefix, fetchWorkerReportData } from './hooks/useWeeklyReportData';
 import { useProjectNinku } from './hooks/useProjectNinku';
+import { isSiteManagerApprover, resolveOvertimeApprover, splitApprovalsBySiteManager } from './utils/siteManagers';
 import { formatNinkuRatio, NINKU_SOURCE_NOTE } from './utils/ninkuDisplay';
 
 // 現場一覧の先頭に出す社内業務用の共通現場
@@ -108,6 +109,8 @@ const WorkerApp = () => {
     const [workers, setWorkers] = useState([]);
     // 配置表（閲覧専用）用: 管理画面の配置表と同じく「配置表に表示」チェックで判定する（属性は問わない）
     const [assignmentWorkers, setAssignmentWorkers] = useState([]);
+    // 名簿の全員（退職者・事務も含む）。残業の承認者の振り分け（名前で照らし合わせる）に使う
+    const [workerDirectory, setWorkerDirectory] = useState([]);
     const [loggedInWorker, setLoggedInWorker] = useState(null);
     // online イベントなど、初回だけ登録するハンドラから現在の作業員名を参照するため
     const loggedInWorkerNameRef = useRef(null);
@@ -217,6 +220,8 @@ const WorkerApp = () => {
     const [isAcknowledging, setIsAcknowledging] = useState(false);
     // 職長: 承認待ちの残業申請リスト
     const [pendingApprovals, setPendingApprovals] = useState([]);
+    // 現場管理者 1 番目の人が承認する、管理者の残業申請
+    const [pendingManagerApprovals, setPendingManagerApprovals] = useState([]);
     const [approvingId, setApprovingId] = useState(null);
     // 職長: 承認待ちの作業手当申請リスト
     const [pendingAllowanceApprovals, setPendingAllowanceApprovals] = useState([]);
@@ -243,6 +248,7 @@ const WorkerApp = () => {
                     ? wData.filter(w => w.name && w.name.trim() !== '' && !isResigned(w.resignation_date) && w.worker_type !== WORKER_TYPE.OFFICE && !w.subcontractor_id)
                     : null;
                 if (selectableWorkers) setWorkers(selectableWorkers);
+                if (wData) setWorkerDirectory(wData);
                 if (wData) setAssignmentWorkers(wData.filter(w => w.name && w.name.trim() !== '' && !isResigned(w.resignation_date) && w.show_in_assignment !== false));
                 // 管理者が名前を直していることがあるので、名簿の最新の内容に差し替える。
                 // 古い名前のままだと日報が旧名で保存され、職長の判定（名前と ID の照合）にも通らない
@@ -646,8 +652,8 @@ const WorkerApp = () => {
         }
     };
 
-    // 職長が担当する全現場の承認待ち残業を読み込む
-    const loadPendingApprovals = useCallback(async () => {
+    // 職長が担当する全現場の承認待ち残業を読み込む（現場管理者の申請は管理者 1 番目が承認するので除く）
+    const loadForemanPendingApprovals = useCallback(async () => {
         if (!loggedInWorker) { setPendingApprovals([]); return; }
         const foremanProjectIds = projects
             .filter(p => p.foreman_worker_id === loggedInWorker.id)
@@ -655,11 +661,31 @@ const WorkerApp = () => {
         if (foremanProjectIds.length === 0) { setPendingApprovals([]); return; }
         try {
             const data = await fetchPendingApprovals(foremanProjectIds);
-            setPendingApprovals(data);
+            setPendingApprovals(splitApprovalsBySiteManager(data, projects, workerDirectory).otherApps);
         } catch (e) {
             console.error('Failed to load pending approvals:', e);
         }
-    }, [loggedInWorker, projects]);
+    }, [loggedInWorker, projects, workerDirectory]);
+
+    // 現場管理者 1 番目の人が承認する、全現場の管理者の承認待ち残業を読み込む
+    const loadManagerPendingApprovals = useCallback(async () => {
+        if (!loggedInWorker) { setPendingManagerApprovals([]); return; }
+        const approverProjectIds = projects
+            .filter(p => isSiteManagerApprover(p, loggedInWorker.id))
+            .map(p => p.id);
+        if (approverProjectIds.length === 0) { setPendingManagerApprovals([]); return; }
+        try {
+            const data = await fetchPendingApprovals(approverProjectIds);
+            setPendingManagerApprovals(splitApprovalsBySiteManager(data, projects, workerDirectory).managerApps);
+        } catch (e) {
+            console.error('Failed to load pending site manager approvals:', e);
+        }
+    }, [loggedInWorker, projects, workerDirectory]);
+
+    const loadPendingApprovals = useCallback(
+        () => Promise.all([loadForemanPendingApprovals(), loadManagerPendingApprovals()]),
+        [loadForemanPendingApprovals, loadManagerPendingApprovals],
+    );
 
     useEffect(() => { loadPendingApprovals(); }, [loadPendingApprovals]);
 
@@ -668,7 +694,8 @@ const WorkerApp = () => {
         setApprovingId(id);
         try {
             // 一覧で見た時間・更新日時を渡し、その後に作業員が直していたら承認しない
-            await approveOvertime(id, loggedInWorker.name, loggedInWorker.id, pendingApprovals.find(a => a.id === id));
+            const seen = pendingApprovals.find(a => a.id === id) || pendingManagerApprovals.find(a => a.id === id);
+            await approveOvertime(id, loggedInWorker.name, loggedInWorker.id, seen);
             await loadPendingApprovals();
             loadApprovalNotices();
             showToast('残業を承認しました。', 'success');
@@ -1962,6 +1989,15 @@ const WorkerApp = () => {
     const isProxyMode = sessionKind === SESSION_KIND.STAFF && String(loggedInWorker.id) !== String(currentWorker?.id ?? '');
     const activeProject = projects.find(p => p.id === Number(selectedProjectId));
     const isForeman = activeProject && activeProject.foreman_worker_id === loggedInWorker.id;
+    // この人の残業を誰が承認するか（残業の理由の欄に出す）
+    const overtimeApprover = resolveOvertimeApprover(activeProject, workerDirectory, loggedInWorker.name);
+    const overtimeApproverLabel = overtimeApprover.kind === 'self'
+        ? '自分（自己承認）'
+        : overtimeApprover.kind === 'site_manager'
+            ? `${overtimeApprover.name || '未設定'}（現場管理者）`
+            : overtimeApprover.kind === 'foreman'
+                ? `${overtimeApprover.name || '未設定'}（職長）`
+                : '未設定';
     const seasonConfig = getSeasonConfig(selectedDate);
 
     // 会社出発からの移動時間は、この現場（現場①）の時間・人工に入れる
@@ -2286,7 +2322,9 @@ const WorkerApp = () => {
                     {(() => {
                         const enteredProjectIds = [...new Set(workerDailyAllRecords.map(r => r.project_id))];
                         const enteredCount = enteredProjectIds.length;
-                        const totalApprovalsWaiting = pendingApprovals.length + pendingAllowanceApprovals.length;
+                        // 管理者の承認待ちは、今開いている現場に関係なく出す（応援で入る元請けの現場はふだん開いていないことがある）
+                        const totalApprovalsWaiting = (isForeman ? pendingApprovals.length + pendingAllowanceApprovals.length : 0)
+                            + pendingManagerApprovals.length;
                         const totalDailyNinku = calculateNinku(totalDailyHours, selectedDate);
                         return (
                             <div className="bg-white border border-slate-200 rounded-2xl shadow-sm overflow-hidden mb-2">
@@ -2311,7 +2349,7 @@ const WorkerApp = () => {
                                     {enteredCount === 0 && (
                                         <div className="text-xs font-bold text-slate-400 text-center">この日はまだ入力がありません</div>
                                     )}
-                                    {isForeman && totalApprovalsWaiting > 0 && (
+                                    {totalApprovalsWaiting > 0 && (
                                         <div className="flex items-center gap-1.5 bg-orange-50 border border-orange-200 rounded-lg px-3 py-2 text-xs font-bold text-orange-700">
                                             <AlertCircle size={14} className="shrink-0" /> 承認待ちが{totalApprovalsWaiting}件あります
                                         </div>
@@ -2473,15 +2511,18 @@ const WorkerApp = () => {
                             </div>
                         )}
 
-                        {/* 職長: 承認待ちの残業申請 */}
-                        {isForeman && pendingApprovals.length > 0 && (
-                            <div className="bg-white border border-amber-200 rounded-2xl shadow-sm overflow-hidden mb-2">
+                        {/* 職長: 承認待ちの残業申請（現場管理者の分を除く）／現場管理者 1 番目: 管理者の承認待ちの残業申請 */}
+                        {[
+                            { key: 'foreman', show: isForeman, list: pendingApprovals, title: '承認待ちの時間外' },
+                            { key: 'site_manager', show: true, list: pendingManagerApprovals, title: '承認待ちの時間外（現場管理者）' },
+                        ].filter(g => g.show && g.list.length > 0).map(g => (
+                            <div key={g.key} className="bg-white border border-amber-200 rounded-2xl shadow-sm overflow-hidden mb-2">
                                 <div className="bg-amber-500 px-4 py-3 flex gap-2 items-center text-white shadow-sm">
                                     <Clock className="shrink-0 w-5 h-5" />
-                                    <h3 className="font-bold text-sm">承認待ちの時間外（{pendingApprovals.length}件）</h3>
+                                    <h3 className="font-bold text-sm">{g.title}（{g.list.length}件）</h3>
                                 </div>
                                 <div className="p-3 flex flex-col gap-2 bg-amber-50">
-                                    {pendingApprovals.map(a => {
+                                    {g.list.map(a => {
                                         const proj = projects.find(p => p.id === Number(a.project_id));
                                         return (
                                             <div key={a.id} className="bg-white border border-amber-200 rounded-xl p-3 flex items-center justify-between gap-3">
@@ -2516,7 +2557,7 @@ const WorkerApp = () => {
                                     })}
                                 </div>
                             </div>
-                        )}
+                        ))}
 
                         {/* 職長: 承認待ちの作業手当申請 */}
                         {isForeman && pendingAllowanceApprovals.length > 0 && (
@@ -2768,7 +2809,7 @@ const WorkerApp = () => {
                                     <h3 className="font-bold text-orange-800 text-sm leading-snug">
                                         承認が必要な時間外 {totalInputOvertimeHours.toFixed(1)}H の理由（任意）
                                     </h3>
-                                    <span className="ml-auto text-[10px] font-bold text-orange-600 shrink-0">{totalInputEarlyUnapprovedHours > 0 ? `うち早出 ${totalInputEarlyUnapprovedHours.toFixed(1)}H。` : ''}職長の承認が必要（条件内の早出は不要）</span>
+                                    <span className="ml-auto text-[10px] font-bold text-orange-600 shrink-0">{totalInputEarlyUnapprovedHours > 0 ? `うち早出 ${totalInputEarlyUnapprovedHours.toFixed(1)}H。` : ''}承認が必要（条件内の早出は不要）</span>
                                 </div>
                                 <div className="p-4">
                                     <textarea
@@ -2778,8 +2819,13 @@ const WorkerApp = () => {
                                         placeholder="例）天候による作業遅れの挽回、緊急対応 など"
                                         className="w-full bg-slate-50 border border-slate-200 p-3 rounded-lg text-sm outline-none focus:border-orange-400 resize-none"
                                     />
-                                    <p className="text-[11px] text-slate-400 font-medium mt-1.5">
-                                        送信すると職長へ承認申請されます。
+                                    <p className="text-xs font-bold text-slate-600 mt-1.5">
+                                        承認者：{overtimeApproverLabel}
+                                    </p>
+                                    <p className="text-[11px] text-slate-400 font-medium mt-0.5">
+                                        {overtimeApprover.kind === 'self'
+                                            ? '送信すると承認待ちになります。承認待ちの一覧から自分で承認してください。'
+                                            : '送信すると承認者へ承認申請されます。'}
                                     </p>
                                 </div>
                             </div>
