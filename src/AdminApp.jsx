@@ -928,6 +928,7 @@ const App = () => {
                             handleSiteNameBlur={projectOps.handleSiteNameBlur}
                             handleProjectStatusChange={projectOps.handleProjectStatusChange}
                             handleForemanChange={projectOps.handleForemanChange}
+                            handleSiteManagersChange={projectOps.handleSiteManagersChange}
                             handleProjectDateChange={projectOps.handleProjectDateChange}
                             workers={employeeWorkers}
                             subcontractorOps={subcontractorOps}

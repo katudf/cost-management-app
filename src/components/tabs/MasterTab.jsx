@@ -8,6 +8,8 @@ import InputTab from './InputTab';
 import ConfirmModal from '../ConfirmModal';
 import CustomerCombobox from '../../estimate-editor/CustomerCombobox';
 import EarlyOvertimeConditions from './EarlyOvertimeConditions';
+import SiteManagerFields from './SiteManagerFields';
+import { getSiteManagerIds } from '../../utils/siteManagers';
 
 const MasterTab = ({
     activeProject,
@@ -17,6 +19,7 @@ const MasterTab = ({
     handleSiteNameBlur,
     handleProjectStatusChange,
     handleForemanChange,
+    handleSiteManagersChange,
     handleProjectDateChange,
     workers,
     customers = [],
@@ -47,6 +50,8 @@ const MasterTab = ({
     confirmRemoveProject
 }) => {
     const [subActiveTab, setSubActiveTab] = useState('settings');
+    // 現場管理者に入っている人は、担当職長に選べない（兼任不可）
+    const siteManagerIds = getSiteManagerIds(activeProject);
     const { showToast } = useToast();
     const { suspensions, addSuspension: createSuspension, removeSuspension: deleteSuspension } = useProjectSuspensions(activeProject?.id);
     const [newSuspension, setNewSuspension] = useState({ start_date: '', end_date: '', reason: '' });
@@ -198,11 +203,20 @@ const MasterTab = ({
                                     >
                                         <option value="">(未設定）</option>
                                         {workers.filter(w => !w.resignation_date).map(w => (
-                                            <option key={w.id} value={w.id}>{w.name}</option>
+                                            <option key={w.id} value={w.id} disabled={siteManagerIds.includes(Number(w.id))}>
+                                                {w.name}{siteManagerIds.includes(Number(w.id)) ? '（現場管理者）' : ''}
+                                            </option>
                                         ))}
                                     </select>
                                 </div>
                             </div>
+                            {handleSiteManagersChange && (
+                                <SiteManagerFields
+                                    project={activeProject}
+                                    workers={workers}
+                                    onChange={handleSiteManagersChange}
+                                />
+                            )}
                             <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4">
                                 <div>
                                     <label className="text-xs font-bold text-blue-600 block mb-2 uppercase">顧客名</label>

@@ -2,6 +2,7 @@ import { useState, useCallback, useMemo, useRef } from 'react';
 import { supabase } from '../lib/supabase';
 import { PROJECT_STATUS } from '../utils/constants';
 import { toDateStr } from '../utils/dateUtils';
+import { getSiteManagerIds, getSiteManagerSlots, packSiteManagerIds, toSiteManagerColumns } from '../utils/siteManagers';
 import { importProjectCore, rollbackImport } from '../utils/projectExcelImport';
 import { useConfirm } from '../components/ConfirmProvider';
 import {
@@ -46,6 +47,11 @@ export function useProjects({ projects, setProjects, activeProjectId, setActiveP
         if (!error) return true;
         console.error(label + 'に失敗しました:', error);
         if (rollback) rollback();
+        // 職長・現場管理者の制約（別の端末で先に変更されていたとき）は、理由が分かる文に置き換える
+        if (error.code === '23514' && String(error.message).includes('projects_site_managers_')) {
+            showToast(label + 'に失敗しました: 担当職長と現場管理者に同じ人は入れられません（現場管理者は上の枠から詰めて入れます）。画面を読み込み直してください。', 'error');
+            return false;
+        }
         showToast(label + 'に失敗しました: ' + error.message, 'error');
         return false;
     }, [showToast]);
@@ -160,11 +166,39 @@ export function useProjects({ projects, setProjects, activeProjectId, setActiveP
     const handleForemanChange = async (id, workerIdStr) => {
         const workerId = workerIdStr ? Number(workerIdStr) : null;
         const before = projectsRef.current.find(p => p.id === id);
+        // 職長と現場管理者は兼任できない（DB の制約 projects_site_managers_distinct_check と同じ）
+        if (workerId !== null && getSiteManagerIds(before).includes(workerId)) {
+            showToast('この人は現場管理者に入っています。職長にするには、先に現場管理者から外してください。', 'error');
+            return;
+        }
         patchProject(id, { foreman_worker_id: workerId });
         await confirmSaved(
             supabase.from('Projects').update({ foreman_worker_id: workerId }).eq('id', id),
             '職長の変更',
             () => patchProject(id, { foreman_worker_id: before?.foreman_worker_id ?? null }),
+        );
+    };
+
+    /**
+     * 現場管理者 4 枠を保存する。空いた枠は上に詰め、4 列を 1 回の update で書く
+     * （1 列ずつ書くと、途中で上詰めの制約 projects_site_managers_packed_check に引っかかるため）。
+     * @param {number} id - 現場 ID
+     * @param {(number|string|null)[]} workerIds - 枠の順の作業員 ID（空き枠は null / ''）
+     */
+    const handleSiteManagersChange = async (id, workerIds) => {
+        const before = projectsRef.current.find(p => p.id === id);
+        const packed = packSiteManagerIds(workerIds);
+        const foremanId = before?.foreman_worker_id ?? null;
+        if (foremanId !== null && packed.includes(Number(foremanId))) {
+            showToast('担当職長と同じ人は現場管理者に入れられません。', 'error');
+            return;
+        }
+        const columns = toSiteManagerColumns(packed);
+        patchProject(id, columns);
+        await confirmSaved(
+            supabase.from('Projects').update(columns).eq('id', id),
+            '現場管理者の変更',
+            () => patchProject(id, toSiteManagerColumns(getSiteManagerSlots(before))),
         );
     };
 
@@ -518,6 +552,7 @@ export function useProjects({ projects, setProjects, activeProjectId, setActiveP
         removeProject,
         handleSiteNameBlur,
         handleForemanChange,
+        handleSiteManagersChange,
         handleProjectStatusChange,
         updateProjectVisibilityAndStatus,
         reorderAndMoveProjects,

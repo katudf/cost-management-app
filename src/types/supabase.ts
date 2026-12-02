@@ -1293,6 +1293,10 @@ export type Database = {
           order: number
           short_name: string | null
           show_on_home: boolean | null
+          site_manager_1_worker_id: number | null
+          site_manager_2_worker_id: number | null
+          site_manager_3_worker_id: number | null
+          site_manager_4_worker_id: number | null
           site_address: string | null
           site_distance_km: number | null
           startDate: string | null
@@ -1320,6 +1324,10 @@ export type Database = {
           order: number
           short_name?: string | null
           show_on_home?: boolean | null
+          site_manager_1_worker_id?: number | null
+          site_manager_2_worker_id?: number | null
+          site_manager_3_worker_id?: number | null
+          site_manager_4_worker_id?: number | null
           site_address?: string | null
           site_distance_km?: number | null
           startDate?: string | null
@@ -1347,6 +1355,10 @@ export type Database = {
           order?: number
           short_name?: string | null
           show_on_home?: boolean | null
+          site_manager_1_worker_id?: number | null
+          site_manager_2_worker_id?: number | null
+          site_manager_3_worker_id?: number | null
+          site_manager_4_worker_id?: number | null
           site_address?: string | null
           site_distance_km?: number | null
           startDate?: string | null
@@ -2154,6 +2166,10 @@ export type Database = {
           order: number | null
           short_name: string | null
           show_on_home: boolean | null
+          site_manager_1_worker_id: number | null
+          site_manager_2_worker_id: number | null
+          site_manager_3_worker_id: number | null
+          site_manager_4_worker_id: number | null
           startDate: string | null
           status: string | null
           travel_minutes: number | null
@@ -2171,6 +2187,10 @@ export type Database = {
           order?: number | null
           short_name?: string | null
           show_on_home?: boolean | null
+          site_manager_1_worker_id?: number | null
+          site_manager_2_worker_id?: number | null
+          site_manager_3_worker_id?: number | null
+          site_manager_4_worker_id?: number | null
           startDate?: string | null
           status?: string | null
           travel_minutes?: number | null
@@ -2188,6 +2208,10 @@ export type Database = {
           order?: number | null
           short_name?: string | null
           show_on_home?: boolean | null
+          site_manager_1_worker_id?: number | null
+          site_manager_2_worker_id?: number | null
+          site_manager_3_worker_id?: number | null
+          site_manager_4_worker_id?: number | null
           startDate?: string | null
           status?: string | null
           travel_minutes?: number | null

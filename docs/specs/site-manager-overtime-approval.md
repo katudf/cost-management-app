@@ -1,7 +1,8 @@
 # 現場管理者による残業承認の分離 設計書
 
 - 作成日: 2026-12-02
-- 状態: §1.1 の論点は 2026-12-02 にユーザーが推奨案で決定済み。未実装
+- 状態: §1.1 の論点は 2026-12-02 にユーザーが推奨案で決定済み。実装済み（2026-12-02。`supabase/migrations/20261202000000_site_manager_overtime_approval.sql`。
+  実装で変えた点・足した点は §9）。**マイグレーションは本番に未適用**。画面は列が無い DB でも今までどおり動くが、工事基本設定で現場管理者を保存するとエラーになるので、マイグレーションを先に入れる
 - きっかけ: 元請けの現場で「管理側と作業員側で残業申請を分けてほしい」という要望があった
 - 根拠: リポジトリのマイグレーション（2026-12-02 時点の最新 `20261130000000_early_overtime_conditions.sql`）と画面のコード
 - 関連: `docs/specs/daily-report-db-hardening.md`（承認の RPC・RLS の今の形）、`docs/specs/early-overtime-travel.md`（条件外の早出の承認）
@@ -91,9 +92,8 @@
   ```
 - **重複なし・職長と兼任なし**: 職長と管理者 4 枠の、NULL でない値がすべて違う人であること。
   CHECK 1 本で書く（5 列の組み合わせの `<>` を並べるか、`array_remove(ARRAY[...], NULL)` の要素数と `DISTINCT` 後の要素数を比べる不変関数を使う）
-- `ON DELETE SET NULL` で 1 番目の人が消えると、上詰めの制約に引っかかる。
-  作業員は退職日（`resignation_date`）で扱うので、ふだんは消さない。
-  消すときは先に設定を外す。消したときに制約のエラーになるのは、承認者のいない状態を作らないための意図した動きとする
+- `ON DELETE SET NULL` だけだと、1〜3 番目の人を消したときに上詰めの制約に引っかかって削除が失敗する。
+  作業員の削除の前に、その人を管理者の枠から外して上に詰め直すトリガー（`workers_unset_site_manager_before_delete`）を置く（§9）
 
 ### 3.3 判定用の関数
 
@@ -140,6 +140,7 @@ OR (project_id = ANY ((SELECT public.my_site_manager_approver_project_ids())::bi
 ```
 
 職長の読める範囲から管理者の申請を外すのは、Q3 で「完全に分ける」と決めたため。
+実装では、行ごとに `is_site_manager_member` を呼ばないよう、自分が職長か管理者 1 番目の現場の管理者を「現場ID:名前」の配列で 1 回だけ求める `my_site_manager_member_keys()` と比べている（§9）。
 `WorkAllowanceApprovals` のポリシーは変えない（Q7）。
 
 ### 3.6 ビュー `projects_directory`
@@ -247,3 +248,22 @@ DB（`scripts/test-daily-report-hardening-db.py` と同じやり方で、作業�
   一方で、申請には `requested_early_hours` があり、作業員画面の承認一覧は「うち早出 X.XH」と出している。
   `src/utils/overtimeReportUtils.js` も「条件外の早出（作業・会社出発）」を承認が要る時間に含めている（`early-overtime-travel.md` の決定）。
   コードに合わせて、コメントのほうを直す
+
+---
+
+## 9. 実装で変えた点・足した点（2026-12-02）
+
+- **作業員の削除**: §3.2 では「消すときは先に設定を外す」としていたが、作業員マスタの画面から削除できる（`useWorkers.js`）ため、
+  削除の前に管理者の枠から外して上に詰め直すトリガー `workers_unset_site_manager_before_delete` を足した
+- **振り分けの部品**: §4.2 では `fetchPendingApprovals` に引数を足すとしていたが、取得はそのままにして、
+  振り分けの判定を `src/utils/siteManagers.js`（`splitApprovalsBySiteManager` / `resolveOvertimeApprover` など。テストは `siteManagers.test.js`）にまとめた
+- **作業員画面の名簿**: 作業員画面の `workers` は退職者と事務の人を除いているので、振り分け（名前の照らし合わせ）には名簿の全員（`workerDirectory`）を使う
+- **職長の変更**: 管理者に入っている人を職長に選ぼうとしたときも、保存せずにエラーを出す（プルダウンでもその人は選べない）
+- **残業の理由の欄**: 見出しの「職長の承認が必要」を「承認が必要」に、下の説明を「承認者：〇〇」と「送信すると承認者へ承認申請されます。」に変えた。
+  管理者 1 番目の本人には「承認待ちの一覧から自分で承認してください。」と出す
+- **DB のテスト**: `scripts/test-site-manager-overtime-db.py`（`python scripts/test-site-manager-overtime-db.py --port <検証用の port>`）。
+  `test-daily-report-hardening-db.py` と同じ土台（M1〜M4）の上に流し、§6 の DB の項目と削除のトリガーを確かめる（2026-12-02 に 21 件通過）。
+  土台に `20261130000000` を入れていないので、`projects_directory` の作り直しに要る 2 列だけを足している
+- **RLS の振り分け**: §3.5 の `is_site_manager_member` を行ごとに呼ぶ形は、申請が増えると遅くなるので、`my_site_manager_member_keys()`（配列を 1 回だけ求める）と比べる形にした
+- **未確認**: 本番の `approve_overtime` と `overtime_approvals_select_worker` がリポジトリと同じか（§5）。作業員画面での承認の操作（検証用の DB とログインが要る）
+

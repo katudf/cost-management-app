@@ -28,6 +28,10 @@ CREATE TABLE public.Projects (
   customerId int8,           -- 顧客ID
   bar_color text,            -- 配置図での表示色
   foreman_worker_id int8,    -- 職長（作業員ID）
+  site_manager_1_worker_id int8, -- 現場管理者 1 番目（作業員ID）。管理者の残業の承認者
+  site_manager_2_worker_id int8, -- 現場管理者 2〜4 番目（作業員ID）。残業は 1 番目が承認
+  site_manager_3_worker_id int8, --   上詰め（上の枠を空けない）・職長と 4 枠はすべて別の人（CHECK 制約）
+  site_manager_4_worker_id int8, --   docs/specs/site-manager-overtime-approval.md
   is_prime_contractor bool DEFAULT false, -- 元請フラグ
   site_address text,          -- 現場の住所（Google マップの経路リンク用）
   site_distance_km numeric,   -- 会社から現場までの距離（km）。記録用
