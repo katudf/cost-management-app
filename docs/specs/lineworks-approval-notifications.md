@@ -201,4 +201,15 @@
 | DB: `python scripts/test-lineworks-notifications-db.py --port <別クラスタ>`（pg_net・pg_cron は呼び出しを記録するだけの代わりを使う） | 2026-12-02 に 17 件すべて通過 |
 | Edge Function の送信処理: `npx vitest run supabase/functions/lineworks-dispatch supabase/functions/_shared` | 16 件すべて通過 |
 | `npx vitest run --exclude 'scratch/**'` / `npx vite build` | 745 件通過 / 成功 |
-| LINE WORKS への実送信、本番の pg_net・pg_cron | 未検証（認証情報が未登録のため） |
+| LINE WORKS への実送信（テスト用の LINE WORKS）: `node --experimental-strip-types scripts/lineworks-send-test.mjs`。本番と同じ `_shared/lineworks.ts` と `composeChunks` で、通知の見本 3 件を 1 通にまとめて送る | 2026-12-03 に成功。テストアカウントに届き、改行・URL のリンクも正しく出た（§7.2） |
+| 承認から LINE WORKS までの通し（トリガー → pg_net → `lineworks-dispatch`）、本番の pg_net・pg_cron | 未検証（本番のマイグレーション適用と Secrets 登録が要る） |
+
+### 7.2 テスト用の LINE WORKS で分かったこと（2026-12-03）
+
+- 送信テストは本番の Supabase に触れない。設定はプロジェクト直下の `.env.lineworks.local`（`.gitignore` の `.env.*` でコミットされない）に、
+  Client ID・Client Secret・Service Account・Bot ID・秘密鍵ファイルの場所・送り先を書く。`--dry-run` を付けると本文を表示するだけで送らない
+- 送り先の ID は、その LINE WORKS での**アカウントの ID**。テスト用に作った LINE WORKS では `名前@works-数字` の形で、
+  会社のメールアドレスでは送れない（`INVALID_PARAMETER: userId (…) does not exist.` が返る）。
+  本番の `Workers.lineworks_user_id` / `office_staff.lineworks_user_id` にも、本番の LINE WORKS でのアカウントの ID を入れる
+- 管理者画面で Bot を追加したあと、**使用権限に送り先の人を入れないと届かない**（追加した直後は「0 人」）
+- Bot との 1:1 トークは入力欄が「テキストは入力できません」になり、通知専用として使える
