@@ -164,8 +164,10 @@ const COMMON_CSS_STYLE = `
     }
     .daily-total { font-weight: 400; height: 52px; }
     .note-cell { height: 52px; text-align: left; padding-left: 4px; }
-    .sign-cell { height: 43px; }
+    /* 現場①に出発時間の行が増えたぶん、協力会社と作業手当の行を狭めて A4 横 1 ページに収める */
+    .sign-cell { height: 30px; }
     .sub-row { height: 34px; }
+    .sub-row.company-row { height: 24px; }
     .footnote {
         font-size: 8px;
         line-height: 1.4;
@@ -280,7 +282,7 @@ const createWorkerReportHTMLPart = (workerName, days, recordsData, projects, sub
             row += `<td class="data-cell data-cell-l">${sub ? esc(sub.name) : '&nbsp;'}</td>`;
             row += `<td class="data-cell data-cell-r">${sub ? esc(String(sub.count)) : '&nbsp;'}</td>`;
         });
-        subcontractorsHTML += `<tr class="sub-row">${row}</tr>`;
+        subcontractorsHTML += `<tr class="sub-row company-row">${row}</tr>`;
     }
 
     // ======== 使用材料（3行 × 1行 = 3行）========
@@ -299,9 +301,9 @@ const createWorkerReportHTMLPart = (workerName, days, recordsData, projects, sub
 
     // ======== 作業手当（1行：時間(H) / 承認サイン を横並び）========
     // 時間外時間の合計に加え、手当対象作業（work_allowance）の「作業名 実働h」を併記する
-    let otRow = `<td class="group-cell">作業手当</td>`;
-    otRow += `<td class="item-cell item-label-name" style="writing-mode: horizontal-tb; text-align: center; vertical-align: middle; font-size: 12px; line-height: 1.1;">時<br/>間<br/>(H)</td>`;
-    otRow += `<td class="item-cell item-label-qty sub-item vertical-label">承認サイン</td>`;
+    let otRow = `<td class="group-cell" style="font-size: 10px;">作業手当</td>`;
+    otRow += `<td class="item-cell item-label-name" style="writing-mode: horizontal-tb; text-align: center; vertical-align: middle; font-size: 11px; line-height: 1.1;">時間<br/>(H)</td>`;
+    otRow += `<td class="item-cell item-label-qty sub-item" style="font-size: 9px; line-height: 1.15;">承認<br/>サイン</td>`;
     model.allowance.forEach(a => {
         const cellHTML = a.lines.length > 0 ? lines(a.lines) : '&nbsp;';
         otRow += `<td class="data-cell data-cell-l" style="font-size: 9px; line-height: 1.15; text-align: left; padding: 1px 2px;">${cellHTML}</td>`;
