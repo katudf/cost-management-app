@@ -24,7 +24,9 @@ const COMMON_CSS_STYLE = `
     .report-wrapper {
         width: 100%;
         page-break-inside: avoid;
-        margin-top: 12px;
+        /* 紙をバインダーに綴じるパンチ穴のため、上の余白を用紙の端から約 20mm（@page の 9mm + 11mm）あける。
+           改ページの後でも消えないよう margin ではなく padding で持つ */
+        padding-top: 11mm;
     }
 
     /* ===== ヘッダー ===== */
