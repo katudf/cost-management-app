@@ -2,7 +2,7 @@
 
 - 作成日: 2026-12-02
 - 状態: §1.1 の論点は 2026-12-02 にユーザーが推奨案で決定済み。実装済み（2026-12-02。`supabase/migrations/20261202000000_site_manager_overtime_approval.sql`。
-  実装で変えた点・足した点は §9）。マイグレーションは 2026-12-02 に本番へ適用済み。画面（ブランチ `docs/site-manager-overtime-approval`）は未公開
+  実装で変えた点・足した点は §9）。マイグレーションは 2026-12-02 に本番へ適用済み。画面は 2026-12-02 に `main` へマージ（PR #12）し、本番に公開済み
 - きっかけ: 元請けの現場で「管理側と作業員側で残業申請を分けてほしい」という要望があった
 - 根拠: リポジトリのマイグレーション（2026-12-02 時点の最新 `20261130000000_early_overtime_conditions.sql`）と画面のコード
 - 関連: `docs/specs/daily-report-db-hardening.md`（承認の RPC・RLS の今の形）、`docs/specs/early-overtime-travel.md`（条件外の早出の承認）
