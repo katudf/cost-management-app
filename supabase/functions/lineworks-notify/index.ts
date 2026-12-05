@@ -1,6 +1,6 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts"
 import { createClient } from "jsr:@supabase/supabase-js@2"
-import { getAccessToken, loadConfig, sendTextMessage } from "./lineworks.ts"
+import { getAccessToken, loadConfig, sendTextMessage } from "../_shared/lineworks.ts"
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',

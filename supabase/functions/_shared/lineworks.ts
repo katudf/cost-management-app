@@ -1,4 +1,4 @@
-// LINE WORKS API 呼び出しの共通処理。
+// LINE WORKS API 呼び出しの共通処理（lineworks-notify / lineworks-dispatch が使う）。
 // Service Account + JWT(RS256) でアクセストークンを取得し、Bot メッセージを送信する。
 // 参考: https://developers.worksmobile.com/jp/docs/auth-jwt
 //       https://developers.worksmobile.com/jp/docs/bot-user-message-send
@@ -17,8 +17,9 @@ function base64UrlEncode(bytes: Uint8Array): string {
  * PEM 形式の秘密鍵(PKCS#8)を CryptoKey に変換する。
  * Secrets には改行が \n という2文字で入りがちなので、実際の改行へ戻してから処理する。
  */
-async function importPrivateKey(pem: string): Promise<CryptoKey> {
-  const normalized = pem.replace(/\n/g, "\n").trim()
+export async function importPrivateKey(pem: string): Promise<CryptoKey> {
+  // 正規表現は「\」+「n」の 2 文字に当てる（/\n/ だと本物の改行に当たり、何も変わらない）
+  const normalized = pem.replace(/\\n/g, "\n").trim()
   const body = normalized
     .replace(/-----BEGIN [^-]+-----/, "")
     .replace(/-----END [^-]+-----/, "")
