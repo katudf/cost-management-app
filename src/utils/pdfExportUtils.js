@@ -167,9 +167,9 @@ const COMMON_CSS_STYLE = `
     .daily-total { font-weight: 400; height: 52px; }
     .note-cell { height: 52px; text-align: left; padding-left: 4px; }
     /* 現場①に出発時間の行が増えたぶん、協力会社・作業手当・使用材料の行を狭め、印刷環境の余白の差に耐えるよう A4 横 1 ページに余裕をもって収める */
-    .sign-cell { height: 26px; }
+    .sign-cell { height: 34px; }
     .sub-row { height: 28px; }
-    .sub-row.company-row { height: 20px; }
+    .sub-row.company-row { height: 22px; }
     .footnote {
         font-size: 8px;
         line-height: 1.4;
@@ -303,7 +303,7 @@ const createWorkerReportHTMLPart = (workerName, days, recordsData, projects, sub
 
     // ======== 作業手当（1行：時間(H) / 承認サイン を横並び）========
     // 時間外時間の合計に加え、手当対象作業（work_allowance）の「作業名 実働h」を併記する
-    let otRow = `<td class="group-cell" style="font-size: 8px;">作業手当</td>`;
+    let otRow = `<td class="group-cell" style="font-size: 10px;">作業手当</td>`;
     otRow += `<td class="item-cell item-label-name" style="writing-mode: horizontal-tb; text-align: center; vertical-align: middle; font-size: 11px; line-height: 1.1;">時間<br/>(H)</td>`;
     otRow += `<td class="item-cell item-label-qty sub-item" style="font-size: 9px; line-height: 1.15;">承認<br/>サイン</td>`;
     model.allowance.forEach(a => {
