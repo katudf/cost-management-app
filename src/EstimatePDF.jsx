@@ -2,7 +2,7 @@
 // 見積書PDF出力コンポーネント（@react-pdf/renderer）
 
 import React from 'react';
-import { getApproverStampName } from './utils/estimateApprovalStamp';
+import { getApproverStampName, getPersonalStampFontSize } from './utils/estimateApprovalStamp';
 import { estimatePdfFileName } from './utils/estimatePdfDelivery';
 import { ReformAssociationLogoPDF } from './estimate-editor/ReformAssociationLogoPDF';
 import {
@@ -174,7 +174,8 @@ const S = StyleSheet.create({
   },
   personalStampText: {
     color: '#E53935',
-    fontSize: 12,
+    fontSize: 12, // 実際の大きさは名字の文字数で getPersonalStampFontSize が決める（PersonalStampText）
+    lineHeight: 1,
     fontFamily: 'ShipporiMincho',
   },
   projectInfoSection: { // 工事情報セクション（全体のコンテナを横並びに）
@@ -376,6 +377,22 @@ const fmtQty = (val) => {
   return Number(val).toLocaleString('ja-JP', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 };
 
+// 丸印の名字。react-pdf は縦書きに対応しないので 1 文字ずつ縦に並べる。
+// 文字数に応じて小さくして円内に収める（編集画面 CoverPaper の PersonalStamp と同じ並べ方）
+// lineHeight: 1 だと Shippori Mincho の字形が行の枠より約 0.28 文字ぶん下に描かれ、
+// 円の中心から下へずれる（最後の字が円の線に触れる）ので、列ごと同じだけ上げる
+const PERSONAL_STAMP_PDF_SHIFT_UP = 0.28;
+const PersonalStampText = ({ name }) => {
+  const fontSize = getPersonalStampFontSize(name);
+  return (
+    <View style={{ alignItems: 'center', position: 'relative', top: -fontSize * PERSONAL_STAMP_PDF_SHIFT_UP }}>
+      {Array.from(name).map((ch, i) => (
+        <Text key={i} style={[S.personalStampText, { fontSize }]}>{ch}</Text>
+      ))}
+    </View>
+  );
+};
+
 // ============================================================
 // 表紙コンポーネント
 // ============================================================
@@ -463,16 +480,14 @@ const CoverPage = ({ estimate, settings, totals }) => {
               <View style={S.stampBox}>
                 {getApproverStampName(estimate) && (
                   <View style={S.personalStamp}>
-                    <Text style={S.personalStampText}>{getApproverStampName(estimate)}</Text>
+                    <PersonalStampText name={getApproverStampName(estimate)} />
                   </View>
                 )}
               </View>
               <View style={S.stampBox}>
                 {estimate.staff?.name && (
                   <View style={S.personalStamp}>
-                    <Text style={S.personalStampText}>
-                      {estimate.staff.name.split(/[\s　]+/)[0]}
-                    </Text>
+                    <PersonalStampText name={estimate.staff.name.split(/[\s　]+/)[0]} />
                   </View>
                 )}
               </View>

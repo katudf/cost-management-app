@@ -71,7 +71,7 @@ export const cover = {
   companyLineHeight: 1.6,
   stampBoxSize: pt(44),                // 印鑑の四角枠
   personalStampSize: pt(32),           // 担当者の丸印
-  personalStampFontSize: pt(12),
+  personalStampFontSize: pt(12),       // 上限。実際は getPersonalStampFontSize が文字数で決める
   companyStampSize: pt(60),            // 社判（absolute: top -5 / right 80）
   companyStampTop: pt(-5),
   companyStampRight: pt(80),

@@ -10,7 +10,7 @@
 // - 社判・代表印は stamp_header が none 以外なら両方描画する
 // - wrapText（ヘアスペース挿入）は react-pdf の折返し対策なのでHTML側では不要
 import React from 'react';
-import { getApproverStampName } from '../utils/estimateApprovalStamp';
+import { getApproverStampName, getPersonalStampFontSize } from '../utils/estimateApprovalStamp';
 import CustomerCombobox from './CustomerCombobox';
 import { isDisplayableStaff } from '../utils/constants';
 import {
@@ -36,6 +36,32 @@ const fieldStyle = {
 // ホバー/フォーカス時だけ編集可能箇所をうっすら示す
 const FIELD_CLS = 'rounded-sm hover:bg-blue-50 focus:bg-blue-50 focus:ring-1 focus:ring-blue-300 transition-colors';
 
+/** 担当者・上長の丸印。名字を縦 1 列に並べ、文字数に応じて小さくして円内に収める（PDF 側と同じ並べ方） */
+const PersonalStamp = ({ name }) => (
+  <div style={{
+    width: cover.personalStampSize,
+    height: cover.personalStampSize,
+    borderRadius: '50%',
+    border: `${pt(1)}px solid ${COLORS.stampRed}`,
+    boxSizing: 'border-box',
+    display: 'flex',
+    flexDirection: 'column',
+    alignItems: 'center',
+    justifyContent: 'center',
+  }}>
+    {Array.from(name).map((ch, i) => (
+      <span key={i} style={{
+        color: COLORS.stampRed,
+        fontSize: pt(getPersonalStampFontSize(name)),
+        lineHeight: 1,
+        fontFamily: "'Shippori Mincho', serif",
+      }}>
+        {ch}
+      </span>
+    ))}
+  </div>
+);
+
 const CoverPaper = ({
   header,            // EstimateEditor のヘッダーstate
   onChange,          // (field, value) => void
@@ -52,6 +78,7 @@ const CoverPaper = ({
   const estimateNumber = `${header.estimate_number_date}-${header.estimate_number_seq}-${header.estimate_number_branch}`;
   const selectedCustomer = customers.find(c => String(c.id) === String(header.customer_id));
   const staff = officeStaff.find(s => String(s.id) === String(header.staff_id));
+  const staffStampName = staff?.name ? staff.name.split(/[\s　]+/)[0] : '';
 
   // 顧客名の動的フォントサイズ計算（2行表示を前提に40文字基準）
   const customerFullName = `${selectedCustomer?.name || ''}　${header.customer_honorific === 'なし' ? '' : (header.customer_honorific || '御中')}`;
@@ -383,11 +410,7 @@ const CoverPaper = ({
                   boxSizing: 'border-box',
                   display: 'flex', alignItems: 'center', justifyContent: 'center',
                 }}>
-                  {approverStampName && (
-                    <div style={{ width: cover.personalStampSize, height: cover.personalStampSize, borderRadius: '50%', border: `${pt(1)}px solid ${COLORS.stampRed}`, boxSizing: 'border-box', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                      <span style={{ color: COLORS.stampRed, fontSize: cover.personalStampFontSize, fontFamily: "'Shippori Mincho', serif" }}>{approverStampName}</span>
-                    </div>
-                  )}
+                  {approverStampName && <PersonalStamp name={approverStampName} />}
                 </div>
               )}
               <div style={{
@@ -399,26 +422,7 @@ const CoverPaper = ({
                 alignItems: 'center',
                 justifyContent: 'center',
               }}>
-                {staff?.name && (
-                  <div style={{
-                    width: cover.personalStampSize,
-                    height: cover.personalStampSize,
-                    borderRadius: '50%',
-                    border: `${pt(1)}px solid ${COLORS.stampRed}`,
-                    boxSizing: 'border-box',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                  }}>
-                    <span style={{
-                      color: COLORS.stampRed,
-                      fontSize: cover.personalStampFontSize,
-                      fontFamily: "'Shippori Mincho', serif",
-                    }}>
-                      {staff.name.split(/[\s　]+/)[0]}
-                    </span>
-                  </div>
-                )}
+                {staffStampName && <PersonalStamp name={staffStampName} />}
               </div>
               {header.show_reform_logo && (
                 <img src="/logo-reform-association.svg" alt="住宅リフォーム事業団体" style={{ width: pt(66), height: cover.stampBoxSize, objectFit: 'contain', marginLeft: pt(4) }} />
