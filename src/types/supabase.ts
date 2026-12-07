@@ -48,6 +48,7 @@ export type Database = {
           project_id: number
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           comment: string
           created_at?: string
@@ -94,6 +95,7 @@ export type Database = {
           title: string | null
           workerId: number | null
         }
+        ComputedFields: never
         Insert: {
           assignment_order?: number | null
           created_at?: string | null
@@ -162,6 +164,7 @@ export type Database = {
           id: number
           name: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string | null
           id?: number
@@ -180,6 +183,7 @@ export type Database = {
           coating_system_id: number
           created_at: string
         }
+        ComputedFields: never
         Insert: {
           abbreviation_id: number
           coating_system_id: number
@@ -217,6 +221,7 @@ export type Database = {
           product_id: number
           step_order: number
         }
+        ComputedFields: never
         Insert: {
           coat_count?: number
           coating_system_id: number
@@ -274,6 +279,7 @@ export type Database = {
           process_count: number | null
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           application_method?: string | null
           area_max?: number | null
@@ -323,6 +329,7 @@ export type Database = {
           target_use: string | null
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           deleted_at?: string | null
@@ -360,6 +367,7 @@ export type Database = {
           description: string | null
           id: number
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           date: string
@@ -383,6 +391,7 @@ export type Database = {
           name: string | null
           phone: string | null
         }
+        ComputedFields: never
         Insert: {
           address?: string | null
           contactPerson?: string | null
@@ -421,6 +430,7 @@ export type Database = {
           unit: string | null
           unit_price: number | null
         }
+        ComputedFields: never
         Insert: {
           amount?: number | null
           category_symbol?: string | null
@@ -526,6 +536,7 @@ export type Database = {
           sort_order: number
           title: string | null
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           estimate_id: number
@@ -594,6 +605,7 @@ export type Database = {
           valid_until: string | null
           work_period: string | null
         }
+        ComputedFields: never
         Insert: {
           approved_at?: string | null
           approved_by?: string | null
@@ -738,6 +750,7 @@ export type Database = {
           warehouse_id: number | null
           worker_id: number | null
         }
+        ComputedFields: never
         Insert: {
           appsheet_id?: string | null
           category?: string | null
@@ -800,20 +813,88 @@ export type Database = {
           },
         ]
       }
+      lineworks_dispatch_token: {
+        Row: {
+          id: number
+          token: string
+        }
+        ComputedFields: never
+        Insert: {
+          id?: number
+          token?: string
+        }
+        Update: {
+          id?: number
+          token?: string
+        }
+        Relationships: []
+      }
+      notification_outbox: {
+        Row: {
+          attempts: number
+          created_at: string
+          id: number
+          kind: string
+          last_attempt_at: string | null
+          last_error: string | null
+          message: string
+          recipient_id: number
+          recipient_type: string
+          sent_at: string | null
+          source_id: number
+          source_table: string
+          status: string
+        }
+        ComputedFields: never
+        Insert: {
+          attempts?: number
+          created_at?: string
+          id?: never
+          kind: string
+          last_attempt_at?: string | null
+          last_error?: string | null
+          message: string
+          recipient_id: number
+          recipient_type: string
+          sent_at?: string | null
+          source_id: number
+          source_table: string
+          status?: string
+        }
+        Update: {
+          attempts?: number
+          created_at?: string
+          id?: never
+          kind?: string
+          last_attempt_at?: string | null
+          last_error?: string | null
+          message?: string
+          recipient_id?: number
+          recipient_type?: string
+          sent_at?: string | null
+          source_id?: number
+          source_table?: string
+          status?: string
+        }
+        Relationships: []
+      }
       office_staff: {
         Row: {
           auth_user_id: string | null
           created_at: string | null
           id: number
           is_approver: boolean
+          lineworks_user_id: string | null
           name: string
           role: string | null
         }
+        ComputedFields: never
         Insert: {
           auth_user_id?: string | null
           created_at?: string | null
           id?: number
           is_approver?: boolean
+          lineworks_user_id?: string | null
           name: string
           role?: string | null
         }
@@ -822,6 +903,7 @@ export type Database = {
           created_at?: string | null
           id?: number
           is_approver?: boolean
+          lineworks_user_id?: string | null
           name?: string
           role?: string | null
         }
@@ -844,6 +926,7 @@ export type Database = {
           updated_at: string | null
           worker_name: string
         }
+        ComputedFields: never
         Insert: {
           acknowledged_at?: string | null
           approved_at?: string | null
@@ -903,6 +986,7 @@ export type Database = {
           sort_order: number
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           code: string
           created_at?: string
@@ -929,6 +1013,7 @@ export type Database = {
           id: number
           name: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           id?: number
@@ -949,6 +1034,7 @@ export type Database = {
           sort_order: number | null
           value: string
         }
+        ComputedFields: never
         Insert: {
           axis_id: number
           created_at?: string
@@ -979,6 +1065,7 @@ export type Database = {
           id: number
           name: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           id?: number
@@ -998,6 +1085,7 @@ export type Database = {
           name: string
           sort_order: number | null
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           id?: number
@@ -1018,6 +1106,7 @@ export type Database = {
           product_id: number
           standard_id: number
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           product_id: number
@@ -1051,6 +1140,7 @@ export type Database = {
           product_id: number
           tag_id: number
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           product_id: number
@@ -1099,6 +1189,7 @@ export type Database = {
           updated_at: string
           usage_rate_unit: string | null
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           deleted_at?: string | null
@@ -1167,6 +1258,7 @@ export type Database = {
           standard_type: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           code: string
           created_at?: string
@@ -1194,6 +1286,7 @@ export type Database = {
           auth_user_id: string
           last_read_at: string
         }
+        ComputedFields: never
         Insert: {
           auth_user_id: string
           last_read_at?: string
@@ -1210,6 +1303,7 @@ export type Database = {
           password_fingerprint: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           auth_user_id: string
           password_fingerprint: string
@@ -1239,6 +1333,7 @@ export type Database = {
           user_agent: string | null
           worker_id: number | null
         }
+        ComputedFields: never
         Insert: {
           auth_user_id?: string | null
           created_at?: string
@@ -1293,18 +1388,19 @@ export type Database = {
           order: number
           short_name: string | null
           show_on_home: boolean | null
+          site_address: string | null
+          site_distance_km: number | null
           site_manager_1_worker_id: number | null
           site_manager_2_worker_id: number | null
           site_manager_3_worker_id: number | null
           site_manager_4_worker_id: number | null
-          site_address: string | null
-          site_distance_km: number | null
           startDate: string | null
           status: string | null
           taxAmount: number | null
           travel_minutes: number | null
           work_start_allowed_time: string | null
         }
+        ComputedFields: never
         Insert: {
           assignment_target_ninku?: number | null
           bar_color?: string | null
@@ -1324,12 +1420,12 @@ export type Database = {
           order: number
           short_name?: string | null
           show_on_home?: boolean | null
+          site_address?: string | null
+          site_distance_km?: number | null
           site_manager_1_worker_id?: number | null
           site_manager_2_worker_id?: number | null
           site_manager_3_worker_id?: number | null
           site_manager_4_worker_id?: number | null
-          site_address?: string | null
-          site_distance_km?: number | null
           startDate?: string | null
           status?: string | null
           taxAmount?: number | null
@@ -1355,12 +1451,12 @@ export type Database = {
           order?: number
           short_name?: string | null
           show_on_home?: boolean | null
+          site_address?: string | null
+          site_distance_km?: number | null
           site_manager_1_worker_id?: number | null
           site_manager_2_worker_id?: number | null
           site_manager_3_worker_id?: number | null
           site_manager_4_worker_id?: number | null
-          site_address?: string | null
-          site_distance_km?: number | null
           startDate?: string | null
           status?: string | null
           taxAmount?: number | null
@@ -1389,6 +1485,62 @@ export type Database = {
             referencedRelation: "workers_directory"
             referencedColumns: ["id"]
           },
+          {
+            foreignKeyName: "Projects_site_manager_1_worker_id_fkey"
+            columns: ["site_manager_1_worker_id"]
+            isOneToOne: false
+            referencedRelation: "Workers"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "Projects_site_manager_1_worker_id_fkey"
+            columns: ["site_manager_1_worker_id"]
+            isOneToOne: false
+            referencedRelation: "workers_directory"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "Projects_site_manager_2_worker_id_fkey"
+            columns: ["site_manager_2_worker_id"]
+            isOneToOne: false
+            referencedRelation: "Workers"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "Projects_site_manager_2_worker_id_fkey"
+            columns: ["site_manager_2_worker_id"]
+            isOneToOne: false
+            referencedRelation: "workers_directory"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "Projects_site_manager_3_worker_id_fkey"
+            columns: ["site_manager_3_worker_id"]
+            isOneToOne: false
+            referencedRelation: "Workers"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "Projects_site_manager_3_worker_id_fkey"
+            columns: ["site_manager_3_worker_id"]
+            isOneToOne: false
+            referencedRelation: "workers_directory"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "Projects_site_manager_4_worker_id_fkey"
+            columns: ["site_manager_4_worker_id"]
+            isOneToOne: false
+            referencedRelation: "Workers"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "Projects_site_manager_4_worker_id_fkey"
+            columns: ["site_manager_4_worker_id"]
+            isOneToOne: false
+            referencedRelation: "workers_directory"
+            referencedColumns: ["id"]
+          },
         ]
       }
       ProjectSuspensions: {
@@ -1400,6 +1552,7 @@ export type Database = {
           reason: string | null
           start_date: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string | null
           end_date: string
@@ -1448,6 +1601,7 @@ export type Database = {
           status: string | null
           target_hours: number | null
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           endDate?: string | null
@@ -1508,6 +1662,7 @@ export type Database = {
           unit: string | null
           unit_price: number | null
         }
+        ComputedFields: never
         Insert: {
           amount?: number | null
           created_at?: string
@@ -1552,6 +1707,7 @@ export type Database = {
           token: string | null
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           id?: number
           token?: string | null
@@ -1578,6 +1734,7 @@ export type Database = {
           type: string
           unit_price: number | null
         }
+        ComputedFields: never
         Insert: {
           contract_amount?: number | null
           created_at?: string
@@ -1647,6 +1804,7 @@ export type Database = {
           worker_count: number
           worker_name: string | null
         }
+        ComputedFields: never
         Insert: {
           company_name: string
           created_at?: string
@@ -1709,6 +1867,7 @@ export type Database = {
           show_in_assignment: boolean
           standard_unit_price: number
         }
+        ComputedFields: never
         Insert: {
           active?: boolean
           created_at?: string
@@ -1744,12 +1903,19 @@ export type Database = {
           gemini_api_key: string | null
           hourly_wage: number
           id: number
+          lineworks_admin_app_url: string | null
           lineworks_enabled: boolean
+          lineworks_notify_approval_pending: boolean
+          lineworks_notify_approval_result: boolean
+          lineworks_notify_estimate_request: boolean
+          lineworks_notify_estimate_result: boolean
+          lineworks_worker_app_url: string | null
           stamp_approver_url: string | null
           stamp_company_url: string | null
           stamp_representative_url: string | null
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           company_address?: string | null
           company_fax?: string | null
@@ -1766,7 +1932,13 @@ export type Database = {
           gemini_api_key?: string | null
           hourly_wage?: number
           id?: number
+          lineworks_admin_app_url?: string | null
           lineworks_enabled?: boolean
+          lineworks_notify_approval_pending?: boolean
+          lineworks_notify_approval_result?: boolean
+          lineworks_notify_estimate_request?: boolean
+          lineworks_notify_estimate_result?: boolean
+          lineworks_worker_app_url?: string | null
           stamp_approver_url?: string | null
           stamp_company_url?: string | null
           stamp_representative_url?: string | null
@@ -1788,7 +1960,13 @@ export type Database = {
           gemini_api_key?: string | null
           hourly_wage?: number
           id?: number
+          lineworks_admin_app_url?: string | null
           lineworks_enabled?: boolean
+          lineworks_notify_approval_pending?: boolean
+          lineworks_notify_approval_result?: boolean
+          lineworks_notify_estimate_request?: boolean
+          lineworks_notify_estimate_result?: boolean
+          lineworks_worker_app_url?: string | null
           stamp_approver_url?: string | null
           stamp_company_url?: string | null
           stamp_representative_url?: string | null
@@ -1814,6 +1992,7 @@ export type Database = {
           work_allowance: boolean | null
           worker_name: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           date: string
@@ -1881,6 +2060,7 @@ export type Database = {
           name: string
           updated_at: string | null
         }
+        ComputedFields: never
         Insert: {
           created_at?: string | null
           display_order?: number | null
@@ -1914,6 +2094,7 @@ export type Database = {
           updated_at: string | null
           worker_name: string
         }
+        ComputedFields: never
         Insert: {
           acknowledged_at?: string | null
           approved_at?: string | null
@@ -1969,6 +2150,7 @@ export type Database = {
           registrationNumber: string | null
           workerId: number | null
         }
+        ComputedFields: never
         Insert: {
           acquisitionDate?: string | null
           created_at?: string
@@ -2006,19 +2188,20 @@ export type Database = {
       }
       WorkerDailyBreakSettings: {
         Row: {
-          break_durations: Json
+          break_durations: NonNullable<Json>
           date: string
           updated_at: string
           worker_name: string
         }
+        ComputedFields: never
         Insert: {
-          break_durations?: Json
+          break_durations?: NonNullable<Json>
           date: string
           updated_at?: string
           worker_name: string
         }
         Update: {
-          break_durations?: Json
+          break_durations?: NonNullable<Json>
           date?: string
           updated_at?: string
           worker_name?: string
@@ -2036,6 +2219,7 @@ export type Database = {
           updated_at: string
           worker_name: string
         }
+        ComputedFields: never
         Insert: {
           date: string
           departure_time: string
@@ -2094,6 +2278,7 @@ export type Database = {
           subcontractor_id: number | null
           worker_type: string
         }
+        ComputedFields: never
         Insert: {
           address?: string | null
           auth_user_id?: string | null
@@ -2175,6 +2360,7 @@ export type Database = {
           travel_minutes: number | null
           work_start_allowed_time: string | null
         }
+        ComputedFields: never
         Insert: {
           assignment_target_ninku?: number | null
           bar_color?: string | null
@@ -2232,6 +2418,62 @@ export type Database = {
             referencedRelation: "workers_directory"
             referencedColumns: ["id"]
           },
+          {
+            foreignKeyName: "Projects_site_manager_1_worker_id_fkey"
+            columns: ["site_manager_1_worker_id"]
+            isOneToOne: false
+            referencedRelation: "Workers"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "Projects_site_manager_1_worker_id_fkey"
+            columns: ["site_manager_1_worker_id"]
+            isOneToOne: false
+            referencedRelation: "workers_directory"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "Projects_site_manager_2_worker_id_fkey"
+            columns: ["site_manager_2_worker_id"]
+            isOneToOne: false
+            referencedRelation: "Workers"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "Projects_site_manager_2_worker_id_fkey"
+            columns: ["site_manager_2_worker_id"]
+            isOneToOne: false
+            referencedRelation: "workers_directory"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "Projects_site_manager_3_worker_id_fkey"
+            columns: ["site_manager_3_worker_id"]
+            isOneToOne: false
+            referencedRelation: "Workers"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "Projects_site_manager_3_worker_id_fkey"
+            columns: ["site_manager_3_worker_id"]
+            isOneToOne: false
+            referencedRelation: "workers_directory"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "Projects_site_manager_4_worker_id_fkey"
+            columns: ["site_manager_4_worker_id"]
+            isOneToOne: false
+            referencedRelation: "Workers"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "Projects_site_manager_4_worker_id_fkey"
+            columns: ["site_manager_4_worker_id"]
+            isOneToOne: false
+            referencedRelation: "workers_directory"
+            referencedColumns: ["id"]
+          },
         ]
       }
       subcontractor_records_directory: {
@@ -2244,6 +2486,7 @@ export type Database = {
           worker_count: number | null
           worker_name: string | null
         }
+        ComputedFields: never
         Insert: {
           company_name?: string | null
           date?: string | null
@@ -2299,6 +2542,7 @@ export type Database = {
           id: number | null
           name: string | null
         }
+        ComputedFields: never
         Insert: {
           active?: boolean | null
           id?: number | null
@@ -2321,6 +2565,7 @@ export type Database = {
           estimate_number: string | null
           estimate_title: string | null
         }
+        ComputedFields: never
         Relationships: []
       }
       workers_directory: {
@@ -2333,6 +2578,7 @@ export type Database = {
           subcontractor_id: number | null
           worker_type: string | null
         }
+        ComputedFields: never
         Insert: {
           display_order?: number | null
           id?: number | null
@@ -2370,6 +2616,7 @@ export type Database = {
       }
     }
     Functions: {
+      _active_worker_id_by_name: { Args: { p_name: string }; Returns: number }
       _approver_name: { Args: { p_declared_name: string }; Returns: string }
       _assert_staff_linkable: {
         Args: { p_caller: string; p_lock?: boolean; p_staff_id: number }
@@ -2378,6 +2625,7 @@ export type Database = {
           created_at: string | null
           id: number
           is_approver: boolean
+          lineworks_user_id: string | null
           name: string
           role: string | null
         }
@@ -2436,18 +2684,47 @@ export type Database = {
         Returns: Record<string, unknown>
       }
       _early_rule_active: { Args: { p_date: string }; Returns: boolean }
-      _early_rule_start_date: { Args: never; Returns: string }
+      _early_rule_start_date: {
+        Args: Record<PropertyKey, never>
+        Returns: string
+      }
       _effective_worker: {
         Args: { p_worker_id: number; p_worker_name: string }
         Returns: Record<string, unknown>
       }
+      _enqueue_notification: {
+        Args: {
+          p_kind: string
+          p_message: string
+          p_recipient_id: number
+          p_recipient_type: string
+          p_source_id: number
+          p_source_table: string
+        }
+        Returns: undefined
+      }
+      _fmt_hours: { Args: { p: number }; Returns: string }
       _is_non_working_day: { Args: { p_date: string }; Returns: boolean }
+      _kick_lineworks_dispatch: {
+        Args: Record<PropertyKey, never>
+        Returns: undefined
+      }
       _late_overtime_total: {
         Args: { p_date: string; p_project_id: number; p_worker_name: string }
         Returns: number
       }
       _leave_part: { Args: { p_title: string }; Returns: string }
       _leave_weight: { Args: { p_title: string }; Returns: number }
+      _lineworks_dispatch_tick: {
+        Args: Record<PropertyKey, never>
+        Returns: undefined
+      }
+      _lineworks_dispatch_url: {
+        Args: Record<PropertyKey, never>
+        Returns: string
+      }
+      _nonnull_all_distinct: { Args: { p_ids: number[] }; Returns: boolean }
+      _project_label: { Args: { p_project_id: number }; Returns: string }
       _put_worker_departure: {
         Args: {
           p_date: string
@@ -2606,6 +2883,7 @@ export type Database = {
           created_at: string | null
           id: number
           is_approver: boolean
+          lineworks_user_id: string | null
           name: string
           role: string | null
         }
@@ -2679,14 +2957,41 @@ export type Database = {
           isSetofReturn: false
         }
       }
+      claim_notification_outbox: {
+        Args: { p_limit?: number }
+        Returns: {
+          attempts: number
+          created_at: string
+          id: number
+          kind: string
+          last_attempt_at: string | null
+          last_error: string | null
+          message: string
+          recipient_id: number
+          recipient_type: string
+          sent_at: string | null
+          source_id: number
+          source_table: string
+          status: string
+        }[]
+        SetofOptions: {
+          from: "*"
+          to: "notification_outbox"
+          isOneToOne: false
+          isSetofReturn: true
+        }
+      }
       confirm_subcontract_contract: {
         Args: { p_contract_id: string; p_unit_price: number }
         Returns: number
       }
-      count_unread_password_change_logs: { Args: never; Returns: number }
-      current_staff_role: { Args: never; Returns: string }
-      current_worker_id: { Args: never; Returns: number }
-      current_worker_name: { Args: never; Returns: string }
+      count_unread_password_change_logs: {
+        Args: Record<PropertyKey, never>
+        Returns: number
+      }
+      current_staff_role: { Args: Record<PropertyKey, never>; Returns: string }
+      current_worker_id: { Args: Record<PropertyKey, never>; Returns: number }
+      current_worker_name: { Args: Record<PropertyKey, never>; Returns: string }
       delete_project: { Args: { p_project_id: number }; Returns: undefined }
       delete_staff_with_login: {
         Args: { p_caller: string; p_staff_id: number }
@@ -2700,10 +3005,13 @@ export type Database = {
         Args: { p_caller: string; p_worker_id: number }
         Returns: string
       }
-      disable_schedule_share: { Args: never; Returns: undefined }
-      get_my_login_id: { Args: never; Returns: string }
+      disable_schedule_share: {
+        Args: Record<PropertyKey, never>
+        Returns: undefined
+      }
+      get_my_login_id: { Args: Record<PropertyKey, never>; Returns: string }
       get_my_worker: {
-        Args: never
+        Args: Record<PropertyKey, never>
         Returns: {
           display_order: number
           id: number
@@ -2713,14 +3021,14 @@ export type Database = {
       }
       get_next_estimate_seq: { Args: { date_prefix: string }; Returns: string }
       get_office_staff_emails: {
-        Args: never
+        Args: Record<PropertyKey, never>
         Returns: {
           email: string
           staff_id: number
         }[]
       }
       get_office_staff_login_ids: {
-        Args: never
+        Args: Record<PropertyKey, never>
         Returns: {
           legacy_email: string
           login_id: string
@@ -2763,7 +3071,7 @@ export type Database = {
         }[]
       }
       get_worker_login_ids: {
-        Args: never
+        Args: Record<PropertyKey, never>
         Returns: {
           banned: boolean
           linked_staff_id: number
@@ -2771,8 +3079,8 @@ export type Database = {
           worker_id: number
         }[]
       }
-      is_admin: { Args: never; Returns: boolean }
-      is_approver_staff: { Args: never; Returns: boolean }
+      is_admin: { Args: Record<PropertyKey, never>; Returns: boolean }
+      is_approver_staff: { Args: Record<PropertyKey, never>; Returns: boolean }
       is_declared_foreman: {
         Args: {
           p_project_id: number
@@ -2785,19 +3093,31 @@ export type Database = {
         Args: { p_worker_id: number; p_worker_name: string }
         Returns: boolean
       }
-      is_office_or_admin: { Args: never; Returns: boolean }
-      is_personal_worker: { Args: never; Returns: boolean }
+      is_office_or_admin: { Args: Record<PropertyKey, never>; Returns: boolean }
+      is_personal_worker: { Args: Record<PropertyKey, never>; Returns: boolean }
       is_project_foreman: {
         Args: { p_project_id: number; p_worker_id: number }
         Returns: boolean
       }
       is_resigned: { Args: { p_resignation_date: string }; Returns: boolean }
-      is_staff: { Args: never; Returns: boolean }
+      is_site_manager_approver: {
+        Args: {
+          p_project_id: number
+          p_worker_id: number
+          p_worker_name: string
+        }
+        Returns: boolean
+      }
+      is_site_manager_member: {
+        Args: { p_project_id: number; p_worker_name: string }
+        Returns: boolean
+      }
+      is_staff: { Args: Record<PropertyKey, never>; Returns: boolean }
       is_subcontractor_worker: {
         Args: { p_worker_id: number }
         Returns: boolean
       }
-      is_system_admin: { Args: never; Returns: boolean }
+      is_system_admin: { Args: Record<PropertyKey, never>; Returns: boolean }
       link_office_staff_auth_user: {
         Args: { p_auth_user_id: string; p_staff_id: number }
         Returns: undefined
@@ -2835,7 +3155,10 @@ export type Database = {
         Returns: undefined
       }
       log_password_change: { Args: { p_kind?: string }; Returns: undefined }
-      login_id_email_domain: { Args: never; Returns: string }
+      login_id_email_domain: {
+        Args: Record<PropertyKey, never>
+        Returns: string
+      }
       login_id_from_email: { Args: { p_email: string }; Returns: string }
       mark_password_change_logs_read: {
         Args: { p_until: string }
@@ -2850,15 +3173,32 @@ export type Database = {
         }
         Returns: string
       }
-      my_foreman_project_ids: { Args: never; Returns: number[] }
+      my_foreman_project_ids: {
+        Args: Record<PropertyKey, never>
+        Returns: number[]
+      }
+      my_site_manager_approver_project_ids: {
+        Args: Record<PropertyKey, never>
+        Returns: number[]
+      }
+      my_site_manager_member_keys: {
+        Args: Record<PropertyKey, never>
+        Returns: string[]
+      }
       normalize_company_name: { Args: { p_name: string }; Returns: string }
       overwrite_paste: { Args: { paste_data: Json }; Returns: undefined }
-      purge_expired_estimates: { Args: never; Returns: number }
+      purge_expired_estimates: {
+        Args: Record<PropertyKey, never>
+        Returns: number
+      }
       recalc_project_early_overtime: {
         Args: { p_dry_run?: boolean; p_from_date: string; p_project_id: number }
         Returns: Json
       }
-      regenerate_schedule_share_token: { Args: never; Returns: string }
+      regenerate_schedule_share_token: {
+        Args: Record<PropertyKey, never>
+        Returns: string
+      }
       restore_estimate: { Args: { p_estimate_id: number }; Returns: undefined }
       return_estimate: {
         Args: { p_estimate_id: number; p_reason: string }

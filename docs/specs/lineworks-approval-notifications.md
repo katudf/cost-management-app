@@ -6,6 +6,7 @@
   本番: 2026-12-07 に会社の LINE WORKS のアプリ・Bot と Secrets を設定し、`lineworks-notify` を再デプロイ（手動送信が届くことを確認）、
   マイグレーションを適用し `lineworks-dispatch` をデプロイ済み（§5 の 1〜3）。適用時、本番に入っていたが履歴に無かった
   `20261202000000` を `migration repair` で適用済みに記録した。作業員・担当者の ID と URL の入力（§5 の 4）と、承認からの通知の確認は未了。
+  `src/types/supabase.ts` は本番のスキーマから 2026-12-07 に生成し直した（§7-6）。
   画面の変更（設定タブ）は PR #14 のマージ後に公開される
 - きっかけ: 残業・見積の通知はアプリ内（作業員画面のお知らせ・承認待ち一覧、管理者画面の見積バッジ）でしか出ない。アプリを開いていないときにも知らせたい
 - 根拠: リポジトリのマイグレーション（2026-12-02 時点の最新 `20261202000000_site_manager_overtime_approval.sql`）、画面のコード、`docs/HANDOFF_lineworks_integration.md`
@@ -191,7 +192,9 @@
 5. 1 人宛ての通知を複数通に分けたときは、1 通送るごとにその通の行を送信済みにする。途中の通で失敗したら、
    送れていない行だけを失敗にする（送り直しで届いた通を重ねて送らない）。送信済みの書き戻しに失敗したときは、
    ほかの宛先への送信を続け、ログに残す（その行は 10 分後に送り直され、重複して届く）
-6. `src/types/supabase.ts`（自動生成）は更新していない。マイグレーションを本番に適用したあとで生成し直す
+6. `src/types/supabase.ts`（自動生成）は、マイグレーションを本番に適用したあと 2026-12-07 に
+   `npx supabase gen types typescript --linked` で生成し直した（`notification_outbox`・`lineworks_dispatch_token`・
+   `office_staff.lineworks_user_id`・`system_settings` の通知設定列・関連する DB 関数が入った）
 7. **残業の本文は「時間外 X 時間（うち早出 Y 時間）」**。`requested_hours` は条件外の早出を含む合計で、
    早出の内訳 `requested_early_hours` は日報の保存で申請を作った「あと」に別の UPDATE で入る。
    承認待ちの通知では早出を `_unapproved_early_total()` で日報から数え直し、承認済みの通知では行の値を使う
