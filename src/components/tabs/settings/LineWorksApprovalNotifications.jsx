@@ -103,7 +103,8 @@ const LineWorksApprovalNotifications = ({ enabled, workers, staff }) => {
 
     const fillFromCurrentUrl = () => {
         const origin = window.location.origin;
-        setUrls({ worker: `${origin}/worker.html`, admin: `${origin}/` });
+        // 管理者画面宛ての通知は見積の通知だけなので、見積画面を直接開く URL にする
+        setUrls({ worker: `${origin}/worker.html`, admin: `${origin}/?tab=estimate` });
     };
 
     const urlsChanged = urls.worker.trim() !== savedUrls.worker || urls.admin.trim() !== savedUrls.admin;
@@ -191,7 +192,7 @@ const LineWorksApprovalNotifications = ({ enabled, workers, staff }) => {
                 <p className="text-xs text-slate-400 mb-3">通知の最後に付けます。空欄なら付けません。</p>
                 <div className="space-y-2">
                     <label className="flex items-center gap-3">
-                        <span className="w-28 shrink-0 text-sm font-bold text-slate-700">作業員画面</span>
+                        <span className="w-36 shrink-0 text-sm font-bold text-slate-700">作業員画面</span>
                         <input
                             type="url"
                             value={urls.worker}
@@ -201,13 +202,13 @@ const LineWorksApprovalNotifications = ({ enabled, workers, staff }) => {
                         />
                     </label>
                     <label className="flex items-center gap-3">
-                        <span className="w-28 shrink-0 text-sm font-bold text-slate-700">管理者画面</span>
+                        <span className="w-36 shrink-0 text-sm font-bold text-slate-700">管理者画面（見積）</span>
                         <input
                             type="url"
                             value={urls.admin}
                             onChange={e => setUrls(prev => ({ ...prev, admin: e.target.value }))}
                             className="flex-1 min-w-0 border-2 border-slate-200 p-2 rounded-lg text-sm text-slate-700 outline-none focus:border-blue-500 transition"
-                            placeholder="例: https://example.com/"
+                            placeholder="例: https://example.com/?tab=estimate"
                         />
                     </label>
                 </div>

@@ -51,16 +51,24 @@ const ImportExcelButton = ({ onClick, className, iconSize = 18 }) => (
     </button>
 );
 
+/** ?tab= で直接開けるタブ */
+const ADMIN_TAB_KEYS = ['dashboard', 'assignment', 'daily_report', 'estimate', 'workers', 'paint_db', 'settings'];
+
 const App = () => {
     const { showToast } = useToast();
     const { confirm } = useConfirm();
     const { isAuthenticated, isLoading: isAuthLoading, currentStaff, currentWorker, signOut, isPasswordRecovery } = useAuth();
     // 作業員・閲覧者のアカウント（同一オリジンでセッション共有）で管理者画面に入れないようにする
     const hasAdminAccess = isAuthenticated && canUseAdminApp(currentStaff?.role);
-    const [activeTab, setActiveTab] = useState('dashboard');
+    // URL に ?tab=estimate などがあれば、トップページを飛ばしてそのタブを開く（LINE WORKS 通知のリンク用）
+    const [initialTab] = useState(() => {
+        const tab = new URLSearchParams(window.location.search).get('tab');
+        return ADMIN_TAB_KEYS.includes(tab) ? tab : null;
+    });
+    const [activeTab, setActiveTab] = useState(initialTab ?? 'dashboard');
     // ログイン直後はトップページ（タイル画面）を表示し、タイル選択で各タブへ入る。
     // ヘッダーのロゴ／システム名クリックでトップページへ戻る。
-    const [showHome, setShowHome] = useState(true);
+    const [showHome, setShowHome] = useState(initialTab === null);
     const [isHelpOpen, setIsHelpOpen] = useState(false);
     const closeHelp = useCallback(() => setIsHelpOpen(false), []);
     const [estimateEditId, setEstimateEditId] = useState(undefined);
