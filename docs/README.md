@@ -23,7 +23,8 @@
 | [`subcontractors.md`](specs/subcontractors.md) | 下請け会社の正式管理（会社マスタ・常用/請負契約・原価・配置表）設計（設計合意済み・未実装） |
 | [`worker-daily-report-refactor.md`](specs/worker-daily-report-refactor.md) | 作業員日報画面（WorkerApp.jsx）のリファクタリング設計と、先に直す不具合・UI改善候補・DB側の課題（フェーズ0.5の不具合修正済み・分割は未着手） |
 | [`early-overtime-travel.md`](specs/early-overtime-travel.md) | 早出の扱い（遠方現場の出発時間・現場環境の作業開始可能時刻・条件外の早出の承認・新しい日報様式）設計（実装済み・本番未反映） |
-| [`site-manager-overtime-approval.md`](specs/site-manager-overtime-approval.md) | 現場管理者による残業承認の分離（工事基本設定に現場管理者4枠、管理側と作業員側で承認者を分ける）設計（実装済み・DB は本番適用済み・画面は未公開） |
+| [`site-manager-overtime-approval.md`](specs/site-manager-overtime-approval.md) | 現場管理者による残業承認の分離（工事基本設定に現場管理者4枠、管理側と作業員側で承認者を分ける）設計（実装済み・DB は本番適用済み・画面は本番公開済み） |
+| [`lineworks-approval-notifications.md`](specs/lineworks-approval-notifications.md) | 承認の LINE WORKS 通知（残業・作業手当・見積の承認をアプリの外で知らせる）設計（実装済み・本番未反映） |
 | [`database.md`](specs/database.md) | テーブル定義（DDL）。最終的な正は `supabase/migrations/` |
 
 ## manuals/

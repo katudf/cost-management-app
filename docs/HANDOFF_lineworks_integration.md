@@ -6,6 +6,13 @@
 >
 > **保留理由: 作業者に LINE WORKS の副管理者権限がまだ付与されていないため。**
 > 権限付与後、本書の「§5 再開手順」から作業を再開してください。
+>
+> **追記（2026-12-02）**: 本番の Secrets に `LINEWORKS_*` が未登録であることを `supabase secrets list` で確認（関数 `lineworks-notify` は 2026-10-26 にデプロイ済み）。
+> 承認の自動通知（残業・作業手当・見積）を足した。設計と本番へ出す手順は [`specs/lineworks-approval-notifications.md`](specs/lineworks-approval-notifications.md) §5。
+> 共通処理 `lineworks.ts` は `supabase/functions/_shared/lineworks.ts` に移し、秘密鍵の `\n` を改行に戻す処理の不具合を直した（同 §7-4）。本書 §3-2 のファイル構成は移す前のもの。
+>
+> **追記（2026-12-03）**: テスト用の LINE WORKS で §5 ①②を行い、`scripts/lineworks-send-test.mjs` から Bot の個人宛て送信が届くことを確かめた
+> （本番の Supabase には触れていない。詳細は `specs/lineworks-approval-notifications.md` §7.2）。本番の LINE WORKS での①②③は未実施。
 
 ---
 
@@ -20,7 +27,7 @@
 
 ### 今回のスコープ外
 
-- 日報未提出リマインド等の自動通知・定期実行
+- 日報未提出リマインド等の自動通知・定期実行（承認の自動通知は 2026-12-02 に追加。`specs/lineworks-approval-notifications.md`）
 - Bot からの受信（Callback / 双方向のやり取り）
 - トークルーム（グループ）への送信 — 現状は個人宛のみ
 - テキスト以外のメッセージタイプ（画像・リンク・ボタン等）
@@ -295,6 +302,8 @@ npx supabase functions deploy lineworks-notify --use-api --project-ref quaollobt
 | 「この操作には管理者権限が必要です」 | ログイン中のアカウントが `office_staff.role = 'admin'` か |
 | 「LINE WORKS通知が無効です」系 | 設定画面のトグルがONか（`system_settings.lineworks_enabled`） |
 | **エラーは出ないが届かない** | **②で「サービス中」になっているか**（最頻出）。次に宛先IDがテナントに実在するか |
+| Bot の使用権限が「0 人」 | 管理者画面 → サービス → Bot で Bot を開き、使用権限に送り先の人（または全員）を入れる。0 人のままだと届かない（2026-12-03 にテスト用の LINE WORKS で確認） |
+| `INVALID_PARAMETER: userId (…) does not exist.` | 宛先がその LINE WORKS のアカウントの ID になっていない。会社のメールアドレスではなく、メンバー画面の ID（テスト用の LINE WORKS では `名前@works-数字`）を入れる |
 | 401 / `invalid_grant` | 秘密鍵の貼り付けミス（BEGIN/END行の欠落）、Service Account ID の誤り |
 | 送信対象が0名のまま | 作業員の `lineworks_user_id` が空。または `resignation_date` が入っていて退職扱い |
 

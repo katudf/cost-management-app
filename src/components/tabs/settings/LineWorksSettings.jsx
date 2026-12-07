@@ -8,7 +8,10 @@ import {
     fetchWorkerLineWorksIds,
     saveWorkerLineWorksId,
     sendLineWorksNotification,
+    fetchStaffLineWorksIds,
+    saveStaffLineWorksId,
 } from '../../../features/lineworks/lineworksNotify';
+import LineWorksApprovalNotifications from './LineWorksApprovalNotifications';
 
 const LineWorksSettings = () => {
     const { showToast } = useToast();
@@ -23,18 +26,39 @@ const LineWorksSettings = () => {
     const [saveSuccess, setSaveSuccess] = useState(false);
     const [message, setMessage] = useState('');
     const [sending, setSending] = useState(false);
+    // 担当者（事務・管理者）の LINE WORKS ID。見積の通知の宛先
+    const [staff, setStaff] = useState([]);
+    const [draftStaffIds, setDraftStaffIds] = useState({});
+    const [savingStaffIds, setSavingStaffIds] = useState(false);
+    const [staffLoadError, setStaffLoadError] = useState(false);
 
     const load = useCallback(async () => {
         try {
-            const [isEnabled, workerRows] = await Promise.all([
+            // 担当者の ID は承認の通知のマイグレーションで足した列。読めなくても、作業員の ID と手動送信は使えるようにする
+            const [isEnabled, workerRows, staffResult] = await Promise.all([
                 fetchLineWorksEnabled(),
                 fetchWorkerLineWorksIds(),
+                fetchStaffLineWorksIds().then(
+                    rows => ({ rows }),
+                    error => ({ error }),
+                ),
             ]);
             setEnabled(isEnabled);
             setWorkers(workerRows);
             setDraftIds(
                 Object.fromEntries(workerRows.map(w => [w.id, w.lineworks_user_id || '']))
             );
+            if (staffResult.error) {
+                console.error('担当者の LINE WORKS ID の取得エラー:', staffResult.error);
+                setStaffLoadError(true);
+                showToast('担当者の LINE WORKS ID を読み込めませんでした: ' + staffResult.error.message, 'error');
+            } else {
+                setStaffLoadError(false);
+                setStaff(staffResult.rows);
+                setDraftStaffIds(
+                    Object.fromEntries(staffResult.rows.map(s => [s.id, s.lineworks_user_id || '']))
+                );
+            }
         } catch (e) {
             console.error('LINE WORKS設定の取得エラー:', e);
             showToast('LINE WORKS設定の取得に失敗しました: ' + e.message, 'error');
@@ -88,6 +112,43 @@ const LineWorksSettings = () => {
         }
     };
 
+    // 変更のあった担当者だけをまとめて保存する
+    const handleSaveStaffIds = async () => {
+        const changed = staff.filter(
+            s => (draftStaffIds[s.id] ?? '').trim() !== (s.lineworks_user_id || '')
+        );
+        if (changed.length === 0) {
+            showToast('変更はありません', 'info');
+            return;
+        }
+
+        setSavingStaffIds(true);
+        try {
+            for (const s of changed) {
+                await saveStaffLineWorksId(s.id, draftStaffIds[s.id]);
+            }
+            setStaff(prev => prev.map(s => (
+                changed.some(c => c.id === s.id)
+                    ? { ...s, lineworks_user_id: (draftStaffIds[s.id] ?? '').trim() || null }
+                    : s
+            )));
+            showToast(`${changed.length}件の担当者の LINE WORKS ID を保存しました`, 'success');
+        } catch (e) {
+            console.error('担当者の LINE WORKS ID 保存エラー:', e);
+            showToast('保存に失敗しました: ' + e.message, 'error');
+        } finally {
+            setSavingStaffIds(false);
+        }
+    };
+
+    // 担当者の ID が空のとき、同じログインに紐づく作業員の ID を宛先に使う（通知の送信側と同じ決まり）
+    const linkedWorkerId = (s) => {
+        if (!s.auth_user_id) return '';
+        // 送信側は保存済みの ID しか見ないので、作業員の欄の未保存の入力は使わない
+        const w = workers.find(x => x.auth_user_id === s.auth_user_id);
+        return (w?.lineworks_user_id ?? '').trim();
+    };
+
     const targetCount = workers.filter(w => (draftIds[w.id] ?? '').trim()).length;
 
     const handleSend = async () => {
@@ -98,6 +159,8 @@ const LineWorksSettings = () => {
         const ok = await confirm({
             title: 'LINE WORKS 通知の送信',
             message: `LINE WORKS ID が設定された作業員 ${targetCount} 名にメッセージを送信します。よろしいですか？`,
+            confirmText: '送信する',
+            variant: 'primary',
         });
         if (!ok) return;
 
@@ -131,7 +194,7 @@ const LineWorksSettings = () => {
                         <MessageSquare className="text-blue-500" />
                         LINE WORKS 通知
                     </h3>
-                    <p className="text-xs text-slate-400">Bot から作業員へ一斉送信します</p>
+                    <p className="text-xs text-slate-400">Bot から作業員・担当者へ送ります</p>
                 </div>
 
                 <label className="flex items-center gap-3 cursor-pointer">
@@ -205,6 +268,61 @@ const LineWorksSettings = () => {
                     </>
                 )}
             </div>
+
+            {/* 担当者のLINE WORKS ID（見積の通知の宛先） */}
+            <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-8 max-w-3xl">
+                <h3 className="text-base font-bold text-slate-800 mb-2">担当者の LINE WORKS ID</h3>
+                <p className="text-xs text-slate-400 mb-5">
+                    見積の承認依頼・承認・差し戻しの通知の宛先です。作業員と同じログインの担当者は、空欄なら作業員の ID に送ります。
+                </p>
+
+                {!loaded ? (
+                    <div className="text-center text-slate-400 py-8">読み込み中...</div>
+                ) : staffLoadError ? (
+                    <div className="text-center text-slate-400 py-8">
+                        読み込めませんでした。承認の通知の DB 変更が本番に入っていない可能性があります。
+                    </div>
+                ) : staff.length === 0 ? (
+                    <div className="text-center text-slate-400 py-8">担当者がいません</div>
+                ) : (
+                    <>
+                        <div className="space-y-2 max-h-96 overflow-y-auto pr-1">
+                            {staff.map(s => {
+                                const fallback = linkedWorkerId(s);
+                                return (
+                                    <div key={s.id} className="flex items-center gap-3">
+                                        <span className="w-28 shrink-0 text-sm font-bold text-slate-700 truncate" title={s.name}>
+                                            {s.name}
+                                        </span>
+                                        <input
+                                            type="text"
+                                            value={draftStaffIds[s.id] ?? ''}
+                                            onChange={e => setDraftStaffIds(prev => ({ ...prev, [s.id]: e.target.value }))}
+                                            className="flex-1 min-w-0 border-2 border-slate-200 p-2 rounded-lg text-sm text-slate-700 outline-none focus:border-blue-500 transition"
+                                            placeholder={fallback ? `空欄なら作業員の ID（${fallback}）` : '例: hanako@example.com'}
+                                            aria-label={`${s.name} の LINE WORKS ID`}
+                                        />
+                                    </div>
+                                );
+                            })}
+                        </div>
+
+                        <div className="pt-6 mt-6 border-t border-slate-100">
+                            <button
+                                onClick={handleSaveStaffIds}
+                                disabled={savingStaffIds}
+                                className="bg-blue-600 text-white px-8 py-3 rounded-xl font-bold flex items-center gap-2 hover:bg-blue-700 transition shadow-lg shadow-blue-100 disabled:opacity-50 disabled:cursor-not-allowed"
+                            >
+                                <Save size={18} />
+                                {savingStaffIds ? '保存中...' : '担当者の ID を保存'}
+                            </button>
+                        </div>
+                    </>
+                )}
+            </div>
+
+            {/* 承認の通知 */}
+            <LineWorksApprovalNotifications enabled={enabled} workers={workers} staff={staff} />
 
             {/* テスト送信 */}
             <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-8 max-w-3xl">
