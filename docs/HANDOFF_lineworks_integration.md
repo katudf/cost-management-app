@@ -165,6 +165,7 @@ supabase/functions/lineworks-notify/
 | 送信リクエストの組み立て（Denoテスト） | ✅ PASS（URL・Authorizationヘッダ・ボディ形式を確認） |
 
 **未検証: LINE WORKS 実サービスへの実送信**（認証情報未取得のため）。
+→ 2026-12-07 に本番の LINE WORKS で、手動送信と承認からの自動通知が届くことを確認済み（`docs/specs/lineworks-approval-notifications.md`）。
 
 ---
 
