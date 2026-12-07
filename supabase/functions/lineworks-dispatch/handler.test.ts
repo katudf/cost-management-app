@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
-    composeChunks, composeMessages, dispatchOutbox, isValidDispatchToken, MAX_TEXT_LENGTH,
+    composeChunks, composeMessages, dispatchOutbox, isValidDispatchToken, MAX_CLAIM_ROUNDS, MAX_TEXT_LENGTH,
     type DispatchStore, type OutboxRow,
 } from './handler.ts';
 
@@ -57,6 +57,27 @@ describe('composeMessages', () => {
 });
 
 describe('dispatchOutbox', () => {
+    it('取り出した件数が limit と同じなら続けて取り出す（上限 MAX_CLAIM_ROUNDS 回）', async () => {
+        const batches = [[row(1, 'worker', 10, 'A'), row(2, 'worker', 10, 'B')], [row(3, 'worker', 10, 'C')]];
+        const { store } = fakeStore({ workers: new Map([[10, 'tanaka@example.com']]) });
+        let calls = 0;
+        store.claim = async () => batches[calls++] ?? [];
+        let senderCalls = 0;
+        const { sent, getSender } = fakeSender();
+        const counted = async () => { senderCalls++; return getSender(); };
+        expect(await dispatchOutbox(store, counted, 2)).toMatchObject({ claimed: 3, sent: 3 });
+        expect(calls).toBe(2);
+        expect(senderCalls).toBe(1);
+        expect(sent).toHaveLength(2);
+
+        const full = fakeStore({ rows: [row(9, 'worker', 10, 'X')], workers: new Map([[10, 'tanaka@example.com']]) });
+        let fullCalls = 0;
+        const claimFull = full.store.claim;
+        full.store.claim = async (n) => { fullCalls++; return claimFull(n); };
+        await dispatchOutbox(full.store, fakeSender().getSender, 1);
+        expect(fullCalls).toBe(MAX_CLAIM_ROUNDS);
+    });
+
     it('送る行が無ければ設定も読まずに終わる', async () => {
         const { store, marks } = fakeStore();
         const { getSender } = fakeSender();

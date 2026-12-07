@@ -91,9 +91,19 @@ export async function fetchApprovalNotifySettings() {
     return (await fetchSystemSettings(APPROVAL_NOTIFY_COLUMNS)) ?? {};
 }
 
-/** 承認の通知の設定を保存する。渡した列だけを更新する。 */
+/**
+ * 承認の通知の設定を保存する。渡した列だけを更新する。
+ * system_settings を書けるのは管理者だけ。RLS で 0 行になってもエラーにならないので、更新できた行で確かめる。
+ */
 export async function saveApprovalNotifySettings(patch) {
-    await updateSystemSettings(patch);
+    const { data, error } = await supabase
+        .from('system_settings')
+        .update({ ...patch, updated_at: new Date().toISOString() })
+        .eq('id', 1)
+        .select('id');
+
+    if (error) throw error;
+    if (!data?.length) throw new Error('この設定は管理者だけが変更できます。');
 }
 
 /** 担当者（事務・管理者）の LINE WORKS ID 一覧。システム管理者は画面に出さない。 */
@@ -108,15 +118,20 @@ export async function fetchStaffLineWorksIds() {
     return data ?? [];
 }
 
-/** 担当者1名の LINE WORKS ID を保存する。空文字は未設定(null)として扱う。 */
+/**
+ * 担当者1名の LINE WORKS ID を保存する。空文字は未設定(null)として扱う。
+ * office_staff を書けるのは管理者と本人の行だけ。RLS で 0 行になってもエラーにならないので、更新できた行で確かめる。
+ */
 export async function saveStaffLineWorksId(staffId, lineworksUserId) {
     const value = lineworksUserId?.trim() ? lineworksUserId.trim() : null;
-    const { error } = await supabase
+    const { data, error } = await supabase
         .from('office_staff')
         .update({ lineworks_user_id: value })
-        .eq('id', staffId);
+        .eq('id', staffId)
+        .select('id');
 
     if (error) throw error;
+    if (!data?.length) throw new Error('ほかの担当者の ID は管理者だけが変更できます。');
 }
 
 /** 送れなかった承認の通知（失敗・宛先なし）を新しい順に取得する。 */

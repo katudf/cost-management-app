@@ -39,6 +39,7 @@ export default function ScheduleShareSettings() {
             const ok = await confirm({
                 title: '共有URLの再発行',
                 message: '新しいURLを発行すると、現在の共有URLは使えなくなります。配布済みの相手には新しいURLを再度共有してください。よろしいですか？',
+                confirmText: '再発行する',
             });
             if (!ok) return;
         }
@@ -58,6 +59,7 @@ export default function ScheduleShareSettings() {
         const ok = await confirm({
             title: '共有の停止',
             message: '共有を停止すると、現在の共有URLでは配置表を閲覧できなくなります。よろしいですか？',
+            confirmText: '停止する',
         });
         if (!ok) return;
         setBusy(true);

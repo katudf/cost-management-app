@@ -239,7 +239,7 @@ const LineWorksApprovalNotifications = ({ enabled, workers, staff }) => {
                     </button>
                 </div>
                 <p className="text-xs text-slate-400 mb-3">
-                    「宛先なし」は LINE WORKS ID が空の人です。「失敗」は 5 分おきに 3 回まで送り直したものです。
+                    「宛先なし」は LINE WORKS ID が空の人です。「送り直し待ち」は 5 分おきに 3 回まで送り直します。「失敗」は 3 回送っても届かなかったものです。
                 </p>
                 {problems.length === 0 ? (
                     <div className="text-center text-sm text-slate-400 py-4">ありません</div>
@@ -248,8 +248,8 @@ const LineWorksApprovalNotifications = ({ enabled, workers, staff }) => {
                         {problems.map(p => (
                             <li key={p.id} className="py-2 text-sm">
                                 <div className="flex items-center gap-2 flex-wrap">
-                                    <span className={`text-xs font-bold px-2 py-0.5 rounded ${p.status === 'failed' ? 'bg-red-50 text-red-600' : 'bg-slate-100 text-slate-500'}`}>
-                                        {p.status === 'failed' ? `失敗（${p.attempts}回）` : '宛先なし'}
+                                    <span className={`text-xs font-bold px-2 py-0.5 rounded ${p.status !== 'failed' ? 'bg-slate-100 text-slate-500' : p.attempts < 3 ? 'bg-amber-50 text-amber-600' : 'bg-red-50 text-red-600'}`}>
+                                        {p.status !== 'failed' ? '宛先なし' : p.attempts < 3 ? `送り直し待ち（${p.attempts}回）` : `失敗（${p.attempts}回）`}
                                     </span>
                                     <span className="text-slate-400 text-xs">{formatDateTime(p.created_at)}</span>
                                     <span className="font-bold text-slate-700">{recipientName(p)}</span>

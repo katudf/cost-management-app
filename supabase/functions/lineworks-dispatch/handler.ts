@@ -93,10 +93,33 @@ export interface DispatchResult {
   disabled: number
 }
 
+/** 1 回の呼び出しで取り出しを繰り返す上限。残りは 5 分おきの送り直しで拾う */
+export const MAX_CLAIM_ROUNDS = 5
+
+/**
+ * 取り出した件数が limit と同じなら、まだ残っているとみて続けて取り出す（最大 MAX_CLAIM_ROUNDS 回）。
+ * 200 件を超えて積まれたときに、残りを 5 分おきの送り直しまで待たせないため。
+ */
 export async function dispatchOutbox(
   store: DispatchStore,
   getSender: () => Promise<SendText>,
   limit = 200,
+): Promise<DispatchResult> {
+  const total: DispatchResult = { claimed: 0, sent: 0, failed: 0, noRecipient: 0, disabled: 0 }
+  let sender: Promise<SendText> | null = null
+  const getSenderOnce = () => (sender ??= getSender())
+  for (let round = 0; round < MAX_CLAIM_ROUNDS; round++) {
+    const r = await dispatchBatch(store, getSenderOnce, limit)
+    for (const k of Object.keys(total) as (keyof DispatchResult)[]) total[k] += r[k]
+    if (r.claimed < limit) break
+  }
+  return total
+}
+
+async function dispatchBatch(
+  store: DispatchStore,
+  getSender: () => Promise<SendText>,
+  limit: number,
 ): Promise<DispatchResult> {
   const result: DispatchResult = { claimed: 0, sent: 0, failed: 0, noRecipient: 0, disabled: 0 }
   const rows = await store.claim(limit)

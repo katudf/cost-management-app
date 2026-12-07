@@ -144,8 +144,9 @@ const LineWorksSettings = () => {
     // 担当者の ID が空のとき、同じログインに紐づく作業員の ID を宛先に使う（通知の送信側と同じ決まり）
     const linkedWorkerId = (s) => {
         if (!s.auth_user_id) return '';
+        // 送信側は保存済みの ID しか見ないので、作業員の欄の未保存の入力は使わない
         const w = workers.find(x => x.auth_user_id === s.auth_user_id);
-        return (draftIds[w?.id] ?? w?.lineworks_user_id ?? '').trim();
+        return (w?.lineworks_user_id ?? '').trim();
     };
 
     const targetCount = workers.filter(w => (draftIds[w.id] ?? '').trim()).length;
@@ -158,6 +159,8 @@ const LineWorksSettings = () => {
         const ok = await confirm({
             title: 'LINE WORKS 通知の送信',
             message: `LINE WORKS ID が設定された作業員 ${targetCount} 名にメッセージを送信します。よろしいですか？`,
+            confirmText: '送信する',
+            variant: 'primary',
         });
         if (!ok) return;
 
