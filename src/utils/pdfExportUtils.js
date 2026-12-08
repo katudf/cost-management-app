@@ -165,6 +165,7 @@ const COMMON_CSS_STYLE = `
         white-space: pre-line;
     }
     .daily-total { font-weight: 400; height: 52px; }
+    .break-note { font-size: 9px; line-height: 1.15; margin-top: 2px; }
     .note-cell { height: 52px; text-align: left; padding-left: 4px; }
     /* 現場①に出発時間の行が増えたぶん、協力会社・作業手当・使用材料の行を狭め、印刷環境の余白の差に耐えるよう A4 横 1 ページに余裕をもって収める */
     .sign-cell { height: 34px; }
@@ -209,10 +210,10 @@ const COMMON_CSS_STYLE = `
 /**
  * 日報用HTMLパーツ（単一作業員用）を生成するヘルパー
  */
-const createWorkerReportHTMLPart = (workerName, days, recordsData, projects, subcontractorsData, companyHolidays, overtimeApprovals = [], workAllowanceApprovals = [], leaveAssignments = [], departures = []) => {
+const createWorkerReportHTMLPart = (workerName, days, recordsData, projects, subcontractorsData, companyHolidays, overtimeApprovals = [], workAllowanceApprovals = [], leaveAssignments = [], departures = [], breakSettings = []) => {
     const model = buildWorkerReportModel({
         workerName, days, recordsData, projects, subcontractorsData,
-        companyHolidays, overtimeApprovals, workAllowanceApprovals, leaveAssignments, departures,
+        companyHolidays, overtimeApprovals, workAllowanceApprovals, leaveAssignments, departures, breakSettings,
     });
     const lines = arr => arr.map(s => esc(s)).join('<br/>');
 
@@ -312,11 +313,12 @@ const createWorkerReportHTMLPart = (workerName, days, recordsData, projects, sub
         otRow += `<td class="data-cell data-cell-r sign-cell">${a.approverName ? esc(a.approverName) : '&nbsp;'}</td>`;
     });
 
-    // ======== 備考（1行：日計 実働/人工 を表示）========
+    // ======== 備考（日計 実働/人工。休憩を変更した日は下に休憩変更を添える）========
     let dailyTotalRow = `<td class="group-cell">備考</td><td class="item-cell" colspan="2">実働/人工</td>`;
-    model.dailyTotals.forEach(total => {
+    model.dailyTotals.forEach((total, i) => {
+        const breakNote = model.breakNotes[i];
         dailyTotalRow += total
-            ? `<td class="data-cell daily-total" colspan="2">${total}</td>`
+            ? `<td class="data-cell daily-total" colspan="2">${esc(total)}${breakNote ? `<div class="break-note">${esc(breakNote)}</div>` : ''}</td>`
             : `<td class="data-cell note-cell" colspan="2">&nbsp;</td>`;
     });
 
@@ -430,10 +432,10 @@ export const generateMultipleWorkersReportPDF = (workersDataList, weekPrefix, co
     if (!workersDataList || workersDataList.length === 0) return;
 
     const parts = workersDataList.map((data, idx) => {
-        const { workerName, days, recordsData, projects, subcontractorsData, overtimeApprovals, workAllowanceApprovals, leaveAssignments, departures } = data;
+        const { workerName, days, recordsData, projects, subcontractorsData, overtimeApprovals, workAllowanceApprovals, leaveAssignments, departures, breakSettings } = data;
         // 作業員ごとに取得した休日（週の範囲）を優先し、無ければ共通の引数を使う
         const holidays = data.companyHolidays || companyHolidays;
-        const part = createWorkerReportHTMLPart(workerName, days, recordsData, projects, subcontractorsData, holidays, overtimeApprovals, workAllowanceApprovals, leaveAssignments, departures);
+        const part = createWorkerReportHTMLPart(workerName, days, recordsData, projects, subcontractorsData, holidays, overtimeApprovals, workAllowanceApprovals, leaveAssignments, departures, breakSettings);
         const isLast = idx === workersDataList.length - 1;
         const breakDiv = isLast ? '' : '<div class="page-break"></div>';
         return part + breakDiv;

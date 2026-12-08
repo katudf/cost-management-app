@@ -4,6 +4,7 @@ import { fetchApprovalsForReport } from '../lib/overtimeApprovals';
 import { fetchWorkAllowanceApprovalsForReport } from '../lib/workAllowanceApprovals';
 import { fetchCompanyHolidays } from './useCompanyHolidays';
 import { fetchDeparturesForWorker } from './useWorkerDepartures';
+import { SUBCONTRACTOR_RECORDS_VIEW, fetchWorkerBreakSettingsForRange } from './useDailyReport';
 
 /**
  * 週報（日報の週次出力）のデータ収集を一箇所に集約するモジュール。
@@ -52,6 +53,9 @@ export const buildWeekPrefix = (dayStr) => dayStr.replace(/-/g, '').slice(0, 8);
  * @param {number|string} [params.foremanWorkerId]
  *   職長判定に使う作業員ID。未指定なら `workers` から名前で引く。
  * @param {Array} [params.workers] 作業員マスタ（`foremanWorkerId` 省略時に使用）
+ * @param {boolean} [params.canReadBreakSettings=true]
+ *   この利用者が対象作業員の休憩設定を読めるか（RLS: 管理者・事務は全員、作業員は本人だけ）。
+ *   読めない利用者だと RLS でエラーにならず 0 件になり「標準どおり」と区別できないため、false なら読まずに失敗扱いにする。
  * @returns {Promise<object>} 出力関数に渡す1名分のデータ
  */
 export const fetchWorkerReportData = async ({
@@ -60,6 +64,7 @@ export const fetchWorkerReportData = async ({
     projects = [],
     foremanWorkerId,
     workers = [],
+    canReadBreakSettings = true,
 }) => {
     const { data: recordsData, error: recordsError } = await supabase
         .from('TaskRecords')
@@ -80,7 +85,7 @@ export const fetchWorkerReportData = async ({
     let subcontractorsData = [];
     if (foremanProjectIds.length > 0) {
         const { data: subData, error: subError } = await supabase
-            .from('SubcontractorRecords')
+            .from(SUBCONTRACTOR_RECORDS_VIEW)
             .select('*')
             .in('project_id', foremanProjectIds)
             .gte('date', days[0])
@@ -133,10 +138,25 @@ export const fetchWorkerReportData = async ({
         departures = await fetchDeparturesForWorker(workerName, days[0], days[6]);
     } catch (e) { console.error('Failed to fetch departures:', e); }
 
+    // 休憩設定（標準と違う休憩を備考に出す）。読めなかったときは出力は続け、呼び出し側で警告する
+    // （休憩変更が出ていないと「標準どおり」と読まれるため、黙って空にしない）
+    let breakSettings = [];
+    let breakSettingsFailed = !canReadBreakSettings;
+    if (canReadBreakSettings) {
+        try {
+            breakSettings = await fetchWorkerBreakSettingsForRange(workerName, days[0], days[6]);
+        } catch (e) {
+            console.error('Failed to fetch break settings:', e);
+            breakSettingsFailed = true;
+        }
+    }
+
     return {
         workerName,
         days,
         departures,
+        breakSettings,
+        breakSettingsFailed,
         recordsData: recordsData || [],
         projects,
         subcontractorsData,
@@ -145,6 +165,18 @@ export const fetchWorkerReportData = async ({
         leaveAssignments,
         companyHolidays,
     };
+};
+
+/**
+ * 休憩設定を読めなかった作業員がいれば、出力後に出す警告文を返す（いなければ null）。
+ * @param {Array<{workerName: string, breakSettingsFailed?: boolean}>} workersDataList
+ * @returns {string|null}
+ */
+export const getBreakSettingsWarning = (workersDataList) => {
+    const names = (workersDataList || []).filter(d => d?.breakSettingsFailed).map(d => d.workerName);
+    if (names.length === 0) return null;
+    const who = (workersDataList || []).length > 1 ? `（${names.join('、')}）` : '';
+    return `休憩設定を読み込めなかったため、備考に休憩変更を表示していません${who}。通信状態を確認して出力し直してください。`;
 };
 
 /**

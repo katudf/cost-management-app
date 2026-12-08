@@ -9,6 +9,7 @@ import {
   splitRecordOvertime,
   getStandardBreakDurations,
   resolveSavedBreakDurations,
+  formatBreakChangeNote,
   inferOvernight,
 } from './workTimeUtils';
 
@@ -287,5 +288,46 @@ describe('workTimeUtils', () => {
       expect(formatTimeDisplay('17:45')).toBe('17:45');
       expect(formatTimeDisplay(null)).toBe('');
     });
+  });
+});
+
+describe('formatBreakChangeNote', () => {
+  it('休憩設定が無い日・標準どおりの日は空文字', () => {
+    expect(formatBreakChangeNote(null, '2026-12-08')).toBe('');
+    expect(formatBreakChangeNote(undefined, '2026-12-08')).toBe('');
+    expect(formatBreakChangeNote([15, 60, 15], '2026-12-08')).toBe('');
+    expect(formatBreakChangeNote([30, 60, 30], '2026-11-16')).toBe('');
+  });
+  it('標準と違う休憩だけを、取った分数で出す（取らなかった休憩は「なし」）', () => {
+    expect(formatBreakChangeNote([0, 30, 15], '2026-12-08')).toBe('休憩変更：10時なし・昼30分');
+    expect(formatBreakChangeNote([15, 60, 0], '2026-11-16')).toBe('休憩変更：10時15分・15時なし');
+    expect(formatBreakChangeNote([0, 0, 0], '2026-11-16')).toBe('休憩変更：10時なし・昼なし・15時なし');
+  });
+  it('規則が切り替わった月の旧季節の標準値は、変更として出さない', () => {
+    expect(formatBreakChangeNote([15, 60, 15], '2026-11-16')).toBe('');
+  });
+  it('読めない値は標準扱いにする', () => {
+    expect(formatBreakChangeNote([30, 60], '2026-11-16')).toBe('');
+    expect(formatBreakChangeNote('x', '2026-11-16')).toBe('');
+  });
+});
+
+describe('formatBreakChangeNote 作業時刻との重なり', () => {
+  const day = (start: string, end: string) => [{ start_time: start, end_time: end }];
+  it('短くした休憩の後ろ側（働いた時間になる部分）と重なる変更だけを出す', () => {
+    // 昼 30 分: 12:30〜13:00 が働いた時間になる
+    expect(formatBreakChangeNote([30, 30, 30], '2026-11-16', day('08:00', '12:15'))).toBe('');
+    expect(formatBreakChangeNote([30, 30, 30], '2026-11-16', day('08:00', '12:45'))).toBe('休憩変更：昼30分');
+    expect(formatBreakChangeNote([0, 60, 0], '2026-11-16', day('13:00', '17:30'))).toBe('休憩変更：15時なし');
+  });
+  it('時刻の無い記録だけなら出さない', () => {
+    expect(formatBreakChangeNote([0, 0, 0], '2026-11-16', [{ start_time: null, end_time: null }])).toBe('');
+    expect(formatBreakChangeNote([0, 0, 0], '2026-11-16', [])).toBe('');
+  });
+  it('日をまたぐ作業は翌日側の休憩とも比べる', () => {
+    expect(formatBreakChangeNote([0, 60, 30], '2026-11-16', day('22:00', '10:30'))).toBe('休憩変更：10時なし');
+  });
+  it('時刻を渡さなければ、標準と違う休憩をすべて出す', () => {
+    expect(formatBreakChangeNote([0, 30, 30], '2026-11-16')).toBe('休憩変更：10時なし・昼30分');
   });
 });

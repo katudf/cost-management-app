@@ -8,7 +8,6 @@ import {
     fetchTaskRecordsResult,
     fetchSubcontractorRecordsResult,
     fetchAllProjectRecordsResult,
-    fetchAllSubcontractorRecordsResult,
     fetchSubcontractorDirectoryResult,
     fetchProjectSubcontractCostResult,
     fetchLatestRecordDateBefore,
@@ -51,7 +50,7 @@ import { toDateStr } from './utils/dateUtils';
 import { applyTaskOrder, saveTaskOrder } from './utils/taskOrderUtils';
 import { fetchCompanyHolidays } from './hooks/useCompanyHolidays';
 import { generateMultipleWorkersReportPDF } from './utils/pdfExportUtils';
-import { buildWeekDays, buildWeekPrefix, fetchWorkerReportData } from './hooks/useWeeklyReportData';
+import { buildWeekDays, buildWeekPrefix, fetchWorkerReportData, getBreakSettingsWarning } from './hooks/useWeeklyReportData';
 import { useProjectNinku } from './hooks/useProjectNinku';
 import { isSiteManagerApprover, resolveOvertimeApprover, splitApprovalsBySiteManager } from './utils/siteManagers';
 import { formatNinkuRatio, NINKU_SOURCE_NOTE } from './utils/ninkuDisplay';
@@ -157,10 +156,9 @@ const WorkerApp = () => {
 
     const [hourlyWage, setHourlyWage] = useState(DEFAULT_HOURLY_WAGE);
     const [allProjectRecords, setAllProjectRecords] = useState([]);
-    const [allSubcontractorRecords, setAllSubcontractorRecords] = useState([]);
     // 下請け会社マスタ（日報の協力業者入力で選ぶ）。空のときは従来どおり会社名を手入力する
     const [subcontractorDirectory, setSubcontractorDirectory] = useState([]);
-    // 職長向けの協力業者費の合計（DB が常用 + 請負を集計）。null のときは記録から計算する（従来の方法）
+    // 職長向けの協力業者費の合計（DB が常用 + 請負を集計）。null（読み込み中・取得失敗）のときは予測粗利を「不明」にする
     const [serverSubcontractCost, setServerSubcontractCost] = useState(null);
     const [workerDailyAllRecords, setWorkerDailyAllRecords] = useState([]);
     // workerDailyAllRecords がどの作業員・日付の分か（`${workerId}|${date}`）。読み込み中・失敗時は null
@@ -578,17 +576,11 @@ const WorkerApp = () => {
                     );
                     if (!active) return;
                     setAllProjectRecords(allRecords || []);
-                    const { data: allSubData } = await fetchWithCache(`all-subcontractor-records-${selectedProjectId}`,
-                        () => fetchAllSubcontractorRecordsResult(selectedProjectId)
-                    );
-                    if (!active) return;
-                    setAllSubcontractorRecords(allSubData || []);
                     const { data: costData, error: costError } = await fetchProjectSubcontractCostResult(selectedProjectId, loggedInWorker.id, loggedInWorker.name);
                     if (!active) return;
                     setServerSubcontractCost(costError || costData == null ? null : Number(costData));
                 } else {
                     setAllProjectRecords([]);
-                    setAllSubcontractorRecords([]);
                     setServerSubcontractCost(null);
                 }
             } catch (error) {
@@ -807,6 +799,10 @@ const WorkerApp = () => {
 
     const handleLogout = () => (isPersonalWorker ? handlePersonalLogout() : handleStaffLogout());
 
+    // 日報出力の休憩設定を読めるか（RLS: 担当者は全員、作業員の個人アカウントは本人だけ）
+    const canReadReportBreakSettings = isStaff
+        || (isPersonalWorker && String(loggedInWorker?.id ?? '') === String(currentWorker?.id ?? ''));
+
     // 日報PDF出力（選択中の日付を含む月〜日の週で出力）
     const handleExportReportPDF = async () => {
         if (!loggedInWorker) return;
@@ -822,10 +818,13 @@ const WorkerApp = () => {
                 days,
                 projects,
                 foremanWorkerId: loggedInWorker.id,
+                canReadBreakSettings: canReadReportBreakSettings,
             });
 
             generateMultipleWorkersReportPDF([workerData], weekPrefix, holidayData || [], false);
             showToast('日報プレビューを表示しました', 'success');
+            const breakWarning = getBreakSettingsWarning([workerData]);
+            if (breakWarning) showToast(breakWarning, 'warning');
         } catch (e) {
             console.error(e);
             showToast(e?.message || 'PDF出力中にエラーが発生しました。', 'error');
@@ -848,6 +847,7 @@ const WorkerApp = () => {
                     days,
                     projects,
                     foremanWorkerId: loggedInWorker.id,
+                    canReadBreakSettings: canReadReportBreakSettings,
                 }),
                 // PDF 生成ライブラリは大きいので、使うときに読み込む
                 import('./WorkerReportPDF'),
@@ -860,7 +860,11 @@ const WorkerApp = () => {
                     variant: 'primary',
                 }),
             });
+            // 管理者画面の PDF 保存と同じ流れ: 取りやめたら何も出さず、保存・共有したら休憩設定の警告を添える
+            if (result === 'cancelled') return;
             if (result === 'downloaded') showToast('日報PDFを保存しました', 'success');
+            const breakWarning = getBreakSettingsWarning([workerData]);
+            if (breakWarning) showToast(breakWarning, 'warning');
         } catch (e) {
             console.error(e);
             showToast(e?.message || 'PDF保存中にエラーが発生しました。', 'error');
@@ -2047,13 +2051,16 @@ const WorkerApp = () => {
             actual: allProjectRecords.filter(r => r.project_task_id === t.id).reduce((s, r) => s + Number(r.hours), 0),
             progress: t.progress_percentage || 0,
         }));
-        // 協力業者費は DB の集計（常用 + 請負）を使う。取れないとき（適用前など）は従来どおり記録から計算する
-        const summary = summarizeTaskCosts(items, hourlyWage, serverSubcontractCost == null ? allSubcontractorRecords : []);
+        // 協力業者費は DB の集計（常用 + 請負）を使う。記録は単価を含まないビューから読むため（マイグレーションC）
+        // 記録からは計算できない。集計を取れないときは、協力業者費を 0 とした粗利を出さず「不明」にする
+        const summary = summarizeTaskCosts(items, hourlyWage, []);
         foremanSummary = {
             totalTarget: summary.totalTarget,
             totalActual: summary.totalActual,
             overallProgress: Math.round(summary.overallProgress),
-            predictedProfitLoss: Math.round(summary.predictedProfitLoss - (serverSubcontractCost ?? 0)),
+            predictedProfitLoss: serverSubcontractCost == null
+                ? null
+                : Math.round(summary.predictedProfitLoss - serverSubcontractCost),
         };
     }
 
@@ -2530,10 +2537,17 @@ const WorkerApp = () => {
                                     </div>
                                     <div className="bg-white p-3 rounded-xl border border-slate-200 shadow-sm flex flex-col items-center justify-center">
                                         <div className="text-[10px] font-bold text-slate-500 mb-1">現場全体の予測粗利</div>
-                                        <div className={`text-2xl font-black ${foremanSummary.predictedProfitLoss >= 0 ? 'text-green-600' : 'text-red-600'}`}>
-                                            ¥{Math.abs(foremanSummary.predictedProfitLoss).toLocaleString()}
-                                            <span className="text-sm ml-1">{foremanSummary.predictedProfitLoss >= 0 ? '' : '赤字'}</span>
-                                        </div>
+                                        {foremanSummary.predictedProfitLoss == null ? (
+                                            <>
+                                                <div className="text-2xl font-black text-slate-400">―</div>
+                                                <div className="text-[10px] text-slate-500 mt-0.5 text-center">協力業者費を取得できないため表示できません</div>
+                                            </>
+                                        ) : (
+                                            <div className={`text-2xl font-black ${foremanSummary.predictedProfitLoss >= 0 ? 'text-green-600' : 'text-red-600'}`}>
+                                                ¥{Math.abs(foremanSummary.predictedProfitLoss).toLocaleString()}
+                                                <span className="text-sm ml-1">{foremanSummary.predictedProfitLoss >= 0 ? '' : '赤字'}</span>
+                                            </div>
+                                        )}
                                     </div>
                                 </div>
                             </div>

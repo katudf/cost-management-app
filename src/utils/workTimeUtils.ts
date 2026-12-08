@@ -176,6 +176,56 @@ export const resolveSavedBreakDurations = (
     return durations;
 };
 
+/** 休憩の呼び名（作業員画面の休憩設定と同じ順: 10時・昼・15時） */
+const BREAK_NOTE_LABELS = ['10時', '昼', '15時'];
+
+/**
+ * 日報出力の備考欄に出す休憩変更の文言。標準と違う休憩だけを、実際に取った分数で出す。
+ * 例: 「休憩変更：10時なし・昼30分」。休憩設定が無い日・標準どおりの日は空文字。
+ * 保存値は resolveSavedBreakDurations で季節の切り替えを読み替えてから比べる（作業員画面の「変更あり」と同じ判定）。
+ *
+ * timeRanges（その日の作業の開始・終了時刻）を渡すと、時間に効いた変更だけを出す。
+ * 休憩を短くすると、休憩時刻の後ろ側（開始 + 取った分数 〜 標準の終わり）が働いた時間になる（calculateWorkHours と同じ）。
+ * その時間帯と重なる作業が無ければ、変更しても時間は変わらないので出さない（時刻の無い記録だけの日も出さない）。
+ */
+export const formatBreakChangeNote = (
+    saved: unknown,
+    dateStr: string | null | undefined,
+    timeRanges?: Array<{ start_time?: string | null; end_time?: string | null }>
+): string => {
+    if (saved === null || saved === undefined) return '';
+    const config = getSeasonConfig(dateStr);
+    const standard = getStandardBreakDurations(dateStr);
+    const durations = resolveSavedBreakDurations(saved, dateStr);
+    // 作業の時間帯（分）。日をまたぐ作業は終了に 24 時間を足し、翌日側の休憩とも比べる
+    const ranges = (timeRanges || [])
+        .map(r => {
+            const s = toMinutes(r.start_time);
+            const e = toMinutes(r.end_time);
+            if (s === null || e === null) return null;
+            const end = inferOvernight(r.start_time, r.end_time) ? e + 1440 : e;
+            return end > s ? { s, e: end } : null;
+        })
+        .filter((r): r is { s: number; e: number } => r !== null);
+    const affectsHours = (index: number, minutes: number): boolean => {
+        if (!timeRanges) return true;
+        const brk = config.breaks[index];
+        if (!brk) return true;
+        const from = brk.s + Math.max(0, Math.min(brk.e - brk.s, minutes));
+        return ranges.some(r => overlapMinutes(r.s, r.e, from, brk.e) > 0
+            || overlapMinutes(r.s, r.e, from + 1440, brk.e + 1440) > 0);
+    };
+    const parts = durations
+        .map((minutes, i) => {
+            if (minutes === standard[i]) return null;
+            if (!affectsHours(i, minutes)) return null;
+            const label = BREAK_NOTE_LABELS[i] ?? `休憩${i + 1}`;
+            return minutes <= 0 ? `${label}なし` : `${label}${minutes}分`;
+        })
+        .filter((part): part is string => part !== null);
+    return parts.length > 0 ? `休憩変更：${parts.join('・')}` : '';
+};
+
 // ============================================================
 // 重複計算ヘルパー (2つの時間範囲の重なり)
 // ============================================================

@@ -16,7 +16,7 @@ import NoPermissionScreen from './components/auth/NoPermissionScreen';
 import HomeLanding from './components/HomeLanding';
 import logoUrl from './img/kimura-logo.svg';
 import { Clipboard, BarChart3, Settings, Home, TrendingDown, TrendingUp, DollarSign, FolderGit2, PlusCircle, Loader2, User, Users, FileText, Calendar, Search, GripVertical, LogOut, Bell, Database, Upload, HelpCircle } from 'lucide-react';
-import { buildWeekDays, buildWeekPrefix, fetchWeeklyReportData } from './hooks/useWeeklyReportData';
+import { buildWeekDays, buildWeekPrefix, fetchWeeklyReportData, getBreakSettingsWarning } from './hooks/useWeeklyReportData';
 import { DEFAULT_MASTER_DATA, PROJECT_STATUS, PROJECT_STATUS_LIST, PROJECT_STATUS_COLOR, ITEM_TYPE, DASHBOARD_VIEW_MODE, DASHBOARD_VIEW_MODE_LIST, ESTIMATE_STATUS, isSystemAdminRole, isAdminRole, canUseAdminApp } from './utils/constants';
 import { calculateAge, mondayStrOf } from './utils/dateUtils';
 import { formatProfitLoss } from './utils/projectUtils';
@@ -450,6 +450,8 @@ const App = () => {
             } else {
                 showToast('日報Excelを出力しました', 'success');
             }
+            const breakWarning = getBreakSettingsWarning(workersDataList);
+            if (breakWarning) showToast(breakWarning, 'warning');
 
         } catch (e) {
             console.error(e);
@@ -489,6 +491,8 @@ const App = () => {
             } else {
                 showToast('日報PDFを出力しました', 'success');
             }
+            const breakWarning = getBreakSettingsWarning(workersDataList);
+            if (breakWarning) showToast(breakWarning, 'warning');
         } catch (e) {
             console.error(e);
             showToast(e?.message || 'PDF出力中にエラーが発生しました。', 'error');
@@ -529,6 +533,8 @@ const App = () => {
             if (result === 'downloaded') {
                 showToast(workerNames.length > 1 ? `${workerNames.length}名分の日報PDFを保存しました` : '日報PDFを保存しました', 'success');
             }
+            const breakWarning = getBreakSettingsWarning(workersDataList);
+            if (breakWarning) showToast(breakWarning, 'warning');
         } catch (e) {
             console.error(e);
             showToast(e?.message || 'PDF保存中にエラーが発生しました。', 'error');

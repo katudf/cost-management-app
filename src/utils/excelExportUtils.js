@@ -1,5 +1,6 @@
 import * as xlsx from 'xlsx-js-style';
 import { calculateNinku, calculateNinkuExact, roundNinku, formatTimeDisplay, splitRecordOvertime } from './workTimeUtils';
+import { buildBreakNotes } from './workerReportModel';
 import { buildDayOvertimeLines } from './overtimeReportUtils';
 import { getReportDayOffLabel, getReportHalfDayLeaveLabel, getReportSubstituteNotes } from './reportDayOffUtils';
 import layoutData from '../layout_react.json';
@@ -567,9 +568,9 @@ export const ALLOWANCE_ROW = 19;     // 作業手当
 export const DAILY_TOTAL_ROW = 20;   // 備考
 
 /**
- * 就労日報の単一ワークシートを生成する内部ヘルパー
+ * 就労日報の単一ワークシートを生成する内部ヘルパー（テストのため export している）
  */
-const createWorkerReportSheet = (workerName, days, recordsData, projects, subcontractorsData, overtimeApprovals = [], workAllowanceApprovals = [], leaveAssignments = [], companyHolidays = [], departures = []) => {
+export const createWorkerReportSheet = (workerName, days, recordsData, projects, subcontractorsData, overtimeApprovals = [], workAllowanceApprovals = [], leaveAssignments = [], companyHolidays = [], departures = [], breakSettings = []) => {
     const { rows: ROWS, cells: templateCells, mergedCells, colWidths, rowHeights } = reportLayout;
     const COLS_COUNT = 17; // A〜Q
 
@@ -793,13 +794,17 @@ const createWorkerReportSheet = (workerName, days, recordsData, projects, subcon
         grid[ALLOWANCE_ROW][daySubCols[i] - 1]  = approverName;
     });
 
-    // Row 21: 備考（実働時間 + 人工数サマリー）。会社出発からの移動時間も含める
+    // Row 21: 備考（実働時間 + 人工数サマリー）。会社出発からの移動時間も含める。
+    // 休憩を変更した日は、日計の下に休憩変更を添える（印刷・PDF と同じ buildBreakNotes）
+    const breakNotes = buildBreakNotes({ days, recordsData, departures, breakSettings });
     days.forEach((d, i) => {
         const dayRecords = (recordsData || []).filter(r => r.date === d);
         const travel = (departures || []).filter(x => x.date === d).reduce((sum, x) => sum + (Number(x.travel_hours) || 0), 0);
         const dayTotal = dayRecords.reduce((sum, r) => sum + Number(r.hours || 0), 0) + travel;
+        const breakNote = breakNotes[i];
         grid[DAILY_TOTAL_ROW][dayMainCols[i] - 1] = dayTotal > 0
-            ? `${dayTotal.toFixed(1)}h (${calculateNinku(dayTotal, d)}人工)` : '';
+            ? `${dayTotal.toFixed(1)}h (${calculateNinku(dayTotal, d)}人工)${breakNote ? `
+${breakNote}` : ''}` : '';
         grid[DAILY_TOTAL_ROW][daySubCols[i] - 1]  = '';
     });
 
@@ -822,7 +827,7 @@ const createWorkerReportSheet = (workerName, days, recordsData, projects, subcon
         // 時間セル (6, 9, 12) と 作業内容セル (7, 10, 13)、作業手当セル (20) の
         // D, F, H, J, L, N, P 列について wrapText を強制適用（1 始まり。出発時間の行を差し込んだ後の行番号）
         const isTargetRow = [SITE_ROWS[0].time, SITE_ROWS[0].content, SITE_ROWS[1].time, SITE_ROWS[1].content,
-            SITE_ROWS[2].time, SITE_ROWS[2].content, ALLOWANCE_ROW].map(r => r + 1).includes(rowNum);
+            SITE_ROWS[2].time, SITE_ROWS[2].content, ALLOWANCE_ROW, DAILY_TOTAL_ROW].map(r => r + 1).includes(rowNum);
         const isTargetCol = dayMainCols.includes(colNum);
         if (isTargetRow && isTargetCol) {
             if (!style.alignment) style.alignment = {};
@@ -834,6 +839,10 @@ const createWorkerReportSheet = (workerName, days, recordsData, projects, subcon
             if (lineCount >= 3) {
                 if (!style.font) style.font = {};
                 style.font.sz = 8;
+            } else if (rowNum === DAILY_TOTAL_ROW + 1 && lineCount === 2) {
+                // 備考に休憩変更を添えた日は、休憩変更が折り返しても行の高さに収まるよう少し小さくする
+                if (!style.font) style.font = {};
+                style.font.sz = 9;
             }
         }
 
@@ -898,8 +907,8 @@ export const generateMultipleWorkersReportExcel = (workersDataList, weekPrefix) 
     let globalPs = null;
 
     workersDataList.forEach(data => {
-        const { workerName, days, recordsData, projects, subcontractorsData, overtimeApprovals, workAllowanceApprovals, leaveAssignments, companyHolidays, departures } = data;
-        const { ws, ps } = createWorkerReportSheet(workerName, days, recordsData, projects, subcontractorsData, overtimeApprovals, workAllowanceApprovals, leaveAssignments, companyHolidays, departures);
+        const { workerName, days, recordsData, projects, subcontractorsData, overtimeApprovals, workAllowanceApprovals, leaveAssignments, companyHolidays, departures, breakSettings } = data;
+        const { ws, ps } = createWorkerReportSheet(workerName, days, recordsData, projects, subcontractorsData, overtimeApprovals, workAllowanceApprovals, leaveAssignments, companyHolidays, departures, breakSettings);
         // シート名は作業員名にする（Excelのシート名制限31字に収まるようにスライス）
         const sheetName = workerName.slice(0, 31);
         xlsx.utils.book_append_sheet(wb, ws, sheetName);

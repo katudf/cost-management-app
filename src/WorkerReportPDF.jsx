@@ -335,6 +335,10 @@ const WorkerReportPage = ({ model }) => (
         {model.dailyTotals.map((t, i) => (
           <Cell key={i} w={W_DAY} h={H_TOTAL}>
             {t ? <Text style={{ fontSize: 8.5 }}>{t}</Text> : null}
+            {/* 休憩変更（日本語の途中にハイフンが付かないよう、改行はこちらで入れる） */}
+            {t && model.breakNotes[i]
+              ? <Text style={{ fontSize: 7, marginTop: 1, textAlign: 'center' }}>{wrapByWidth(model.breakNotes[i], 7, W_DAY - 3).join('\n')}</Text>
+              : null}
           </Cell>
         ))}
       </View>

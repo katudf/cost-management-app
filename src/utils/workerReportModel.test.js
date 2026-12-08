@@ -107,3 +107,44 @@ describe('buildWorkerReportModel 出発時間（新しい様式）', () => {
         expect(model.siteRows[0][0].siteName).toBe('現場A');
     });
 });
+
+describe('buildWorkerReportModel 休憩変更（備考）', () => {
+    it('日計のある日だけ、標準と違う休憩を備考に添える', () => {
+        const model = build([
+            rec('2026-11-16', 1, '08:00:00', '17:30:00', '塗装'),
+            rec('2026-11-17', 1, '08:00:00', '17:30:00', '塗装'),
+        ], {
+            breakSettings: [
+                { date: '2026-11-16', break_durations: [0, 30, 30] },
+                { date: '2026-11-17', break_durations: [30, 60, 30] },
+                { date: '2026-11-18', break_durations: [0, 0, 0] },
+            ],
+        });
+        expect(model.breakNotes[0]).toBe('休憩変更：10時なし・昼30分');
+        expect(model.breakNotes[1]).toBe('');
+        expect(model.breakNotes[2]).toBe('');
+        expect(model.breakNotes).toHaveLength(7);
+    });
+
+    it('休憩設定が無ければ空', () => {
+        const model = build([rec('2026-11-16', 1, '08:00:00', '12:00:00', '塗装')]);
+        expect(model.breakNotes.every(n => n === '')).toBe(true);
+    });
+});
+
+describe('buildWorkerReportModel 休憩変更（作業時刻に効いた分だけ）', () => {
+    it('作業時刻と重ならない休憩の変更は出さない（午前だけの日の昼休憩の短縮など）', () => {
+        const model = build([rec('2026-11-16', 1, '08:00:00', '12:00:00', '塗装')], {
+            breakSettings: [{ date: '2026-11-16', break_durations: [0, 30, 0] }],
+        });
+        expect(model.breakNotes[0]).toBe('休憩変更：10時なし');
+    });
+
+    it('時刻の無い記録だけの日は出さない', () => {
+        const model = build([rec('2026-11-16', 1, null, null, '片付け')], {
+            breakSettings: [{ date: '2026-11-16', break_durations: [0, 0, 0] }],
+        });
+        expect(model.dailyTotals[0]).not.toBe('');
+        expect(model.breakNotes[0]).toBe('');
+    });
+});

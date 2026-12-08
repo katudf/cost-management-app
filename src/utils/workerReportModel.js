@@ -1,7 +1,7 @@
 // 就労日報（1 人 1 週分）の表示内容を組み立てる。
 // 印刷用 HTML（pdfExportUtils.js）と PDF ダウンロード（WorkerReportPDF.jsx）で同じ中身を出すための共通処理。
 // 返す文字列はすべてエスケープ前のプレーンテキスト。
-import { calculateNinku, formatTimeDisplay } from './workTimeUtils';
+import { calculateNinku, formatTimeDisplay, formatBreakChangeNote } from './workTimeUtils';
 import { buildDayOvertimeLines } from './overtimeReportUtils';
 import { getReportDayOffLabel, getReportHalfDayLeaveLabel, getReportSubstituteNotes } from './reportDayOffUtils';
 
@@ -81,6 +81,25 @@ const buildAllowanceCell = (dayRecords, d, overtimeApprovals, workAllowanceAppro
     return { lines, approverName: approverName || '' };
 };
 
+/** その日の実働（会社出発からの移動時間を含む） */
+const sumDayHours = (dayRecords, dayDepartures) =>
+    dayRecords.reduce((sum, r) => sum + Number(r.hours || 0), 0)
+    + dayDepartures.reduce((sum, x) => sum + (Number(x.travel_hours) || 0), 0);
+
+/**
+ * 備考の日計の下に添える休憩変更（7 日分。無い日は空文字）。印刷・PDF・Excel で同じものを使う。
+ * 作業していない日に出すと働いた日と紛らわしいので日計のある日だけ、
+ * かつその日の作業時刻に効いた変更だけを出す（formatBreakChangeNote）。
+ */
+export const buildBreakNotes = ({ days, recordsData = [], departures = [], breakSettings = [] }) =>
+    days.map(d => {
+        const dayRecords = (recordsData || []).filter(r => r.date === d);
+        const dayDepartures = (departures || []).filter(x => x.date === d);
+        if (!(sumDayHours(dayRecords, dayDepartures) > 0)) return '';
+        const setting = (breakSettings || []).find(x => x.date === d);
+        return formatBreakChangeNote(setting?.break_durations, d, dayRecords);
+    });
+
 /** "06:00:00" → "6:00"（様式の見本と同じく、時の先頭の 0 を付けない） */
 const formatDepartureTime = (time) => {
     const t = formatTimeDisplay(time);
@@ -95,11 +114,12 @@ const formatDepartureTime = (time) => {
  *   { kind: 'empty' }
  * departureTimes[i] は現場①の「出発時間（早出の時のみ記入）」の欄（会社を出た時刻。無ければ空文字）。
  * 出発時間のある日は、出発先の現場を現場①に置く。
+ * breakNotes[i] は備考の日計の下に添える休憩変更（例「休憩変更：10時なし・昼30分」）。日計の無い日・標準どおりの日は空文字。
  */
 export const buildWorkerReportModel = ({
     workerName, days, recordsData, projects, subcontractorsData,
     companyHolidays = [], overtimeApprovals = [], workAllowanceApprovals = [], leaveAssignments = [],
-    departures = [],
+    departures = [], breakSettings = [],
 }) => {
     const recordsByDay = days.map(d => (recordsData || []).filter(r => r.date === d));
     const departuresByDay = days.map(d => (departures || []).filter(x => x.date === d));
@@ -160,10 +180,11 @@ export const buildWorkerReportModel = ({
 
     // 備考（日計 実働/人工）。会社出発からの移動時間も含める
     const dailyTotals = days.map((d, i) => {
-        const travel = departuresByDay[i].reduce((sum, x) => sum + (Number(x.travel_hours) || 0), 0);
-        const dayTotal = recordsByDay[i].reduce((sum, r) => sum + Number(r.hours || 0), 0) + travel;
+        const dayTotal = sumDayHours(recordsByDay[i], departuresByDay[i]);
         return dayTotal > 0 ? `${dayTotal.toFixed(1)}h（${calculateNinku(dayTotal, d)}人工）` : '';
     });
+
+    const breakNotes = buildBreakNotes({ days, recordsData, departures, breakSettings });
 
     return {
         workerName,
@@ -177,6 +198,7 @@ export const buildWorkerReportModel = ({
         subcontractorRows,
         allowance,
         dailyTotals,
+        breakNotes,
     };
 };
 

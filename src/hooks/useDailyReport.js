@@ -70,6 +70,20 @@ export const fetchWorkerDailyBreakSettingsResult = (workerName, date) =>
         .eq('date', date)
         .maybeSingle();
 
+/**
+ * 作業員の期間内の休憩設定（日報出力の備考に休憩変更を出すために使う）。
+ * @returns {Promise<Array<{date: string, break_durations: unknown}>>}
+ */
+export async function fetchWorkerBreakSettingsForRange(workerName, from, to) {
+    const { data, error } = await supabase.from('WorkerDailyBreakSettings')
+        .select('date, break_durations')
+        .eq('worker_name', workerName)
+        .gte('date', from)
+        .lte('date', to);
+    if (error) throw error;
+    return data || [];
+}
+
 /** 指定現場の工種一覧。 */
 export const fetchProjectTasksResult = (projectId) =>
     supabase.from('ProjectTasks').select('*')
@@ -83,9 +97,16 @@ export const fetchTaskRecordsResult = (projectId, workerName, date) =>
         .eq('worker_name', workerName)
         .eq('date', date);
 
-/** 指定現場・指定日の協力業者レコード。 */
+/**
+ * 協力業者の記録は、単価（unit_price）を含まない安全列ビューから読む。
+ * worker が単価を読めないようにするため（docs/specs/subcontractors.md §13 のマイグレーションC）。
+ * 単価を含む集計は DB の RPC（get_project_subcontract_cost）が行う。
+ */
+export const SUBCONTRACTOR_RECORDS_VIEW = 'subcontractor_records_directory';
+
+/** 指定現場・指定日の協力業者レコード（単価なし）。 */
 export const fetchSubcontractorRecordsResult = (projectId, date) =>
-    supabase.from('SubcontractorRecords').select('*')
+    supabase.from(SUBCONTRACTOR_RECORDS_VIEW).select('*')
         .eq('project_id', projectId)
         .eq('date', date);
 
@@ -115,10 +136,6 @@ export const fetchAllProjectRecordsResult = (projectId) =>
     fetchAllPages(() => supabase.from('TaskRecords').select('*')
         .eq('project_id', projectId)
         .order('id', { ascending: true }));
-
-/** 指定現場の全協力業者レコード（職長の進捗確認用）。 */
-export const fetchAllSubcontractorRecordsResult = (projectId) =>
-    supabase.from('SubcontractorRecords').select('*').eq('project_id', projectId);
 
 // ============================================================
 // 参照系（throw する通常の async 関数）
