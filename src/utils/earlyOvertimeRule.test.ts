@@ -3,6 +3,7 @@ import {
   calculateWorkHours,
   calculateDepartureHours,
   getDepartureTarget,
+  getDepartureStandard,
   isEarlyRuleActive,
   splitRecordOvertime,
   minutesToTime,
@@ -143,5 +144,26 @@ describe('splitRecordOvertime の承認が要る早出', () => {
     expect(splitRecordOvertime({ overtime_hours: 3, early_overtime_hours: 2, early_unapproved_hours: 1 }))
       .toEqual({ total: 3, early: 2, late: 1, earlyUnapproved: 1 });
     expect(splitRecordOvertime({ overtime_hours: 1, early_overtime_hours: 0, early_unapproved_hours: 5 }).earlyUnapproved).toBe(1);
+  });
+});
+
+describe('実際の出発時間（工事基本設定）', () => {
+  it('未設定なら目安、設定があればその時刻が承認の基準になる。遠方でない現場は null', () => {
+    expect(getDepartureStandard(75, null, null)).toBe('06:45');
+    expect(getDepartureStandard(75, null, '06:30')).toBe('06:30');
+    expect(getDepartureStandard(null, null, '06:30')).toBeNull();
+  });
+
+  it('目安 06:45 の現場で実際の出発時間を 06:30 にすると、06:30 出発は承認不要', () => {
+    expect(calculateDepartureHours('06:30', '08:00', '2026-12-08', 75, null, WINTER_BREAKS, true).earlyUnapprovedHours).toBe(0.25);
+    expect(calculateDepartureHours('06:30', '08:00', '2026-12-08', 75, null, WINTER_BREAKS, true, '06:30')).toEqual({
+      travelHours: 1.5,
+      earlyOkHours: 1.5,
+      earlyUnapprovedHours: 0,
+    });
+  });
+
+  it('実際の出発時間より早い出発は、その時刻より前の分だけ承認対象', () => {
+    expect(calculateDepartureHours('06:00', '08:00', '2026-12-08', 75, null, WINTER_BREAKS, true, '06:30').earlyUnapprovedHours).toBe(0.5);
   });
 });

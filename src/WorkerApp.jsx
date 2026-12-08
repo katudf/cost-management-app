@@ -28,7 +28,7 @@ import LoginScreen from './components/auth/LoginScreen';
 import ResetPasswordScreen from './components/auth/ResetPasswordScreen';
 import { useToast } from './components/Toast';
 import { useConfirm } from './components/ConfirmProvider';
-import { calculateWorkHours, calculateNinku, getSeasonConfig, formatTimeDisplay, splitRecordOvertime, getStandardBreakDurations, resolveSavedBreakDurations, inferOvernight, toMinutes, isEarlyRuleActive, getDepartureTarget, calculateDepartureHours } from './utils/workTimeUtils';
+import { calculateWorkHours, calculateNinku, getSeasonConfig, formatTimeDisplay, splitRecordOvertime, getStandardBreakDurations, resolveSavedBreakDurations, inferOvernight, toMinutes, isEarlyRuleActive, getDepartureTarget, getDepartureStandard, calculateDepartureHours } from './utils/workTimeUtils';
 import { fetchDeparturesForWorker } from './hooks/useWorkerDepartures';
 import { PROJECT_STATUS, WORKER_TYPE, SESSION_KIND } from './utils/constants';
 import { isResigned } from './utils/resignation';
@@ -1316,7 +1316,10 @@ const WorkerApp = () => {
     const isFirstSite = thisFirstStart
         ? (otherFirstStart === null || toMinutes(thisFirstStart) < toMinutes(otherFirstStart))
         : otherFirstStart === null;
-    const departureTarget = getDepartureTarget(selectedProjectInfo?.travel_minutes, selectedAllowedStart);
+    // 出発の基準。工事基本設定の実際の出発時間があればそれ、なければ目安（遠方でない現場は null）
+    const selectedActualDeparture = selectedProjectInfo?.actual_departure_time ? formatTimeDisplay(selectedProjectInfo.actual_departure_time) : null;
+    const departureTarget = getDepartureStandard(selectedProjectInfo?.travel_minutes, selectedAllowedStart, selectedActualDeparture);
+    const isDepartureTargetActual = !!selectedActualDeparture && departureTarget !== getDepartureTarget(selectedProjectInfo?.travel_minutes, selectedAllowedStart);
     const departureRowHere = !!dayDeparture.row && String(dayDeparture.row.project_id) === String(selectedProjectId);
     const departureRowElsewhere = !!dayDeparture.row && !departureRowHere;
     const isDepartureKeyCurrent = dayDeparture.key === `${loggedInWorker?.id}|${selectedDate}`;
@@ -1324,7 +1327,7 @@ const WorkerApp = () => {
         && ((!!departureTarget && isFirstSite) || departureRowHere);
     const departureCalc = calculateDepartureHours(
         showDepartureField ? departureInput : '', thisFirstStart, selectedDate,
-        selectedProjectInfo?.travel_minutes, selectedAllowedStart, effectiveBreakDurations, earlyRuleActive
+        selectedProjectInfo?.travel_minutes, selectedAllowedStart, effectiveBreakDurations, earlyRuleActive, selectedActualDeparture
     );
     // 読み込んだ出発時間（この現場のもの）から入力欄が変わったか。変わっていなければ送信で出発時間に触れない
     const loadedDepartureInput = departureRowHere ? formatTimeDisplay(dayDeparture.row.departure_time) : '';
@@ -2661,7 +2664,7 @@ const WorkerApp = () => {
                                                 onClick={() => { setDepartureInput(departureTarget); setHasUnsavedChanges(true); }}
                                                 className="shrink-0 h-12 px-3 rounded-xl border-2 border-sky-200 bg-white text-sky-700 text-xs font-bold hover:bg-sky-50 transition"
                                             >
-                                                目安を入れる
+                                                {isDepartureTargetActual ? '出発時間を入れる' : '目安を入れる'}
                                             </button>
                                         )}
                                         {departureInput && (
@@ -2677,7 +2680,7 @@ const WorkerApp = () => {
                                         )}
                                     </div>
                                     <p className="text-[11px] text-slate-500 font-medium">
-                                        {departureTarget ? `目安 ${departureTarget}（会社出発）。` : ''}
+                                        {departureTarget ? `${isDepartureTargetActual ? '出発時間' : '目安'} ${departureTarget}（会社出発）。` : ''}
                                         会社（集合場所）を出た時刻を入れます。
                                     </p>
                                     {departureInput && thisFirstStart && departureCalc.travelHours > 0 && (
@@ -2689,7 +2692,7 @@ const WorkerApp = () => {
                                     )}
                                     {isDepartureBeforeTarget && (
                                         <p className="text-xs font-bold text-orange-600 flex items-center gap-1">
-                                            <AlertCircle size={14} className="shrink-0" /> 目安より早い出発です。目安より前の分は職長の承認が必要です。
+                                            <AlertCircle size={14} className="shrink-0" /> {isDepartureTargetActual ? '決められた出発時間' : '目安'}より早い出発です。{departureTarget}より前の分は職長の承認が必要です。
                                         </p>
                                     )}
                                 </div>

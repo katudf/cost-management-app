@@ -15,6 +15,8 @@ const projectEarlyFields = (p) => ({
     site_distance_km: p.site_distance_km ?? null,
     travel_minutes: p.travel_minutes ?? null,
     work_start_allowed_time: p.work_start_allowed_time ? String(p.work_start_allowed_time).slice(0, 5) : null,
+    // 実際の出発時間（NULL なら出発の目安どおり）
+    actual_departure_time: p.actual_departure_time ? String(p.actual_departure_time).slice(0, 5) : null,
 });
 
 export function useSupabaseData(showToast) {

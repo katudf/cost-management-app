@@ -4,7 +4,7 @@ import { useToast } from './Toast';
 import { fetchSystemSettings } from '../hooks/useSystemSettings';
 import { fetchDeparturesForWorker, fetchWorkerFirstSites, saveWorkerDeparture } from '../hooks/useWorkerDepartures';
 import { buildWeekDays } from '../hooks/useWeeklyReportData';
-import { formatTimeDisplay, getDepartureTarget, isEarlyRuleActive } from '../utils/workTimeUtils';
+import { formatTimeDisplay, getDepartureTarget, getDepartureStandard, isEarlyRuleActive } from '../utils/workTimeUtils';
 import { isConflictError, describeSaveError } from '../utils/dailyReportSave';
 
 const DOW = ['日', '月', '火', '水', '木', '金', '土'];
@@ -107,6 +107,8 @@ const WeekDepartureEditor = ({ workerName, weekStart, projects = [], onSaved }) 
                     {rows.map(row => {
                         const project = projects.find(p => p.id === (row.saved?.project_id ?? row.firstSite?.projectId));
                         const target = project ? getDepartureTarget(project.travel_minutes, project.work_start_allowed_time) : null;
+                        // 承認の基準（工事基本設定の実際の出発時間。なければ目安）
+                        const standard = project ? getDepartureStandard(project.travel_minutes, project.work_start_allowed_time, project.actual_departure_time) : null;
                         const active = isEarlyRuleActive(row.date, ruleStartDate);
                         // 現場①が遠方の日か、すでに出発時間がある日だけ入力できる
                         const editable = active && (!!row.saved || (!!row.firstSite && !!target));
@@ -117,7 +119,7 @@ const WeekDepartureEditor = ({ workerName, weekStart, projects = [], onSaved }) 
                                 <span className="w-16 shrink-0 font-bold text-slate-600">{d.getMonth() + 1}/{d.getDate()}({DOW[d.getDay()]})</span>
                                 <span className="flex-1 min-w-0 truncate text-slate-500" title={project?.siteName || ''}>
                                     {project?.siteName || (row.firstSite ? '' : '－')}
-                                    {target && <span className="ml-1 text-sky-700">目安 {target}</span>}
+                                    {standard && <span className="ml-1 text-sky-700">{standard !== target ? '出発' : '目安'} {standard}</span>}
                                 </span>
                                 {editable ? (
                                     <>

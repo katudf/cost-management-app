@@ -1370,6 +1370,7 @@ export type Database = {
       }
       Projects: {
         Row: {
+          actual_departure_time: string | null
           assignment_target_ninku: number | null
           bar_color: string | null
           contractPdfUrl: string | null
@@ -1402,6 +1403,7 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          actual_departure_time?: string | null
           assignment_target_ninku?: number | null
           bar_color?: string | null
           contractPdfUrl?: string | null
@@ -1433,6 +1435,7 @@ export type Database = {
           work_start_allowed_time?: string | null
         }
         Update: {
+          actual_departure_time?: string | null
           assignment_target_ninku?: number | null
           bar_color?: string | null
           contractPdfUrl?: string | null
@@ -2337,6 +2340,7 @@ export type Database = {
     Views: {
       projects_directory: {
         Row: {
+          actual_departure_time: string | null
           assignment_target_ninku: number | null
           bar_color: string | null
           created_at: string | null
@@ -2359,6 +2363,7 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          actual_departure_time?: string | null
           assignment_target_ninku?: number | null
           bar_color?: string | null
           created_at?: string | null
@@ -2380,6 +2385,7 @@ export type Database = {
           work_start_allowed_time?: string | null
         }
         Update: {
+          actual_departure_time?: string | null
           assignment_target_ninku?: number | null
           bar_color?: string | null
           created_at?: string | null

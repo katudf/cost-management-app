@@ -37,6 +37,7 @@ CREATE TABLE public.Projects (
   site_distance_km numeric,   -- 会社から現場までの距離（km）。記録用
   travel_minutes int4,        -- 片道の移動時間（分）。NULL でなければ遠方の現場（1〜600）
   work_start_allowed_time time -- 作業開始可能時刻（08:00 より前）。NULL でなければ現場環境の早出あり
+  actual_departure_time time -- 遠方の現場の実際の出発時間（08:00 より前）。NULL なら出発の目安どおり。早出の承認の基準
 );
 ```
 

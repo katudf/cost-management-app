@@ -80,6 +80,7 @@ const EarlyOvertimeConditions = ({ project, updateLayer, saveProjectField }) => 
     const travel = project.travel_minutes;
     const allowed = project.work_start_allowed_time;
     const target = getDepartureTarget(travel, allowed);
+    const actualDeparture = project.actual_departure_time || null;
     const nearButFar = travel && distance !== null && distance !== '' && Number(distance) < FAR_SITE_KM;
     const mapsUrl = project.site_address
         ? `https://www.google.com/maps/dir/?api=1&origin=${encodeURIComponent(companyAddress || '')}&destination=${encodeURIComponent(project.site_address)}&travelmode=driving`
@@ -95,6 +96,7 @@ const EarlyOvertimeConditions = ({ project, updateLayer, saveProjectField }) => 
             <p className="text-[11px] text-slate-500 mb-3">
                 移動時間を入れた現場は「遠方」として、作業員画面に会社出発時間の欄が出ます。
                 現場環境の都合で 08:00 より前から作業する現場は「早朝作業の開始可能時刻」を入れると、その時刻から 08:00 までの早出が承認不要になります。
+                「実際の出発時間」は目安で始まります。目安と違う時刻に出発する現場は変えると、その時刻以降の出発が承認不要になります。
                 {ruleStartDate
                     ? `（${ruleStartDate} 以降の日報に適用）`
                     : '（適用開始日が未設定のため、今は 08:00 より前がすべて承認不要の早出です）'}
@@ -178,9 +180,52 @@ const EarlyOvertimeConditions = ({ project, updateLayer, saveProjectField }) => 
                 </div>
             </div>
 
-            <div className="mt-3 flex flex-wrap items-center gap-4 text-sm">
-                <div className="font-bold text-slate-700">
+            <div className="mt-3 flex flex-wrap items-end gap-4 text-sm">
+                <div className="font-bold text-slate-700 pb-2">
                     出発の目安: {target ? <span className="text-sky-700">{target}（会社出発）</span> : <span className="text-slate-400">－（遠方でない現場）</span>}
+                </div>
+                <div>
+                    <label htmlFor={`actual-departure-${project.id}`} className="text-xs font-bold text-blue-600 block mb-1">実際の出発時間（会社出発）</label>
+                    <div className="flex items-center gap-2">
+                        <input
+                            id={`actual-departure-${project.id}`}
+                            type="time"
+                            step="900"
+                            max="07:59"
+                            disabled={!target}
+                            value={target ? (actualDeparture || target) : ''}
+                            onChange={(e) => setLocal('actual_departure_time', e.target.value || null)}
+                            onFocus={rememberFocusValue}
+                            onBlur={(e) => {
+                                if (e.target.value === focusValueRef.current) return;
+                                const v = e.target.value || null;
+                                if (v && v >= '08:00') {
+                                    // 打ち間違いで保存済みの値を消さないよう、欄に入る前の値に戻して何も保存しない
+                                    showToast('実際の出発時間は 08:00 より前にします。元の時刻に戻しました', 'info');
+                                    const before = focusValueRef.current;
+                                    setLocal('actual_departure_time', before && before !== target ? before : null);
+                                    return;
+                                }
+                                // 空欄か目安と同じなら、目安どおり（NULL）として保存する。移動時間を変えたら目安に付いていく
+                                const saveValue = !v || v === target ? null : v;
+                                setLocal('actual_departure_time', saveValue);
+                                saveCondition('actual_departure_time', saveValue);
+                            }}
+                            className={`${inputClass} w-32 disabled:bg-slate-50 disabled:text-slate-300 disabled:border-slate-200`}
+                        />
+                        {target && actualDeparture && actualDeparture !== target && (
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    setLocal('actual_departure_time', null);
+                                    saveCondition('actual_departure_time', null);
+                                }}
+                                className="shrink-0 px-3 py-2 rounded-lg text-xs font-bold text-sky-700 bg-white border border-sky-200 hover:bg-sky-50"
+                            >
+                                目安に戻す
+                            </button>
+                        )}
+                    </div>
                 </div>
                 {ruleStartDate && (
                     <label className="flex items-center gap-2 text-xs text-slate-600">

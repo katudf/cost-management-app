@@ -440,6 +440,32 @@ export const getDepartureTarget = (
     return minutesToTime(departureTargetMinutes(travel, allowedStart));
 };
 
+/**
+ * 早出の承認の基準にする出発時刻（分）。工事基本設定の「実際の出発時間」が入っていればそれ、
+ * なければ出発の目安。遠方でない現場は null。DB の `_refresh_worker_departure` と同じ。
+ */
+const departureStandardMinutes = (
+    travelMinutes: number | string | null | undefined,
+    allowedStart?: string | null,
+    actualDeparture?: string | null
+): number | null => {
+    if (getDepartureTarget(travelMinutes, allowedStart) === null) return null;
+    const actual = toMinutes(actualDeparture);
+    return actual ?? departureTargetMinutes(Number(travelMinutes), allowedStart);
+};
+
+/**
+ * 早出の承認の基準にする出発時刻 "HH:MM"（実際の出発時間、なければ目安）。遠方でない現場は null。
+ */
+export const getDepartureStandard = (
+    travelMinutes: number | string | null | undefined,
+    allowedStart?: string | null,
+    actualDeparture?: string | null
+): string | null => {
+    const m = departureStandardMinutes(travelMinutes, allowedStart, actualDeparture);
+    return m === null ? null : minutesToTime(m);
+};
+
 export interface DepartureHoursResult {
     /** 出発から現場①での作業開始までの時間（休憩を除く）。労働時間・人工・原価「移動（早出）」に入れる */
     travelHours: number;
@@ -460,6 +486,7 @@ export interface DepartureHoursResult {
  * @param allowedStart  現場の作業開始可能時刻 "HH:MM"
  * @param breakDurations 日別の休憩の長さ（分）
  * @param ruleActive    適用開始日以降か（以前なら承認が要る分は 0）
+ * @param actualDeparture 工事基本設定の実際の出発時間 "HH:MM"。あれば目安の代わりに承認の基準にする
  */
 export const calculateDepartureHours = (
     departure: string | null | undefined,
@@ -468,7 +495,8 @@ export const calculateDepartureHours = (
     travelMinutes: number | string | null | undefined,
     allowedStart: string | null | undefined,
     breakDurations: number[] | undefined,
-    ruleActive: boolean
+    ruleActive: boolean,
+    actualDeparture?: string | null
 ): DepartureHoursResult => {
     const zero = { travelHours: 0, earlyOkHours: 0, earlyUnapprovedHours: 0 };
     const dep = toMinutes(departure);
@@ -489,12 +517,11 @@ export const calculateDepartureHours = (
 
     let unapproved = 0;
     if (ruleActive) {
-        const target = getDepartureTarget(travelMinutes, allowedStart);
-        if (target === null) {
+        const standard = departureStandardMinutes(travelMinutes, allowedStart, actualDeparture);
+        if (standard === null) {
             unapproved = early;
         } else {
-            const targetDep = departureTargetMinutes(Number(travelMinutes), allowedStart);
-            unapproved = round2(Math.max(0, Math.min(targetDep, earlyEnd) - dep) / 60);
+            unapproved = round2(Math.max(0, Math.min(standard, earlyEnd) - dep) / 60);
         }
     }
     return { travelHours, earlyOkHours: round2(early - unapproved), earlyUnapprovedHours: unapproved };
