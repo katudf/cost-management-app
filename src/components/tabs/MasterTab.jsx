@@ -5,7 +5,6 @@ import { useProjectSuspensions } from '../../hooks/useProjectSuspensions';
 import { useToast } from '../Toast';
 import DashboardTab from './DashboardTab';
 import InputTab from './InputTab';
-import ConfirmModal from '../ConfirmModal';
 import CustomerCombobox from '../../estimate-editor/CustomerCombobox';
 import EarlyOvertimeConditions from './EarlyOvertimeConditions';
 import SiteManagerFields from './SiteManagerFields';
@@ -44,10 +43,6 @@ const MasterTab = ({
     updateSubcontractorRecordField,
     removeSubcontractorRecord,
     subcontractorOps,
-    // Deletion Modal Props
-    isDeleteModalOpen,
-    setIsDeleteModalOpen,
-    confirmRemoveProject
 }) => {
     const [subActiveTab, setSubActiveTab] = useState('settings');
     // 現場管理者に入っている人は、担当職長に選べない（兼任不可）
@@ -472,13 +467,6 @@ const MasterTab = ({
                 )}
             </div>
 
-            <ConfirmModal
-                isOpen={isDeleteModalOpen}
-                onClose={() => setIsDeleteModalOpen(false)}
-                onConfirm={confirmRemoveProject}
-                title="現場の削除"
-                message={`「${activeProject.siteName || '無題の現場'}」のデータをすべて削除しますか？\nこの操作は取り消せません。`}
-            />
         </div>
     );
 };

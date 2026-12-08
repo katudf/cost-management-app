@@ -18,7 +18,7 @@ import logoUrl from './img/kimura-logo.svg';
 import { Clipboard, BarChart3, Settings, Home, TrendingDown, TrendingUp, DollarSign, FolderGit2, PlusCircle, Loader2, User, Users, FileText, Calendar, Search, GripVertical, LogOut, Bell, Database, Upload, HelpCircle } from 'lucide-react';
 import { buildWeekDays, buildWeekPrefix, fetchWeeklyReportData } from './hooks/useWeeklyReportData';
 import { DEFAULT_MASTER_DATA, PROJECT_STATUS, PROJECT_STATUS_LIST, PROJECT_STATUS_COLOR, ITEM_TYPE, DASHBOARD_VIEW_MODE, DASHBOARD_VIEW_MODE_LIST, ESTIMATE_STATUS, isSystemAdminRole, isAdminRole, canUseAdminApp } from './utils/constants';
-import { calculateAge } from './utils/dateUtils';
+import { calculateAge, mondayStrOf } from './utils/dateUtils';
 import { formatProfitLoss } from './utils/projectUtils';
 import { exportToExcel, generateWorkerReportExcel, generateMultipleWorkersReportExcel } from './utils/excelExportUtils';
 import { generateWorkerReportPDF, generateMultipleWorkersReportPDF } from './utils/pdfExportUtils';
@@ -193,7 +193,7 @@ const App = () => {
             showToast('プロジェクトの順序/ステータスを更新しました。', 'success');
         } catch (error) {
             console.error('Card drop error:', error);
-            showToast('移動に失敗しました。', 'error');
+            showToast('移動に失敗しました: ' + (error?.message || '不明なエラー'), 'error');
         } finally {
             setDraggedProjectId(null);
         }
@@ -249,7 +249,7 @@ const App = () => {
             showToast('プロジェクトの順序/ステータスを更新しました。', 'success');
         } catch (error) {
             console.error('Column drop error:', error);
-            showToast('移動に失敗しました。', 'error');
+            showToast('移動に失敗しました: ' + (error?.message || '不明なエラー'), 'error');
         } finally {
             setDraggedProjectId(null);
         }
@@ -264,16 +264,12 @@ const App = () => {
             showToast(`「${proj.siteName || '無題の現場'}」を${newStatus}に移動しました。`, 'success');
         } catch (error) {
             console.error('Status select error:', error);
-            showToast('ステータスの変更に失敗しました。', 'error');
+            showToast('ステータスの変更に失敗しました: ' + (error?.message || '不明なエラー'), 'error');
         }
     };
 
-    const [exportWeekStart, setExportWeekStart] = useState(() => {
-        const today = new Date();
-        const day = today.getDay();
-        const diff = today.getDate() - day + (day === 0 ? -6 : 1);
-        return new Date(today.setDate(diff)).toISOString().split('T')[0];
-    });
+    // 今週の月曜日（ローカル日付）。toISOString() は UTC なので、日本時間の朝 9 時前に開くと前日（日曜）になっていた
+    const [exportWeekStart, setExportWeekStart] = useState(() => mondayStrOf(new Date()));
 
     const { projects, setProjects, workers, setWorkers, refreshWorkers, customers, setCustomers, hourlyWage, setHourlyWage, isGeminiEnabled, setIsGeminiEnabled, isLoading, setIsLoading, fetchAllData, fetchProjectDetails } = useSupabaseData(showToast);
 
@@ -962,9 +958,6 @@ const App = () => {
                             updateSubcontractorRecordField={projectOps.updateSubcontractorRecordField}
                             removeSubcontractorRecord={projectOps.removeSubcontractorRecord}
                             // Deletion Modal Props
-                            isDeleteModalOpen={projectOps.isDeleteModalOpen}
-                            setIsDeleteModalOpen={projectOps.setIsDeleteModalOpen}
-                            confirmRemoveProject={projectOps.confirmRemoveProject}
                         />
                     )}
 

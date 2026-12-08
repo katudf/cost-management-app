@@ -757,6 +757,8 @@ const WorkerApp = () => {
         }))) return;
         // 切り替え前に予約された自動保存が、切り替え後の作業員の下書きとして書かれないようにする
         autosaveEpochRef.current += 1;
+        // 破棄を選んだので、いまの作業員・現場・日付の自動保存も消す
+        if (hasUnsavedChanges) discardCurrentAutosave();
         setHasUnsavedChanges(false);
         setTasks([]); setSubcontractors([]); setDeletedSubcontractorIds([]);
         setLoggedInWorker(next);
@@ -1344,9 +1346,11 @@ const WorkerApp = () => {
     const notifiableDraftQueue = useMemo(
         () => selectNotifiableDrafts(
             selectWorkerDrafts(draftQueue, loggedInWorker?.name, loggedInWorker?.id),
-            selectedProjectId, selectedDate, loggedInWorker?.name, loggedInWorker?.id
+            selectedProjectId, selectedDate, loggedInWorker?.name, loggedInWorker?.id,
+            // 入力欄が DB の内容のまま（開き直した直後など）なら、同じ 現場+日付 の自動保存も知らせる
+            hasUnsavedChanges
         ),
-        [draftQueue, selectedProjectId, selectedDate, loggedInWorker]
+        [draftQueue, selectedProjectId, selectedDate, loggedInWorker, hasUnsavedChanges]
     );
 
     // ========== ドラフト（オフライン下書き）操作 ==========
@@ -1399,6 +1403,25 @@ const WorkerApp = () => {
         }
         setHasUnsavedChanges(true);
         showToast('下書きを復元しました。内容を確認し「実績を送信」ボタンを押してください。', 'success');
+    };
+
+    // 「破棄して切替／移動」を選んだときに、いまの 現場+日付 の自動保存も消す。
+    // 残すと、元の現場・日付に戻ったときに「送信前の入力があります」と出て、捨てたはずの入力が戻って見える。
+    // 通信エラーで退避した下書き（isAutoSaved でないもの）は送れていない記録なので残す。
+    const discardCurrentAutosave = () => {
+        // 予約済みの自動保存が、破棄した入力を書き戻さないようにする
+        autosaveEpochRef.current += 1;
+        if (!loggedInWorker || !selectedProjectId) return;
+        // state の draftQueue は確認ダイアログを開く前のもの。開いている間（入力の 1 秒後）に
+        // 自動保存が書かれていることがあるので、localStorage の最新のキューから探す
+        const current = getDraftQueue().find(d => d.isAutoSaved
+            && isSameDraftTarget(d, selectedProjectId, selectedDate, loggedInWorker.name, loggedInWorker.id));
+        if (!current) return;
+        const { queue, saved } = removeDraft(selectedProjectId, selectedDate, loggedInWorker.name, loggedInWorker.id);
+        setDraftQueue(queue);
+        if (!saved) {
+            showToast('下書きの破棄を保存できませんでした。次回起動時に復活する可能性があります。', 'error');
+        }
     };
 
     const handleDiscardDraft = async (draft) => {
@@ -2054,6 +2077,7 @@ const WorkerApp = () => {
             message: '未送信の入力データがあります。破棄して別の日に移動しますか？',
             confirmText: '破棄して移動',
         }))) return;
+        if (hasUnsavedChanges) discardCurrentAutosave();
         setHasUnsavedChanges(false);
         setSelectedDate(nextDate);
     };
@@ -2243,7 +2267,9 @@ const WorkerApp = () => {
                                         <p className="text-xs text-orange-600 mb-2 font-medium">
                                             {projectName}（{draft.selectedDate}）<br />
                                             {draft.isAutoSaved ?
-                                                `${new Date(draft.timestamp).toLocaleString('ja-JP')} に入力中のデータが自動保存されています。` :
+                                                (isSameDraftTarget(draft, selectedProjectId, selectedDate, loggedInWorker?.name, loggedInWorker?.id)
+                                                    ? `${new Date(draft.timestamp).toLocaleString('ja-JP')} に自動保存した、送信前の入力があります（いまの入力欄には出ていません）。続けるときは復元してください。`
+                                                    : `${new Date(draft.timestamp).toLocaleString('ja-JP')} に入力中のデータが自動保存されています。`) :
                                                 `${new Date(draft.timestamp).toLocaleString('ja-JP')} に通信エラーで保存されたデータがあります。復元して再送信してください。`}
                                         </p>
                                         <div className="flex gap-2">
@@ -2387,6 +2413,7 @@ const WorkerApp = () => {
                                                             message: '未送信の入力データがあります。入力内容を破棄して現場を切り替えますか？',
                                                             confirmText: '破棄して切替',
                                                         }))) return;
+                                                        if (hasUnsavedChanges) discardCurrentAutosave();
                                                         setHasUnsavedChanges(false);
                                                         setSelectedProjectId(String(p.id));
                                                         writeStorage(projectStorageKey, String(p.id));
@@ -2441,6 +2468,7 @@ const WorkerApp = () => {
                             message: '未送信の入力データがあります。入力内容を破棄して現場を切り替えますか？',
                             confirmText: '破棄して切替',
                         }))) return;
+                        if (hasUnsavedChanges) discardCurrentAutosave();
                         setHasUnsavedChanges(false);
                         setSelectedProjectId(value);
                         writeStorage(projectStorageKey, value);

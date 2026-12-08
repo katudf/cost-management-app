@@ -1,5 +1,6 @@
 import * as xlsx from 'xlsx-js-style';
 import { SCHEDULE_TYPES } from './constants';
+import { toDateStr } from './dateUtils';  // ローカル日付（toISOString は UTC で朝 9 時前に前日になる）
 
 // 日付列の幅（文字数）
 export const DATE_COL_WCH = 6;
@@ -318,7 +319,7 @@ export const exportAssignmentChartToExcel = (...args) => {
     const wbout = buildAssignmentChartWorkbook(...args);
 
     // Blob + aタグ方式でダウンロード（日本語ファイル名対応）
-    const today = new Date().toISOString().split('T')[0];
+    const today = toDateStr(new Date());
     const fileName = `assignment_chart_${today}.xlsx`;
     const blob = new Blob([wbout], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
     const url = URL.createObjectURL(blob);

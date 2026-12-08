@@ -1900,7 +1900,6 @@ export type Database = {
           est_default_show_subtotals: boolean
           est_default_stamp_header: string
           est_default_valid_days: number
-          gemini_api_key: string | null
           hourly_wage: number
           id: number
           lineworks_admin_app_url: string | null
@@ -1929,7 +1928,6 @@ export type Database = {
           est_default_show_subtotals?: boolean
           est_default_stamp_header?: string
           est_default_valid_days?: number
-          gemini_api_key?: string | null
           hourly_wage?: number
           id?: number
           lineworks_admin_app_url?: string | null
@@ -1957,7 +1955,6 @@ export type Database = {
           est_default_show_subtotals?: boolean
           est_default_stamp_header?: string
           est_default_valid_days?: number
-          gemini_api_key?: string | null
           hourly_wage?: number
           id?: number
           lineworks_admin_app_url?: string | null
@@ -3035,6 +3032,10 @@ export type Database = {
           staff_id: number
         }[]
       }
+      get_project_delete_impact: {
+        Args: { p_project_id: number }
+        Returns: Json
+      }
       get_project_ninku_summary: {
         Args: { p_as_of: string; p_project_ids?: number[] }
         Returns: {
@@ -3199,6 +3200,10 @@ export type Database = {
         Args: Record<PropertyKey, never>
         Returns: string
       }
+      reorder_projects: {
+        Args: { p_moved_id: number; p_ordered_ids: number[]; p_status: string }
+        Returns: undefined
+      }
       restore_estimate: { Args: { p_estimate_id: number }; Returns: undefined }
       return_estimate: {
         Args: { p_estimate_id: number; p_reason: string }
@@ -3213,6 +3218,7 @@ export type Database = {
         Args: {
           p_approver_staff_id?: number
           p_estimate_id: number
+          p_expected_updated_at?: string
           p_header: Json
           p_items: Json
           p_sheets: Json

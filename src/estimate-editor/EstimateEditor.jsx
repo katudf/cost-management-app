@@ -631,6 +631,8 @@ const EstimateEditor = ({ estimateId: documentId, onBack, onSaved, onStatusChang
     try {
       setSaving(true);
       const saved = await updateEstimate(estimateId, patch);
+      // 自分の画面での更新なので、次の保存の楽観ロックの基準も進める
+      savedUpdatedAtRef.current = saved.updated_at ?? savedUpdatedAtRef.current;
       applyServerHeader(h => ({ ...h, ...saved }));
       setOriginalStatus(saved.status);
 
@@ -645,7 +647,8 @@ const EstimateEditor = ({ estimateId: documentId, onBack, onSaved, onStatusChang
             customerId: header.customer_id,
           });
           if (linkedProjectId !== header.project_id) {
-            await updateEstimate(estimateId, { project_id: linkedProjectId });
+            const linked = await updateEstimate(estimateId, { project_id: linkedProjectId });
+            savedUpdatedAtRef.current = linked?.updated_at ?? savedUpdatedAtRef.current;
             applyServerHeader(prev => ({ ...prev, project_id: linkedProjectId }));
           }
           // 工種へは「実際の作業明細」だけを渡す。リンク解決済みの値を使い、
@@ -1918,7 +1921,9 @@ const EstimateEditor = ({ estimateId: documentId, onBack, onSaved, onStatusChang
         throw new Error('有効な承認者を選択してください。');
       }
       const { payload, payloadSheets, payloadItems } = await buildCurrentSavePayload();
-      const saved = await saveEstimateV3(estimateId, payload, payloadSheets, payloadItems, approverStaffId);
+      // 開いた（前回保存した）版を渡し、その後にほかの画面で保存されていたら上書きせずに止める
+      const saved = await saveEstimateV3(estimateId, payload, payloadSheets, payloadItems, approverStaffId, savedUpdatedAtRef.current);
+      savedUpdatedAtRef.current = saved.updated_at ?? null;
       const savedHeader = {
         ...header, project_id: payload.project_id, status: saved.status,
         ...(approverStaffId != null ? { approver_staff_id: approverStaffId } : {}),

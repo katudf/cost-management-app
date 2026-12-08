@@ -5,6 +5,8 @@ import { supabase } from './lib/supabase';
 import { ITEM_TYPE, ITEM_SENTINEL, ESTIMATE_STATUS, PROJECT_STATUS } from './utils/constants';
 import { getStampSignedUrl } from './utils/stampStorage';
 import { DEFAULT_HOURLY_WAGE } from './hooks/useSystemSettings';
+import { floorYen } from './utils/yenRounding';
+import { toDateStr } from './utils/dateUtils';  // ローカル日付（toISOString は UTC で朝 9 時前に前日になる）
 
 // ============================================================
 // 見積書一覧取得
@@ -254,7 +256,7 @@ export const duplicateEstimate = async (id) => {
     approved_at: null,
     returned_reason: '',
     lost_reason: '',
-    issue_date: new Date().toISOString().split('T')[0],
+    issue_date: toDateStr(new Date()),
   });
 
   // シート＋明細複製
@@ -308,7 +310,12 @@ export const searchEstimateItemSuggestions = async (query, limit = 10) => {
   return data || [];
 };
 
-export const saveEstimateV3 = async (estimateId, header, sheets, items, approverStaffId = null) => {
+/**
+ * 見積の表紙・シート・明細を 1 トランザクションで保存する。
+ * @param expectedUpdatedAt 画面が読み込んだ（または前回保存した）ときの updated_at。
+ *   渡すと、その後にほかの画面で保存されていた場合は DB が PT409 で保存を止める（後勝ちの上書きを防ぐ）。
+ */
+export const saveEstimateV3 = async (estimateId, header, sheets, items, approverStaffId = null, expectedUpdatedAt = null) => {
   const { data, error } = await supabase.rpc('save_estimate_v3', {
     p_estimate_id: estimateId || null,
     p_header: header,
@@ -316,6 +323,7 @@ export const saveEstimateV3 = async (estimateId, header, sheets, items, approver
     p_items: items,
     p_submit: approverStaffId != null,
     p_approver_staff_id: approverStaffId,
+    ...(estimateId && expectedUpdatedAt ? { p_expected_updated_at: expectedUpdatedAt } : {}),
   });
   if (error) throw error;
   return data;
@@ -578,7 +586,8 @@ export const calcTotals = (items, taxRate = 0.1, netCalcSettings = {}) => {
   let net;
 
   if (type === 'perc') {
-    net = Math.floor(itemTotal * (Number(perc) / 100));
+    // 掛率は先に割ると誤差が乗る（100 × 0.57 = 56.99…）ので、掛けてから割る
+    net = floorYen(itemTotal * Number(perc) / 100);
   } else if (type === 'manual') {
     net = Number(manualAmount) || 0;
   } else {
@@ -587,7 +596,7 @@ export const calcTotals = (items, taxRate = 0.1, netCalcSettings = {}) => {
   }
 
   const subtotal = itemTotal;                   // 税抜合計
-  const tax = Math.floor(subtotal * taxRate);   // 消費税（切り捨て）
+  const tax = floorYen(subtotal * taxRate);     // 消費税（切り捨て。DB の floor と同じ）
   const total = subtotal + tax;                 // 税込合計
 
   return { net, subtotal, tax, total };

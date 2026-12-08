@@ -8,6 +8,7 @@ import {
   getMonday,
   buildDateColumns,
   buildWeekGroups,
+  mondayStrOf,
 } from './dateUtils';
 
 describe('dateUtils', () => {
@@ -169,4 +170,20 @@ describe('dateUtils', () => {
       expect(groups[1].days).toHaveLength(3);
     });
   });
+});
+
+describe('mondayStrOf（週次出力の起点）', () => {
+    it('日本時間の朝 9 時前でも、その週の月曜日（ローカル日付）を返す', () => {
+        // 2026-12-08（火）08:30。以前は toISOString() で UTC になり「2026-12-06（日）」が起点になっていた
+        expect(mondayStrOf(new Date(2026, 11, 8, 8, 30))).toBe('2026-12-07');
+        expect(mondayStrOf(new Date(2026, 11, 7, 0, 5))).toBe('2026-12-07');
+    });
+    it('日曜日は前の月曜日にそろえる', () => {
+        expect(mondayStrOf(new Date(2026, 11, 13, 23, 59))).toBe('2026-12-07');
+    });
+    it("'YYYY-MM-DD' の文字列はローカルの日付として扱う", () => {
+        expect(mondayStrOf('2026-12-06')).toBe('2026-11-30');
+        expect(mondayStrOf('2026-12-07')).toBe('2026-12-07');
+        expect(mondayStrOf('2027-01-03')).toBe('2026-12-28');
+    });
 });

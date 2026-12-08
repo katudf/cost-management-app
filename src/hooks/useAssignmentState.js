@@ -1,4 +1,6 @@
 import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
+import { fetchAllPages } from '../lib/fetchAllPages';
+import { mergeFetchedAssignments, sameAssignmentSlot, isTempAssignment } from '../utils/assignmentMerge';
 import { supabase } from '../lib/supabase';
 import { toDateStr, addDays, getMonday, buildDateColumns } from '../utils/dateUtils';
 import { DEFAULT_COLORS, PROJECT_STATUS } from '../utils/constants';
@@ -86,6 +88,13 @@ export function useAssignmentState({
     const undoingRef = useRef(false);
 
     const popupRef = useRef(null);
+    // 取得系の useCallback の依存に入れずに最新の showToast を使うための ref
+    const showToastRef = useRef(showToast);
+    showToastRef.current = showToast;
+    // 期間データの取得の世代（古い応答を捨てる）
+    const periodFetchSeqRef = useRef(0);
+    // 期間データの取得中に届いた Realtime の変更（取得していないときは null）
+    const periodEventsRef = useRef(null);
     const tableContainerRef = useRef(null);
 
     // 表示期間
@@ -179,6 +188,7 @@ export function useAssignmentState({
                 fetchCompanyHolidays()
             ]);
 
+            if (pRes.error) throw pRes.error;
             const pData = pRes.data || [];
             // DB 側で予定・施工中に絞り、表示順 → 作成日時で並べているので、有給用を除いた順番がバーの並び位置になる
             // （色の規則は共有表示・作業員画面と共通: utils/scheduleDisplay.js）
@@ -193,16 +203,18 @@ export function useAssignmentState({
 
             const projectIds = pData.map(p => p.id);
             if (projectIds.length > 0) {
-                const { data: sData } = await supabase
+                const { data: sData, error: sError } = await supabase
                     .from('ProjectSuspensions')
                     .select('*')
                     .in('project_id', projectIds);
+                if (sError) throw sError;
                 setProjectSuspensions(sData || []);
             } else {
                 setProjectSuspensions([]);
             }
         } catch (e) {
             console.error('配置表マスタデータ取得エラー:', e);
+            showToastRef.current?.('配置表の現場・休工の読み込みに失敗しました。再読み込みしてください。（' + (e?.message || e) + '）', 'error');
         } finally {
             setStaticLoading(false);
         }
@@ -210,34 +222,55 @@ export function useAssignmentState({
 
     // 表示期間に依存するデータ（配置・日報実績）
     const fetchPeriodData = useCallback(async () => {
+        // 期間を素早く切り替えたとき、古い期間の応答で新しい表示を上書きしないよう、最新の要求だけを反映する
+        const seq = ++periodFetchSeqRef.current;
+        // 取得のクエリより後に確定した変更を当て直すため、取得中に届いた Realtime の変更を記録する
+        periodEventsRef.current = [];
         setPeriodLoading(true);
         try {
             const startStr = toDateStr(startDate);
             const endStr = toDateStr(addDays(startDate, totalDays - 1));
 
-            const assignmentsQuery = supabase
+            // 56 日分は 1000 行（PostgREST の上限）を超えうるので、ページを分けて全件取る。並び順は一意にする
+            const assignmentsQuery = fetchAllPages(() => supabase
                 .from('Assignments')
                 .select('*')
                 .gte('date', startStr)
-                .lte('date', endStr);
+                .lte('date', endStr)
+                .order('date', { ascending: true })
+                .order('id', { ascending: true }));
 
             // 過去(今日含む)日付の日報実績を取得
             const pastEndStr = todayStr <= endStr ? todayStr : endStr;
             const taskRecordsQuery = todayStr >= startStr
-                ? supabase
+                ? fetchAllPages(() => supabase
                     .from('TaskRecords')
                     .select('id, project_id, worker_name, date')
                     .gte('date', startStr)
                     .lte('date', pastEndStr)
-                : Promise.resolve({ data: [] });
+                    .order('date', { ascending: true })
+                    .order('id', { ascending: true }))
+                : Promise.resolve({ data: [], error: null });
 
             const [aRes, trRes] = await Promise.all([assignmentsQuery, taskRecordsQuery]);
-            setAssignments(aRes.data || []);
+            if (seq !== periodFetchSeqRef.current) return;
+            // 取得に失敗したときは空で上書きしない（空いて見えるマスに二重に配置してしまうため）
+            if (aRes.error) throw aRes.error;
+            if (trRes.error) throw trRes.error;
+            const fetched = aRes.data || [];
+            const events = periodEventsRef.current;
+            periodEventsRef.current = null;
+            // 取得中に届いた変更を当て直し、まだ確定していない配置（temp-）も残す（utils/assignmentMerge.js）
+            setAssignments(prev => mergeFetchedAssignments(fetched, prev, events));
             setTaskRecords(trRes.data || []);
         } catch (e) {
+            if (seq !== periodFetchSeqRef.current) return;
+            periodEventsRef.current = null;
             console.error('配置表データ取得エラー:', e);
+            showToastRef.current?.('配置表の読み込みに失敗しました。表示が古いか欠けている可能性があります。再読み込みしてください。（' + (e?.message || e) + '）', 'error');
         } finally {
-            setPeriodLoading(false);
+            // 新しい要求がまだ読み込み中なら、古い要求の終了で「読み込み中」を消さない
+            if (seq === periodFetchSeqRef.current) setPeriodLoading(false);
         }
     }, [startDate, todayStr]);
 
@@ -259,18 +292,14 @@ export function useAssignmentState({
         const channel = supabase
             .channel('assignments_realtime')
             .on('postgres_changes', { event: '*', schema: 'public', table: 'Assignments' }, (payload) => {
+                // 期間の取得中なら、取得結果に当て直すために記録しておく
+                if (periodEventsRef.current) periodEventsRef.current.push(payload);
                 setAssignments(prev => {
                     if (payload.eventType === 'INSERT') {
                         if (prev.some(a => a.id === payload.new.id)) return prev;
 
                         // 楽観的更新の中の未確定データ（temp-）と一致するか確認
-                        const pendingOptimistic = prev.some(a =>
-                            String(a.id).startsWith('temp-') &&
-                            a.workerId === payload.new.workerId &&
-                            a.date === payload.new.date &&
-                            a.projectId === payload.new.projectId &&
-                            a.title === payload.new.title
-                        );
+                        const pendingOptimistic = prev.some(a => isTempAssignment(a) && sameAssignmentSlot(a, payload.new));
                         if (pendingOptimistic) return prev;
 
                         return [...prev, payload.new];
@@ -468,11 +497,14 @@ export function useAssignmentState({
 
     // 任意期間の配置ルックアップを取得（Excel出力用。表示中のstateは変更しない）
     const fetchAssignmentLookupForRange = useCallback(async (startStr, endStr) => {
-        const { data, error } = await supabase
+        // 出力する期間が長いと 1000 行を超えるので、ページを分けて全件取る
+        const { data, error } = await fetchAllPages(() => supabase
             .from('Assignments')
             .select('*')
             .gte('date', startStr)
-            .lte('date', endStr);
+            .lte('date', endStr)
+            .order('date', { ascending: true })
+            .order('id', { ascending: true }));
         if (error) throw error;
         return buildAssignmentLookup(data || []);
     }, []);

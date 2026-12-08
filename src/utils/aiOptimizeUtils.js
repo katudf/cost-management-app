@@ -1,9 +1,10 @@
 import { supabase } from '../lib/supabase';
+import { toDateStr } from './dateUtils';  // ローカル日付（toISOString は UTC で朝 9 時前に前日になる）
 
 const TRACKING_KEY = 'gemini-api-daily-usage';
 
 export function getDailyApiUsage() {
-    const today = new Date().toISOString().split('T')[0];
+    const today = toDateStr(new Date());
     const stored = localStorage.getItem(TRACKING_KEY);
     if (stored) {
         try {

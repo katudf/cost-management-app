@@ -1,5 +1,21 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Pencil, X } from 'lucide-react';
+import { AlertTriangle, Pencil, X } from 'lucide-react';
+
+// variant: 'default'（名前の入力など）/ 'danger'（現場の削除など、元に戻せない操作の確認）
+const VARIANTS = {
+    default: {
+        Icon: Pencil,
+        iconWrap: 'bg-blue-100 text-blue-600',
+        input: 'focus:border-blue-500 focus:ring-blue-200',
+        confirmBtn: 'bg-blue-600 hover:bg-blue-700 shadow-blue-200',
+    },
+    danger: {
+        Icon: AlertTriangle,
+        iconWrap: 'bg-red-100 text-red-600',
+        input: 'focus:border-red-500 focus:ring-red-200',
+        confirmBtn: 'bg-red-600 hover:bg-red-700 shadow-red-200',
+    },
+};
 
 const PromptModal = ({
     isOpen,
@@ -11,7 +27,9 @@ const PromptModal = ({
     placeholder = '',
     confirmText = '追加する',
     cancelText = 'キャンセル',
+    variant = 'default',
 }) => {
+    const { Icon, iconWrap, input: inputFocus, confirmBtn } = VARIANTS[variant] || VARIANTS.default;
     const [value, setValue] = useState(defaultValue);
     const inputRef = useRef(null);
     const dialogRef = useRef(null);
@@ -80,8 +98,8 @@ const PromptModal = ({
             >
                 <div className="p-6">
                     <div className="flex items-center justify-between mb-4">
-                        <div className="w-12 h-12 rounded-full flex items-center justify-center bg-blue-100 text-blue-600">
-                            <Pencil size={22} />
+                        <div className={`w-12 h-12 rounded-full flex items-center justify-center ${iconWrap}`}>
+                            <Icon size={22} />
                         </div>
                         <button
                             onClick={onCancel}
@@ -108,7 +126,7 @@ const PromptModal = ({
                                 submit();
                             }
                         }}
-                        className="w-full h-12 px-4 rounded-xl border border-slate-300 focus:border-blue-500 focus:ring-2 focus:ring-blue-200 outline-none text-base"
+                        className={`w-full h-12 px-4 rounded-xl border border-slate-300 focus:ring-2 outline-none text-base ${inputFocus}`}
                     />
                 </div>
 
@@ -122,7 +140,7 @@ const PromptModal = ({
                     <button
                         onClick={submit}
                         disabled={!value.trim()}
-                        className="px-6 py-2.5 rounded-xl font-bold text-white bg-blue-600 hover:bg-blue-700 shadow-lg shadow-blue-200 transition-all active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed"
+                        className={`px-6 py-2.5 rounded-xl font-bold text-white shadow-lg transition-all active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed ${confirmBtn}`}
                     >
                         {confirmText}
                     </button>

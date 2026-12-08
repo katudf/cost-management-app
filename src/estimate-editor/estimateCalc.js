@@ -18,6 +18,7 @@
 // 巻き込まれた行/シートの id 集合を返して UI 側で警告表示できるようにする。
 
 import { ITEM_TYPE } from '../utils/constants';
+import { truncateYen } from '../utils/yenRounding';
 
 // 空行センチネル（SheetPaper と同値。空行は合計計算の対象外）
 const BLANK_SENTINEL = '__blank__';
@@ -153,16 +154,16 @@ export const computeEstimateCalc = (sheets, items) => {
       const sheetTotal = resolveNode(`sheet:${l1}`, row._uid);
       const qty = (row.quantity == null || row.quantity === '') ? 1 : toNum(row.quantity);
       e.unit_price = sheetTotal;
-      e.amount = qty * sheetTotal;
+      e.amount = truncateYen(qty * sheetTotal);
       // 摘要に「明細書No.n」を自動表示（n = リンク先シートの1基底index）
       e.note = `明細書No.${sheetOrder.get(l1) + 1}`;
       return e.amount;
     }
     // 非リンク行: 金額は「明示値があればそれ、無ければ数量×単価」。
     if (row.amount !== '' && row.amount != null) {
-      e.amount = toNum(row.amount);
+      e.amount = truncateYen(toNum(row.amount));
     } else {
-      e.amount = toNum(row.quantity) * toNum(row.unit_price);
+      e.amount = truncateYen(toNum(row.quantity) * toNum(row.unit_price));
     }
     return e.amount;
   };
@@ -367,7 +368,7 @@ export const computeAutoAmount = (row) => {
   const p = Number(row.unit_price);
   if (row.quantity !== '' && row.quantity != null && row.unit_price !== '' && row.unit_price != null
       && !Number.isNaN(q) && !Number.isNaN(p)) {
-    return { ...row, amount: q * p };
+    return { ...row, amount: truncateYen(q * p) };
   }
   return row;
 };

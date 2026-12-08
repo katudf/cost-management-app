@@ -135,11 +135,17 @@ export const removeFromQueue = <T extends DraftLike>(
  * 通知しない（毎秒「未送信1件」と出てしまう）。
  * 一方、同じ 現場+日付 でも**通信エラーで退避されたもの**は、
  * 送信できていない事実を伝える必要があるので通知する。
+ *
+ * isEditing が false（画面の入力欄は DB から読んだまま、まだ何も入力していない）のときは、
+ * 同じ 現場+日付 の自動保存も通知する。アプリを開き直すと入力欄は DB の内容で埋まり、
+ * 自動保存した下書きは画面に出ていないため、通知しないと気付かないまま上書きで消えてしまう。
  */
 export const selectNotifiableDrafts = <T extends DraftLike>(
     queue: T[],
     selectedProjectId: string | number | null | undefined,
     selectedDate: string | null | undefined,
     workerName?: string | null,
-    workerId?: string | number | null
-): T[] => (queue || []).filter(d => !d.isAutoSaved || !isSameDraftTarget(d, selectedProjectId, selectedDate, workerName, workerId));
+    workerId?: string | number | null,
+    isEditing: boolean = true
+): T[] => (queue || []).filter(d => !d.isAutoSaved || !isEditing
+    || !isSameDraftTarget(d, selectedProjectId, selectedDate, workerName, workerId));

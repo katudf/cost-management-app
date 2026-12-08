@@ -29,7 +29,19 @@ describe('atomic estimate save transport', () => {
     expect(rpc.mock.calls[0][1]).toMatchObject({ p_estimate_id: 42, p_submit: false, p_approver_staff_id: null });
   });
 
-  it.each(['23505', 'P0001', '42501'])('preserves database error %s for UI notification and retry', async code => {
+  it('sends the opened version so the database can refuse overwriting another screen', async () => {
+    rpc.mockResolvedValue({ data: { id: 42, sheet_ids: [], status: 'draft', updated_at: 'new' } });
+    await saveEstimateV3(42, {}, [], [], null, '2026-12-08T00:00:00+00:00');
+    expect(rpc.mock.calls[0][1]).toMatchObject({ p_estimate_id: 42, p_expected_updated_at: '2026-12-08T00:00:00+00:00' });
+  });
+
+  it('does not send a version for a new estimate', async () => {
+    rpc.mockResolvedValue({ data: { id: 42, sheet_ids: [], status: 'draft' } });
+    await saveEstimateV3(null, {}, [], [], null, '2026-12-08T00:00:00+00:00');
+    expect(rpc.mock.calls[0][1]).not.toHaveProperty('p_expected_updated_at');
+  });
+
+  it.each(['23505', 'P0001', '42501', 'PT409'])('preserves database error %s for UI notification and retry', async code => {
     const error = { code, message: 'Injected failure' };
     rpc.mockResolvedValue({ error });
     await expect(saveEstimateV3(42, {}, [], [], 2)).rejects.toBe(error);

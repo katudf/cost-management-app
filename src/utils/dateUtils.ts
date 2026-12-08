@@ -64,6 +64,18 @@ export const getMonday = (d: Date | string | number): Date => {
     return date;
 };
 
+/**
+ * その日を含む週の月曜日を 'YYYY-MM-DD'（ローカル日付）で返す。
+ * 'YYYY-MM-DD' の文字列はローカルの 0 時として読む（new Date('YYYY-MM-DD') は UTC の 0 時になるため）。
+ * toISOString() は UTC に変換するので、日本時間の 0〜9 時に使うと前日になる。週の起点には必ずこれを使う。
+ */
+export const mondayStrOf = (value: Date | string = new Date()): string => {
+    const date = typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value)
+        ? new Date(`${value}T00:00:00`)
+        : new Date(value);
+    return toDateStr(getMonday(date));
+};
+
 export interface DateColumn {
     date: Date;
     dateStr: string;

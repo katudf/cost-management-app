@@ -1,9 +1,10 @@
-import { useState, useCallback, useMemo, useRef } from 'react';
+import { useCallback, useMemo, useRef } from 'react';
 import { supabase } from '../lib/supabase';
 import { PROJECT_STATUS } from '../utils/constants';
 import { toDateStr } from '../utils/dateUtils';
 import { getSiteManagerIds, getSiteManagerSlots, packSiteManagerIds, toSiteManagerColumns } from '../utils/siteManagers';
 import { importProjectCore, rollbackImport } from '../utils/projectExcelImport';
+import { buildProjectDeleteMessage } from '../utils/projectDeleteImpact';
 import { useConfirm } from '../components/ConfirmProvider';
 import {
     getNextEstimateSeq, findAvailableBranchNumber, createEstimate, updateEstimate, deleteEstimate,
@@ -12,13 +13,11 @@ import {
 } from '../supabaseEstimates';
 
 export function useProjects({ projects, setProjects, activeProjectId, setActiveProjectId, showToast, workers, setActiveTab }) {
-    const { confirm } = useConfirm();
+    const { confirm, prompt } = useConfirm();
     // fallbackOrder が常に最新の projects を参照するための ref
     const projectsRef = useRef(projects);
     projectsRef.current = projects;
 
-    const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
-    const [pendingDeleteId, setPendingDeleteId] = useState(null);
 
     const activeProject = useMemo(() => {
         return projects.find(p => p.id === activeProjectId) || projects[0] || {
@@ -114,18 +113,40 @@ export function useProjects({ projects, setProjects, activeProjectId, setActiveP
         }
     };
 
-    const removeProject = (id) => {
+    const removeProject = async (id) => {
         if (projects.length <= 1) {
             showToast("最後の現場は削除できません！", 'error');
             return;
         }
-        setPendingDeleteId(id);
-        setIsDeleteModalOpen(true);
-    };
+        const target = projects.find(p => p.id === id);
+        const siteName = (target?.siteName || '').trim();
 
-    const confirmRemoveProject = async () => {
-        if (!pendingDeleteId) return;
-        const id = pendingDeleteId;
+        // 一緒に消えるデータの件数（ON DELETE CASCADE で消える承認・協力業者の記録なども含めて DB で数える）
+        let impact;
+        try {
+            const { data, error: impactError } = await supabase.rpc('get_project_delete_impact', { p_project_id: id });
+            if (impactError) throw impactError;
+            impact = data || {};
+        } catch (e) {
+            console.error(e);
+            showToast('削除するデータの件数を確認できませんでした: ' + (e.message || e), 'error');
+            return;
+        }
+
+        // 消えるものを件数で示し、現場名を打ち込んでもらってから消す（物理削除で元に戻せないため）
+        const typed = await prompt({
+            title: '現場の削除',
+            message: buildProjectDeleteMessage(siteName, impact),
+            placeholder: siteName || '無題の現場',
+            confirmText: '削除する',
+            // 元に戻せない操作なので、名前の入力用（青）ではなく赤い確認として出す
+            variant: 'danger',
+        });
+        if (typed === null) return;
+        if (typed.trim() !== (siteName || '無題の現場')) {
+            showToast('現場名が一致しないため、削除しませんでした。', 'error');
+            return;
+        }
 
         // 配置・日報・工種などの削除と見積の紐付け解除を1トランザクションで行う（途中で失敗しても何も消えない）
         const { error } = await supabase.rpc('delete_project', { p_project_id: id });
@@ -140,8 +161,7 @@ export function useProjects({ projects, setProjects, activeProjectId, setActiveP
             setActiveProjectId(projects.find(p => p.id !== id).id);
             setActiveTab && setActiveTab('dashboard');
         }
-        setIsDeleteModalOpen(false);
-        setPendingDeleteId(null);
+        showToast(`「${siteName || '無題の現場'}」を削除しました。`, 'success');
     };
 
     const handleSiteNameBlur = async (id, newName) => {
@@ -225,15 +245,14 @@ export function useProjects({ projects, setProjects, activeProjectId, setActiveP
     const reorderAndMoveProjects = async (draggedId, targetStatus, targetProjectId, position = 'before') => {
         if (!draggedId) return;
 
-        // 1. ローカルの projects を order 順にソートしてコピー
+        // 1. ローカルの projects を order 順にソートしてコピー（state のオブジェクトは書き換えない）
         const sortedProjects = [...projects].sort((a, b) => (a.order || 0) - (b.order || 0));
         const draggedIndex = sortedProjects.findIndex(p => p.id === draggedId);
         if (draggedIndex === -1) return;
 
         // ドラッグしたプロジェクトを取り出し、ステータスとホーム表示を変更
-        const [draggedProject] = sortedProjects.splice(draggedIndex, 1);
-        draggedProject.status = targetStatus;
-        draggedProject.show_on_home = true;
+        const [original] = sortedProjects.splice(draggedIndex, 1);
+        const draggedProject = { ...original, status: targetStatus, show_on_home: true };
 
         // 挿入インデックスの決定
         let insertIndex = sortedProjects.length;
@@ -263,58 +282,46 @@ export function useProjects({ projects, setProjects, activeProjectId, setActiveP
         // 指定位置に挿入
         sortedProjects.splice(insertIndex, 0, draggedProject);
 
-        // 全体の order を 1 から再構築
-        sortedProjects.forEach((p, idx) => {
-            p.order = idx + 1;
-        });
+        // 全体の order を 1 から再構築（画面の表示用。DB では reorder_projects が振り直す）
+        const reordered = sortedProjects.map((p, idx) => (p.order === idx + 1 ? p : { ...p, order: idx + 1 }));
 
         // 楽観的UI更新
-        setProjects(sortedProjects);
+        setProjects(reordered);
 
-        try {
-            // DBの一意性制約エラー（Projects_order_key）を防ぐため、
-            // まずは全プロジェクトの order カラムを一時的に絶対に重複しないユニークな値（10000 + id）に退避する。
-            const tempPromises = sortedProjects.map(p =>
-                supabase.from('Projects')
-                    .update({ order: 10000 + Number(p.id) })
-                    .eq('id', p.id)
-            );
-            const tempResults = await Promise.all(tempPromises);
-            const tempError = tempResults.find(r => r.error);
-            if (tempError) throw tempError.error;
-
-            // 本番の order および status でコミットする。
-            // 全てが一度 10000 以上の値に退避されているため、順次/並列で書き戻しても衝突が発生しない。
-            const finalPromises = sortedProjects.map(p =>
-                supabase.from('Projects')
-                    .update({ 
-                        status: p.status, 
-                        order: p.order, 
-                        show_on_home: p.show_on_home 
-                    })
-                    .eq('id', p.id)
-            );
-            const results = await Promise.all(finalPromises);
-            const errorResult = results.find(r => r.error);
-            if (errorResult) throw errorResult.error;
-
-        } catch (error) {
-            console.error('プロジェクトの並び替え・移動の保存に失敗しました:', error);
-            showToast('順序の保存に失敗しました: ' + error.message, 'error');
-            // エラー時はDBから再取得してリカバリ
-            if (activeProjectId) {
-                const savedId = activeProjectId;
-                const { data: pData } = await supabase.from('Projects').select('*').order('created_at', { ascending: true });
-                if (pData) {
-                    setProjects(prev => prev.map(p => {
-                        const dbP = pData.find(dp => dp.id === p.id);
-                        if (dbP) {
-                            return { ...p, status: dbP.status, order: dbP.order, show_on_home: dbP.show_on_home ?? true };
-                        }
-                        return p;
-                    }));
-                }
+        // DB の status / order / show_on_home を画面に反映する（他の端末での変更もここで取り込む）
+        // 読み込めたら true。失敗の知らせ方は呼び出し元で決める（保存の失敗と二重にトーストを出さない）
+        const syncFromDb = async () => {
+            const { data, error } = await supabase.from('Projects').select('id, status, order, show_on_home');
+            if (error || !data) {
+                console.error('現場の並び・ステータスの再取得に失敗しました:', error);
+                return false;
             }
+            const byId = new Map(data.map(d => [d.id, d]));
+            setProjects(prev => prev.map(p => {
+                const d = byId.get(p.id);
+                return d ? { ...p, status: d.status, order: d.order, show_on_home: d.show_on_home ?? true } : p;
+            }));
+            return true;
+        };
+
+        // 並べ替えと移動は 1 トランザクションで行う。status / show_on_home を変えるのは動かした 1 件だけ
+        // （以前は全現場の status を画面の古い値で書き戻していたため、他の端末での変更が戻っていた）
+        const { error } = await supabase.rpc('reorder_projects', {
+            p_ordered_ids: reordered.map(p => p.id),
+            p_moved_id: draggedId,
+            p_status: targetStatus,
+        });
+        const synced = await syncFromDb();
+        if (error) {
+            console.error('プロジェクトの並び替え・移動の保存に失敗しました:', error);
+            // 呼び出し側がエラーのトーストを 1 つだけ出す。画面を DB の状態に戻せなかったときは、その旨も同じ文に入れる
+            if (!synced) {
+                throw new Error(`${error.message}（いま画面に出ている並びは保存されていません。画面を再読み込みしてください）`);
+            }
+            throw error;
+        }
+        if (!synced) {
+            showToast('最新の並び・ステータスを読み込めませんでした。表示が古い可能性があるため、画面を再読み込みしてください。', 'error');
         }
     };
 
@@ -557,9 +564,6 @@ export function useProjects({ projects, setProjects, activeProjectId, setActiveP
         updateProjectVisibilityAndStatus,
         reorderAndMoveProjects,
         handleProjectDateChange,
-        isDeleteModalOpen,
-        setIsDeleteModalOpen,
-        confirmRemoveProject,
         updateMasterItemLocal,
         saveMasterItemDB,
         reorderMasterItems,

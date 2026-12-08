@@ -1,6 +1,7 @@
 import React from 'react';
 import { FileText, FileSpreadsheet, Printer, Download } from 'lucide-react';
 import WeekDepartureEditor from './WeekDepartureEditor';
+import { mondayStrOf } from '../utils/dateUtils';
 
 const ExportReportModal = ({ isOpen, workerName, workerNames, exportWeekStart, setExportWeekStart, onClose, onExport, onExportPDF, onDownloadPDF, isLoading, projects = [], onDepartureSaved }) => {
     if (!isOpen) return null;
@@ -45,11 +46,9 @@ const ExportReportModal = ({ isOpen, workerName, workerNames, exportWeekStart, s
                         type="date"
                         value={exportWeekStart}
                         onChange={(e) => {
-                            const d = new Date(e.target.value);
-                            const day = d.getDay();
-                            const diff = d.getDate() - day + (day === 0 ? -6 : 1);
-                            const newDate = new Date(d.setDate(diff)).toISOString().split('T')[0];
-                            setExportWeekStart(newDate);
+                            if (!e.target.value) return;
+                            // 選んだ日を含む週の月曜日にそろえる（ローカル日付で計算する）
+                            setExportWeekStart(mondayStrOf(e.target.value));
                         }}
                         className="w-full border-2 border-slate-200 p-3 rounded-lg font-bold text-slate-700 outline-none focus:border-blue-500 transition"
                     />

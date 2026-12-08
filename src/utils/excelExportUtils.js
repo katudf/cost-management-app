@@ -4,6 +4,7 @@ import { buildDayOvertimeLines } from './overtimeReportUtils';
 import { getReportDayOffLabel, getReportHalfDayLeaveLabel, getReportSubstituteNotes } from './reportDayOffUtils';
 import layoutData from '../layout_react.json';
 import * as fflate from 'fflate';
+import { toDateStr } from './dateUtils';  // ローカル日付（toISOString は UTC で朝 9 時前に前日になる）
 
 /**
  * 作業手当の対象作業（work_allowance=true）を作業項目ごとに集計し、
@@ -302,7 +303,7 @@ export const exportToExcel = (activeProject, summaryData) => {
     xlsx.utils.book_append_sheet(wb, ws2, "作業項目別詳細");
     xlsx.utils.book_append_sheet(wb, ws3, "作業員別集計");
 
-    const today = new Date().toISOString().split('T')[0];
+    const today = toDateStr(new Date());
     const raw = xlsx.write(wb, { bookType: 'xlsx', type: 'array' });
     const rawUint8 = new Uint8Array(raw);
     const ps = {

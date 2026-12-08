@@ -181,6 +181,16 @@ describe('selectNotifiableDrafts', () => {
         expect(selectNotifiableDrafts(queue, null, null)).toHaveLength(2);
     });
 
+    it('入力欄が DB の内容のまま（未入力）なら、編集中の 現場+日付 の自動保存も通知する（開き直した直後）', () => {
+        const queue = [d(1, '2026-01-01', { isAutoSaved: true })];
+        expect(selectNotifiableDrafts(queue, 1, '2026-01-01', undefined, undefined, false)).toHaveLength(1);
+    });
+
+    it('入力中（isEditing=true）なら、編集中の 現場+日付 の自動保存は通知しない', () => {
+        const queue = [d(1, '2026-01-01', { isAutoSaved: true })];
+        expect(selectNotifiableDrafts(queue, 1, '2026-01-01', undefined, undefined, true)).toEqual([]);
+    });
+
     it('元の配列を破壊しない', () => {
         const queue = [d(1, '2026-01-01', { isAutoSaved: true })];
         selectNotifiableDrafts(queue, 1, '2026-01-01');

@@ -64,6 +64,7 @@ export const ConfirmProvider = ({ children }) => {
                     placeholder={dialog.placeholder}
                     confirmText={dialog.confirmText}
                     cancelText={dialog.cancelText}
+                    variant={dialog.variant || 'default'}
                     onCancel={() => settle(null)}
                     onConfirm={(value) => settle(value)}
                 />
