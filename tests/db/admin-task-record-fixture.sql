@@ -1,5 +1,5 @@
 -- Isolated PostgreSQL fixture for scripts/test-admin-task-record-db.py. No production data or credentials.
--- 20261105030000 → 20261105040000 → 20261130000000 を流す前の状態を、使う列と制約だけで作る。
+-- 20261105030000 → 20261105040000 →（admin-task-record-fixture-early.sql）→ 20261210000000 を流す前の状態を、使う列と制約だけで作る。
 -- ロールの判定（is_office_or_admin）は設定値 test.staff_role で切り替える代用品。
 DO $$ BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='authenticated') THEN CREATE ROLE authenticated; END IF;

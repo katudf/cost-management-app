@@ -6,6 +6,7 @@ Creates a fresh database with synthetic records; never accepts a remote host.
 """
 import argparse
 import json
+import re
 import subprocess
 import uuid
 from pathlib import Path
@@ -57,7 +58,20 @@ assert raw(f'CREATE DATABASE {database}', db='postgres').returncode == 0
 for file in ['tests/db/admin-task-record-fixture.sql',
              'supabase/migrations/20261105030000_overtime_early_split_and_approval_notice.sql',
              'supabase/migrations/20261105040000_compute_early_overtime_in_db.sql',
-             'supabase/migrations/20261210000000_admin_task_record_rpcs.sql',
+             'tests/db/admin-task-record-fixture-early.sql']:
+    result = raw((root / file).read_text(encoding='utf-8'))
+    assert result.returncode == 0, (file, result.stderr)
+
+# 20261130000000（早出の条件）の承認申請まわりの関数だけを、マイグレーションの本文そのままで入れる
+# （全体は save_daily_report など本番の多くの表に依存するため流さない）
+early = (root / 'supabase/migrations/20261130000000_early_overtime_conditions.sql').read_text(encoding='utf-8')
+for name in ['_late_overtime_total', '_unapproved_early_total', '_sync_overtime_approval_from_records']:
+    match = re.search(r'CREATE OR REPLACE FUNCTION public\.' + name + r'\(.*?\n\$function\$;', early, re.S)
+    assert match, name
+    result = raw(match.group(0))
+    assert result.returncode == 0, (name, result.stderr)
+
+for file in ['supabase/migrations/20261210000000_admin_task_record_rpcs.sql',
              # 再実行できる
              'supabase/migrations/20261210000000_admin_task_record_rpcs.sql']:
     result = raw((root / file).read_text(encoding='utf-8'))
@@ -205,6 +219,24 @@ check('moving a row without overtime or allowance does not touch the request', l
     update(R7plain, {'worker_name': B}),
     untouched(),
     expect(ot(B, D7), '', 'no request for B'))[-1])
+
+# ---------- 出発時間の承認が要る早出 ----------
+D10 = '2026-12-11'
+admin_sql('INSERT INTO "WorkerDailyDepartures" (worker_name, date, project_id, departure_time, early_unapproved_hours) '
+          f"VALUES ('{B}', '{D10}', 1, '05:30', 1)")
+R10 = record(A, D10, task=1)
+check('moving a row without overtime still syncs the side whose departure needs approval', lambda: (
+    expect(ot(B, D10), '', 'no request yet'),
+    update(R10, {'worker_name': B}),
+    expect(ot(B, D10), 'pending:1.00:-:-', 'B pending for the departure'),
+    expect(admin_sql(f"SELECT requested_early_hours FROM \"OvertimeApprovals\" WHERE worker_name = '{B}' AND date = '{D10}'"),
+           '1.00', 'early part'))[-1])
+admin_sql(f"UPDATE \"OvertimeApprovals\" SET updated_at = '2000-01-01', requested_early_hours = 0 "
+          f"WHERE worker_name = '{B}' AND date = '{D10}'")
+check('same total fixes the early part without bumping the version', lambda: (
+    run(f'SELECT admin_delete_task_record({record(B, D10, task=2)})'),
+    expect(admin_sql(f"SELECT requested_early_hours||':'||updated_at::date FROM \"OvertimeApprovals\" "
+                     f"WHERE worker_name = '{B}' AND date = '{D10}'"), '1.00:2000-01-01', 'early fixed, version kept'))[-1])
 
 # ---------- 入力途中の空の作業員名 ----------
 D8 = '2026-12-09'

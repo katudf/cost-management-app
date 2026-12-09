@@ -15,13 +15,17 @@
 -- - どちらも office・admin だけが実行できる（関数の中で is_office_or_admin() を確かめ、EXECUTE も authenticated だけに渡す）。
 --
 -- 【同期の中身】
--- - 残業: 既存の _sync_overtime_approval に、保存済みの日報から求めた _late_overtime_total を渡す（save_daily_report と同じ）。
---   承認済みの扱いも既存の関数のまま: 残業が 0 になれば申請を消し、承認した時間と変われば承認待ちに戻す。
+-- - 時間外: save_daily_report と同じ _sync_overtime_approval_from_records（20261130000000_early_overtime_conditions.sql）で、
+--   保存済みの日報と出発時間（WorkerDailyDepartures）から承認が要る時間（残業＋承認が要る早出）と早出の内訳を求めて合わせる。
+--   日付を変えると早出の承認の要否（トリガー task_records_set_early_overtime）が、作業員・日付を変えると
+--   出発時間の行の移動・早出（トリガー task_records_refresh_departure）が変わりうるので、動かした行に残業が無くても両側を確かめる。
+--   承認済みの扱いも既存の関数のまま: 承認が要る時間が 0 になれば申請を消し、承認した時間と変われば承認待ちに戻す。
 --   作業員・日付を変えた先には新しく承認待ちを立てる（承認は作業員×日付ごとなので、A の承認を B に引き継がない）。
---   残業の理由は、移した先に申請が無ければ元の申請の理由を引き継ぐ。
+--   時間外の理由は、移した先に申請が無ければ元の申請の理由を引き継ぐ。
 -- - 作業手当: 既存の _sync_work_allowance_approval に、保存済みの日報で work_allowance の付いた作業項目の名前を渡す
 --   （作業員画面が送る allowance_task_names と同じ「手当の付いた、入力のある作業項目」）。
--- - 動かした・消した行に残業も作業手当も無ければ同期しない（合計が変わらないのに申請の updated_at を進めると、
+-- - 承認が要る時間が今の申請と同じなら時間外の申請に触れない（早出の内訳だけは版を進めずに直す）。
+--   動かした・消した行に作業手当が無ければ作業手当の申請に触れない（合計が変わらないのに申請の updated_at を進めると、
 --   職長が画面で見た版と食い違い、承認が「他の人が直した」で止まるため）。
 -- - 作業員名が空の行（入力途中）には申請を立てない。
 --
@@ -30,7 +34,7 @@
 -- 管理画面は 1 項目ずつその場で保存し、失敗すれば画面を元に戻して知らせるので、日報と申請を同じトランザクションで
 -- まとめて取り消す（日報だけ変わって申請が食い違ったまま残る状態を作らない）。
 --
--- 【適用】20261120030000 の後。再実行できる（CREATE OR REPLACE）。
+-- 【適用】20261130000000（早出の条件）の後。再実行できる（CREATE OR REPLACE）。
 -- 【巻き戻し】DROP FUNCTION public.admin_update_task_record(bigint, jsonb), public.admin_delete_task_record(bigint),
 --   public._sync_task_record_approvals(bigint, text, date, boolean, boolean, text);
 --   画面（useProjects.js）は TaskRecords の直接更新に戻す。
@@ -48,16 +52,30 @@ LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path TO 'public'
 AS $function$
+DECLARE
+  v_total numeric;
+  v_requested numeric;
+  v_found boolean;
 BEGIN
   IF p_project_id IS NULL OR p_date IS NULL OR COALESCE(btrim(p_worker_name), '') = '' THEN
     RETURN;
   END IF;
 
   IF p_overtime THEN
-    PERFORM public._sync_overtime_approval(
-      p_project_id, p_worker_name, p_date,
-      public._late_overtime_total(p_project_id, p_worker_name, p_date), p_reason
-    );
+    v_total := public._late_overtime_total(p_project_id, p_worker_name, p_date);
+    SELECT o.requested_hours INTO v_requested FROM public."OvertimeApprovals" o
+     WHERE o.project_id = p_project_id AND o.worker_name = p_worker_name AND o.date = p_date;
+    v_found := FOUND;
+    IF (v_found AND v_requested IS DISTINCT FROM v_total) OR (NOT v_found AND v_total > 0) THEN
+      PERFORM public._sync_overtime_approval_from_records(p_project_id, p_worker_name, p_date, p_reason);
+    ELSIF v_found THEN
+      -- 承認が要る時間は同じ。早出の内訳だけ合わせる（版は進めない）
+      UPDATE public."OvertimeApprovals" o
+         SET requested_early_hours = LEAST(public._unapproved_early_total(p_project_id, p_worker_name, p_date), o.requested_hours)
+       WHERE o.project_id = p_project_id AND o.worker_name = p_worker_name AND o.date = p_date
+         AND o.requested_early_hours IS DISTINCT FROM
+             LEAST(public._unapproved_early_total(p_project_id, p_worker_name, p_date), o.requested_hours);
+    END IF;
   END IF;
 
   IF p_allowance THEN
@@ -95,7 +113,6 @@ AS $function$
 DECLARE
   v_old public."TaskRecords"%ROWTYPE;
   v_new public."TaskRecords"%ROWTYPE;
-  v_late numeric;
   v_reason text;
   v_moved boolean;
 BEGIN
@@ -136,8 +153,6 @@ BEGIN
     RAISE EXCEPTION '同じ作業員・日付・作業項目・開始時刻の日報が既にあります。' USING ERRCODE = '23505';
   END;
 
-  -- 動かした行の残業（早出を除く）と作業手当
-  v_late := GREATEST(COALESCE(v_old.overtime_hours, 0) - COALESCE(v_old.early_overtime_hours, 0), 0);
   v_moved := v_old.worker_name IS DISTINCT FROM v_new.worker_name OR v_old.date IS DISTINCT FROM v_new.date;
 
   IF v_moved THEN
@@ -149,10 +164,10 @@ BEGIN
     END IF;
     -- 変更前（行が抜けた側）
     PERFORM public._sync_task_record_approvals(
-      v_old.project_id, v_old.worker_name, v_old.date, v_late > 0, COALESCE(v_old.work_allowance, false), NULL);
+      v_old.project_id, v_old.worker_name, v_old.date, true, COALESCE(v_old.work_allowance, false), NULL);
     -- 変更後（行が入った側）
     PERFORM public._sync_task_record_approvals(
-      v_new.project_id, v_new.worker_name, v_new.date, v_late > 0, COALESCE(v_new.work_allowance, false), v_reason);
+      v_new.project_id, v_new.worker_name, v_new.date, true, COALESCE(v_new.work_allowance, false), v_reason);
   ELSIF v_old.project_task_id IS DISTINCT FROM v_new.project_task_id AND COALESCE(v_new.work_allowance, false) THEN
     -- 作業項目だけ変えた: 残業の合計は変わらない。作業手当の作業項目の名前だけ変わる
     PERFORM public._sync_task_record_approvals(
@@ -185,9 +200,7 @@ BEGIN
   END IF;
 
   PERFORM public._sync_task_record_approvals(
-    v_old.project_id, v_old.worker_name, v_old.date,
-    GREATEST(COALESCE(v_old.overtime_hours, 0) - COALESCE(v_old.early_overtime_hours, 0), 0) > 0,
-    COALESCE(v_old.work_allowance, false), NULL);
+    v_old.project_id, v_old.worker_name, v_old.date, true, COALESCE(v_old.work_allowance, false), NULL);
 END;
 $function$;
 
