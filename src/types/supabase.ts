@@ -2829,6 +2829,11 @@ export type Database = {
           isSetofReturn: false
         }
       }
+      admin_delete_task_record: { Args: { p_id: number }; Returns: undefined }
+      admin_update_task_record: {
+        Args: { p_changes: Json; p_id: number }
+        Returns: Json
+      }
       approve_estimate: { Args: { p_estimate_id: number }; Returns: undefined }
       approve_overtime: {
         Args: {

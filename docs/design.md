@@ -88,7 +88,7 @@ AdminApp
 ├── ダッシュボード (DashboardTab)
 │   └── プロジェクト別カンバン + 原価サマリー
 ├── 入力 (InputTab)
-│   ├── 工種タスク別作業記録
+│   ├── 工種タスク別作業記録（日報の更新・削除は RPC `admin_update_task_record` / `admin_delete_task_record`。承認申請も同期する）
 │   └── 協力業者記録
 ├── マスタ (MasterTab)
 │   └── 工種・目標工数・金額・工期設定
@@ -498,6 +498,11 @@ window.addEventListener('beforeunload', (e) => {
   - 適用開始日より前の日報と、適用開始日が未設定の間は、08:00 より前はすべて承認不要
 - **残業**（終業後）と承認が必要な早出は、職長の承認が必要（`OvertimeApprovals` に合算して起票。`requested_early_hours` にうち早出を持つ）
   - 現場管理者（`Projects.site_manager_1〜4_worker_id`）を入れた現場では、管理者 1〜4 番目の人の申請は管理者 1 番目が承認し、職長は承認できない（1 番目の人は自己承認）。それ以外の人の申請は職長が承認する。事務・管理者はどちらも承認できる。振り分けは承認する時点の設定で、申請者名（`worker_name`）で決まる（`docs/specs/site-manager-overtime-approval.md`）
+- 承認申請（`OvertimeApprovals` / `WorkAllowanceApprovals`、作業員×日付×現場で 1 行）は、日報を書き換える DB 関数が同じトランザクションで日報に合わせる。作業員画面は `save_daily_report`、管理画面の「実績入力」は `admin_update_task_record` / `admin_delete_task_record`（office・admin のみ。マイグレーション `20261210000000_admin_task_record_rpcs.sql`）。
+  - 時間外の申請は `_sync_overtime_approval_from_records`（保存済みの日報と出発時間から承認が要る時間と早出の内訳を求める）で合わせる。実績入力で日付・作業員を変えると、変更前と変更後の両方で合わせる。申請が要らなくなれば消え、承認済みでも時間が変われば承認待ちに戻る。移した先には新しく承認待ちが立つ（承認は引き継がない）。作業項目だけ変えると作業手当の作業項目名が変わる。
+  - 承認が要る時間が変わらないとき（時間数・備考だけの変更など）は時間外の申請に触れない（版を進めない）。作業手当の無い行の変更では作業手当の申請に触れない。
+  - `save_daily_report` は同期に失敗しても日報を保存するが、実績入力は日報ごと取り消して画面を元に戻す。
+  - DB の回帰テスト: `python scripts/test-admin-task-record-db.py --port 55432`（localhost の別クラスタに使い捨ての DB を作る）。
 - 作業員は日ごとに休憩の長さを縮められる（`WorkerDailyBreakSettings`。休憩の時刻は動かさない）。日報を送るたびに保存され、保存が無い日はその季節の標準の長さを使う。
   - 規則の変更で季節が変わった日（2026年11月）に旧規則の季節の標準の長さ（15分・60分・15分）が残っていれば、新しい季節の標準の長さに読み替える（`resolveSavedBreakDurations`）。
 - 保存済みの日報（`TaskRecords.hours` / `overtime_hours`）は保存時の値のまま。季節の規則を変えても自動では計算し直さず、作業員画面で編集して保存し直したときに計算し直す。

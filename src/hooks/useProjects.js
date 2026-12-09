@@ -488,7 +488,8 @@ export function useProjects({ projects, setProjects, activeProjectId, setActiveP
     };
 
     const removeRecord = async (recordId) => {
-        const ok = await confirmSaved(supabase.from('TaskRecords').delete().eq('id', recordId), '日報の削除');
+        // 承認申請（残業・作業手当）を同じトランザクションで合わせるため、DB 関数で消す
+        const ok = await confirmSaved(supabase.rpc('admin_delete_task_record', { p_id: recordId }), '日報の削除');
         if (!ok) return;
         updateLayer(p => ({ records: p.records.filter(r => r.id !== recordId) }));
     };
@@ -501,8 +502,9 @@ export function useProjects({ projects, setProjects, activeProjectId, setActiveP
 
         const dbFieldMap = { date: 'date', taskId: 'project_task_id', worker: 'worker_name', hours: 'hours', note: 'note' };
         if (dbFieldMap[field]) {
+            // 日付・作業員・作業項目を変えると承認申請（残業・作業手当）の作業員×日付も変わるので、DB 関数で同期する
             await confirmSaved(
-                supabase.from('TaskRecords').update({ [dbFieldMap[field]]: value }).eq('id', recordId),
+                supabase.rpc('admin_update_task_record', { p_id: recordId, p_changes: { [dbFieldMap[field]]: value } }),
                 '日報の保存',
                 () => updateLayer(p => ({
                     records: p.records.map(r => r.id === recordId ? { ...r, [field]: previous } : r)
