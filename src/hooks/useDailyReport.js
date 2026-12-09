@@ -1,6 +1,6 @@
 import { supabase } from '../lib/supabase';
 import { fetchAllPages } from '../lib/fetchAllPages';
-import { isMissingRpcError, isMissingRelationError } from '../utils/supabaseErrors';
+import { isMissingRpcError } from '../utils/supabaseErrors';
 
 /**
  * 作業員アプリ（WorkerApp）の日報データアクセスを一箇所に集約するモジュール。
@@ -34,27 +34,21 @@ export const fetchWorkersDirectoryResult = () =>
 
 /**
  * 全工事案件。金額・顧客・PDF の列を含まない名簿ビュー projects_directory から読む
- * （docs/specs/daily-report-db-hardening.md §4.8 DB-9。作業員は Projects の基表を読めなくなる）。
- * ビューが無い DB（マイグレーション 20261120010000 の適用前）では、従来どおり基表から読む。
+ * （docs/specs/daily-report-db-hardening.md §4.8 DB-9。作業員・閲覧者は Projects の基表を読めない）。
  */
-export const fetchProjectsResult = async () => {
-    const result = await supabase.from('projects_directory').select('*').order('created_at', { ascending: true });
-    if (!isMissingRelationError(result.error)) return result;
-    return supabase.from('Projects').select('*').order('created_at', { ascending: true });
-};
+export const fetchProjectsResult = () =>
+    supabase.from('projects_directory').select('*').order('created_at', { ascending: true });
 
 /**
  * 配置表用: 期間内に日報がある（現場・作業員名・日付）の組。時間・メモは含まない（DB 関数 get_task_record_presence）。
- * 作業員は他の人の日報を直接読めなくなるため（§4.3 DB-2）。関数が無い DB では、従来どおり TaskRecords から読む。
+ * 作業員は他の人の日報を直接読めないため（§4.3 DB-2）。
  * 期間全体が未来なら（終わりが始まりより前）空を返す。
  * @param {string} startStr 'YYYY-MM-DD'
  * @param {string} endStr   'YYYY-MM-DD'（62 日まで）
  */
 export const fetchTaskRecordPresenceResult = async (startStr, endStr) => {
     if (endStr < startStr) return { data: [], error: null };
-    const result = await supabase.rpc('get_task_record_presence', { p_start: startStr, p_end: endStr });
-    if (!isMissingRpcError(result.error)) return result;
-    return supabase.from('TaskRecords').select('project_id, worker_name, date').gte('date', startStr).lte('date', endStr);
+    return supabase.rpc('get_task_record_presence', { p_start: startStr, p_end: endStr });
 };
 
 /** 指定作業員・指定日の全日報レコード（現場を問わない）。 */
@@ -176,22 +170,6 @@ export async function fetchWorkerDailyRecords(workerName, date) {
     return data || [];
 }
 
-/**
- * 作業員・日付単位の休憩設定を保存する。
- * 休憩設定は save_daily_report が日報と同じトランザクションで保存する（payload の break_durations）。
- * これは DB 関数が休憩設定を保存しなかったとき（マイグレーション 20261120010000 の適用前）の予備。
- */
-export async function saveWorkerDailyBreakSettings(workerName, date, breakDurations) {
-    const { data, error } = await supabase.from('WorkerDailyBreakSettings').upsert({
-        worker_name: workerName,
-        date,
-        break_durations: breakDurations,
-        updated_at: new Date().toISOString(),
-    }, { onConflict: 'worker_name,date' }).select().single();
-    if (error) throw error;
-    return data;
-}
-
 // ============================================================
 // 書き込み系
 // ============================================================
@@ -261,15 +239,16 @@ export async function deleteProjectDayRecords({ projectId, workerName, date }) {
  *
  * payload の expected_versions（{ "<record_id>": "<読み込んだときの updated_at>" }）と progress[].expected_progress を送ると、
  * 画面を開いた後に他の人が直していたとき、何も保存せずに競合のエラー（code 'PT409'）になる。
- * break_durations を送ると、休憩設定も同じトランザクションで保存する。
- * （docs/specs/daily-report-db-hardening.md §4.4〜4.7。マイグレーション 20261120010000 の適用前の DB は、これらのキーを無視する）
+ * break_durations を送ると、休憩設定も同じトランザクションで保存する（休憩設定を保存できるのはこの DB 関数だけ）。
+ * 作業員の送信では expected_versions と break_durations が必須（無いと「画面が古い」で止まる。マイグレーション 20261120030000）。
+ * （docs/specs/daily-report-db-hardening.md §4.4〜4.7）
  *
  * @param {object} payload save_daily_report の p_payload（キーは DB 関数のコメント参照）
  * @returns {Promise<{ insertedIds: number[], remapped: { old_id: number, new_id: number }[],
  *   approvalSyncFailed: boolean, breakSaved: boolean, versions: Record<string, string>|null }>}
- *   insertedIds は payload.inserts と同じ順。remapped は「更新対象が消えていたので追加し直した」行（版を送らなかったときだけ起きる）。
- *   breakSaved は休憩設定を保存したか（false なら DB が古いので、呼び出し側で saveWorkerDailyBreakSettings を呼ぶ）。
- *   versions は保存後のこの作業員・この日の全行の版（DB が古ければ null）。
+ *   insertedIds は payload.inserts と同じ順。remapped は「更新対象が消えていたので追加し直した」行（版の分からない行だけ起きる）。
+ *   breakSaved は休憩設定を保存したか（break_durations を送れば true）。
+ *   versions は保存後のこの作業員・この日の全行の版。
  */
 export async function saveDailyReport(payload) {
     const { data, error } = await supabase.rpc('save_daily_report', { p_payload: payload });
