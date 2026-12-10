@@ -2227,7 +2227,6 @@ const EstimateEditor = ({ estimateId: documentId, onBack, onSaved, onStatusChang
                   onMoveRow={moveRow}
                   onPasteTsv={pasteTsv}
                   onSetRowLink={setRowLink}
-                noLabelOf={linkSymbolOf}
                   noLabelOf={linkSymbolOf}
                   {...selectionPropsFor(sheet.id)}
                   {...cellRangePropsFor(sheet.id)}
