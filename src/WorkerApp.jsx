@@ -25,6 +25,7 @@ import TimePresetButtons from './components/worker/TimePresetButtons';
 import { latestEndTime, presetTargetSlot } from './components/worker/timePresets';
 import DayLeaveSection from './components/worker/DayLeaveSection';
 import { useAuth } from './hooks/useAuth';
+import { useElementHeight } from './hooks/useElementHeight';
 import LoginScreen from './components/auth/LoginScreen';
 import ResetPasswordScreen from './components/auth/ResetPasswordScreen';
 import { useToast } from './components/Toast';
@@ -98,6 +99,8 @@ const WorkerApp = () => {
     // online イベントなど、初回だけ登録するハンドラから現在の作業員名を参照するため
     const loggedInWorkerNameRef = useRef(null);
     const loggedInWorkerIdRef = useRef(null);
+    // 画面の下に固定した送信欄の高さ。完了メッセージなどで高さが変わっても、本文の最後が隠れないよう下を空ける
+    const [submitFooterRef, submitFooterHeight] = useElementHeight();
     useEffect(() => {
         loggedInWorkerNameRef.current = loggedInWorker?.name || null;
         loggedInWorkerIdRef.current = loggedInWorker?.id ?? null;
@@ -1826,7 +1829,8 @@ const WorkerApp = () => {
     };
 
     return (
-        <div className="min-h-screen bg-slate-100 font-sans text-slate-900 pb-24">
+        <div className="min-h-screen bg-slate-100 font-sans text-slate-900 pb-24"
+            style={submitFooterHeight > 0 ? { paddingBottom: submitFooterHeight } : undefined}>
             {/* 青いヘッダーと作業日の切替を1つの固定ブロックにする。
                 ヘッダーのボタンが折り返して高さが変わっても、日付の行がずれたり隠れたりしない */}
             <div className="sticky top-0 z-40 shadow-md">
@@ -2667,7 +2671,7 @@ const WorkerApp = () => {
 
             {/* 送信フッター */}
             {selectedProjectId && tasks.length > 0 && (
-                <div className="fixed bottom-0 left-0 right-0 p-4 bg-gradient-to-t from-slate-100 via-slate-100/90 to-transparent pointer-events-none z-40">
+                <div ref={submitFooterRef} className="fixed bottom-0 left-0 right-0 p-4 bg-gradient-to-t from-slate-100 via-slate-100/90 to-transparent pointer-events-none z-40">
                     <div className="max-w-lg mx-auto flex flex-col gap-2 pointer-events-auto">
                         {saveMessage && <div className="bg-green-600 text-white text-sm font-bold p-3 rounded-xl text-center shadow-lg">{saveMessage}</div>}
                         <SubmitStatusBadge status={submitStatus} />
