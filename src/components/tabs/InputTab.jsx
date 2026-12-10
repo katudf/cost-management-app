@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useRef } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { Edit3, Plus, Trash2, Filter, Grid, List as ListIcon, ChevronLeft, ChevronRight, AlertTriangle, Download } from 'lucide-react';
 import { useToast } from '../../components/Toast';
 import { useConfirm } from '../../components/ConfirmProvider';
@@ -30,19 +30,25 @@ const InputTab = ({
     const subcontractorList = subcontractorOps?.subcontractors || [];
     const refreshSubcontracts = subcontractorOps?.refreshProjectSubcontracts;
 
-    // 記録の追加・会社の変更では、DB のトリガーが暫定契約の作成と単価のコピーを行う。契約と記録を取り直して画面に反映する
     // 協力業者の表の順番。現場を開いたときに日付の昇順で並べ、そのあとは順番を保つ
     // （日付を書き換えても行は動かさない。「業者1件追加」の行は最下行に足す。utils/subcontractorRecordOrder.js）
-    const subRecordOrderRef = useRef({ projectId: null, ids: null });
-    const orderedSubcontractorRecords = useMemo(() => {
-        const prev = subRecordOrderRef.current;
-        const { records, ids } = keepSubcontractorRecordOrder(
+    // 表示した順番は描画のあと（useEffect）で覚え、次の描画で前回の順番として使う
+    const [subRecordOrder, setSubRecordOrder] = useState({ projectId: null, ids: null });
+    const { records: orderedSubcontractorRecords, ids: orderedSubcontractorIds } = useMemo(
+        () => keepSubcontractorRecordOrder(
             activeProject.subcontractors,
-            prev.projectId === activeProject.id ? prev.ids : null,
-        );
-        subRecordOrderRef.current = { projectId: activeProject.id, ids };
-        return records;
-    }, [activeProject.id, activeProject.subcontractors]);
+            subRecordOrder.projectId === activeProject.id ? subRecordOrder.ids : null,
+        ),
+        [activeProject.id, activeProject.subcontractors, subRecordOrder],
+    );
+    const orderedSubcontractorKey = orderedSubcontractorIds.join(',');
+    useEffect(() => {
+        setSubRecordOrder(prev => (
+            prev.projectId === activeProject.id && (prev.ids || []).join(',') === orderedSubcontractorKey
+                ? prev
+                : { projectId: activeProject.id, ids: orderedSubcontractorKey ? orderedSubcontractorKey.split(',') : [] }
+        ));
+    }, [activeProject.id, orderedSubcontractorKey]);
     // 協力業者の欄を離れたときに保存する。空・不正な値は元に戻し、同じ値なら保存しない。
     // 保存に失敗したら欄の表示も元に戻す（保存のたびにトリガーが単価を入れ直すため、途中の値は送らない）
     const commitSubcontractorField = async (input, record, field, value, { allowEmpty = false } = {}) => {
@@ -55,6 +61,9 @@ const InputTab = ({
         // 日付を変えると、DB のトリガーがその日に合う契約の単価を入れ直すので、記録を読み直す
         if (field === 'date') await refreshSubcontracts?.(activeProject.id);
     };
+    // Enter キーでも欄の入力を確定する（欄を離れたときと同じく onBlur で保存される）
+    const blurOnEnter = (e) => { if (e.key === 'Enter') e.currentTarget.blur(); };
+    // 記録の追加・会社の変更では、DB のトリガーが暫定契約の作成と単価のコピーを行う。契約と記録を取り直して画面に反映する
     const handleAddSubcontractorRecord = async () => {
         await addSubcontractorRecord();
         await refreshSubcontracts?.(activeProject.id);
@@ -519,6 +528,7 @@ const InputTab = ({
                                         aria-label="日付"
                                         className="border border-orange-200 rounded p-1 w-full text-xs font-bold outline-none focus:border-orange-400"
                                         onBlur={(e) => commitSubcontractorField(e.target, r, 'date', e.target.value || null)}
+                                        onKeyDown={blurOnEnter}
                                     />
                                 </td>
                                 <td className="p-2">
@@ -550,6 +560,7 @@ const InputTab = ({
                                             const n = e.target.value === '' ? NaN : Number(e.target.value);
                                             commitSubcontractorField(e.target, r, 'worker_count', Number.isFinite(n) && n > 0 ? n : null);
                                         }}
+                                        onKeyDown={blurOnEnter}
                                     />
                                 </td>
                                 <td className="p-2">
@@ -561,6 +572,7 @@ const InputTab = ({
                                         aria-label="入力者"
                                         className="border border-orange-200 rounded p-1 w-full text-xs outline-none focus:border-orange-400"
                                         onBlur={(e) => commitSubcontractorField(e.target, r, 'worker_name', e.target.value, { allowEmpty: true })}
+                                        onKeyDown={blurOnEnter}
                                     />
                                 </td>
                                 <td className="p-2 text-center">

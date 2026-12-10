@@ -15,7 +15,7 @@ const DashboardTab = ({
             {/* 全体の予測損益サマリーを表示 */}
             <div className="mb-8 grid grid-cols-1 md:grid-cols-3 gap-4">
                 <div className={`p-6 rounded-2xl border-2 flex flex-col justify-center transition-all shadow-lg ${summaryData.totalPredictedProfitLoss >= 0 ? 'bg-green-50 border-green-200' : 'bg-red-50 border-red-200 animate-pulse'}`}>
-                    <div className="text-xs font-bold text-slate-500 mb-1 uppercase tracking-wider">現場全体の予測粗利</div>
+                    <div className="text-xs font-bold text-slate-500 mb-1 uppercase tracking-wider">現場全体の予測損益</div>
                     <div className={`text-3xl font-black flex items-center gap-2 ${summaryData.totalPredictedProfitLoss >= 0 ? 'text-green-600' : 'text-red-600'}`}>
                         {summaryData.totalPredictedProfitLoss >= 0 ? <TrendingUp size={32} /> : <TrendingDown size={32} />}
                         ¥{Math.abs(Math.round(summaryData.totalPredictedProfitLoss)).toLocaleString()}
@@ -68,7 +68,7 @@ const DashboardTab = ({
                             <th className="p-4 font-bold">目標/実績</th>
                             <th className="p-4 font-bold w-40">進捗</th>
                             <th className="p-4 font-bold text-center">工数差異</th>
-                            <th className="p-4 font-bold text-right">項目別予測粗利</th>
+                            <th className="p-4 font-bold text-right">項目別予測損益</th>
                         </tr>
                     </thead>
                     <tbody>

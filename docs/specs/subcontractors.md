@@ -4,7 +4,7 @@
 
 ## 1. 背景と目的
 
-現状、下請け会社（㈲菊池塗装工業所・㈲藤澤塗装）は次のように暫定運用されている。
+現状、下請け会社（2社）は次のように暫定運用されている。
 
 - `Workers` の 1 行として登録し、配置表（`Assignments.workerId`）に出している（工程表で配置を可視化するため）。
 - 日報の人数は、職長が `WorkerApp` で会社名を自由記述し、人数を入力して `SubcontractorRecords` に保存している。単価は 0 で保存され、管理者が後から入れる。
@@ -45,7 +45,7 @@
 |--------|----|------|
 | id | int8 PK | |
 | created_at | timestamptz | |
-| name | text NOT NULL UNIQUE | 会社名（例: ㈲菊池塗装工業所） |
+| name | text NOT NULL UNIQUE | 会社名（例: ㈲○○塗装） |
 | standard_unit_price | numeric NOT NULL DEFAULT 0 | 標準単価（円/人工） |
 | show_in_assignment | bool NOT NULL DEFAULT true | 配置表に表示するか |
 | active | bool NOT NULL DEFAULT true | 取引停止後は false |
@@ -135,7 +135,7 @@
 
 1 回限りの SQL（`supabase/migrations/` に置く）。
 
-1. `Workers` の下請け行（㈲菊池塗装工業所・㈲藤澤塗装）から `Subcontractors` を作り、その `Workers` 行の `subcontractor_id` に紐づける。`Assignments` の付け替えは不要（配置はそのまま動く）。旧 `Workers` 行は削除しないので、配置が二重に出る問題もない。
+1. `Workers` の下請け行（2社）から `Subcontractors` を作り、その `Workers` 行の `subcontractor_id` に紐づける。`Assignments` の付け替えは不要（配置はそのまま動く）。旧 `Workers` 行は削除しないので、配置が二重に出る問題もない。
 2. `SubcontractorRecords.company_name` を名寄せし `subcontractor_id` を埋める。一致しないものは NULL のまま残し、管理画面に「未紐づけ」として表示する。名寄せの規則（㈲／有限会社、全角半角の揺れ）は実装時に書く。
 3. 既存の記録には、現場×会社ごとに常用契約を 1 件作る（単価の決め方は §9）。`needs_review = true`。請負は、管理者が後から登録する。
 

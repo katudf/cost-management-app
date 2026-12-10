@@ -100,7 +100,7 @@ AdminApp
 │   └── 現場名の右に「人工」列（消化人工/目標人工。日付見出しを押すとその日時点に切替。目標はセルをクリックして入力。下記「人工の表示」参照。Excel出力にも載る）
 ├── 日報 (DailyReportTab)
 │   └── 従業員別の就労日報出力（PDF/Excel）と、各作業員の日報編集画面へのリンク（残業・作業手当の承認は作業員画面で職長が行う。現場管理者の残業は現場管理者 1 番目が承認する）
-├── 見積 (EstimateList → EstimateEditor)
+├── 見積 (EstimateList ⇄ EstimateEditor)
 │   ├── 見積一覧・検索・複製
 │   ├── 見積書作成（明細・小計・諸経費）
 │   ├── PDF出力 / Excel取込
@@ -347,7 +347,7 @@ App.jsx  ─ ErrorBoundary → AuthProvider → 各アプリ
 │   ├── AssignmentChartTab
 │   │   └── assignment/ (ProjectBarRow, WorkerRow, AssignmentPopup,
 │   │                    EditColorPopup, EditHolidayPopup)
-│   ├── EstimateList → estimate-editor/EstimateEditor → EstimatePDF
+│   ├── EstimateList ⇄ estimate-editor/EstimateEditor（見積タブで一覧と編集を切り替える。どちらも EstimatePDF を使う）
 │   │   └── estimate/ (EstimateApprovalModal, EstimateSubmitModal,
 │   │                  EstimateLostReasonModal, CustomerResolveModal,
 │   │                  ImportItemsModal)

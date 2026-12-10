@@ -735,7 +735,7 @@ const AssignmentChartTab = ({ projects, workers, allProjectsSummary, setActiveTa
                             <span className="font-bold">{hoverProjectStats.data.totalActual}h / {hoverProjectStats.data.totalTarget}h</span>
                         </div>
                         <div className="flex justify-between items-center">
-                            <span className="text-slate-400">予測粗利:</span>
+                            <span className="text-slate-400">予測損益:</span>
                             <span className={`font-bold ${hoverProjectStats.data.predictedProfitLoss >= 0 ? 'text-green-400' : 'text-red-400'}`}>
                                 ¥{Math.abs(Math.round(hoverProjectStats.data.predictedProfitLoss || 0)).toLocaleString()}
                             </span>

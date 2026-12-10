@@ -78,7 +78,7 @@
 | P0-3 | ✅（2026-12-10。`.github/workflows/ci.yml`・`anon-probe.yml`。nightly は GitHub の Secrets 登録後に動く。関数の一覧は `scripts/check-definer-functions.mjs` が抜き出し、`scripts/security-definer-functions.json` の確認済み一覧と突き合わせる。呼んだだけでデータが変わる RPC は本番では呼ばず、`scripts/check-anon-revokes.mjs` がマイグレーションの REVOKE で確かめる。jsx-a11y の警告は158件（ラベルと入力欄の関連付けが100件など）で、アイコンボタンの警告は0件）CI（GitHub Actions）：vitest・`vite build`・バンドルサイズの上限確認。jsx-a11y は警告として載せる。anon probe は nightly で回し、関数の一覧はマイグレーションから自動で抜き出す | T-3, U-9 | S〜M | PR ごとに CI が回る |
 | P0-4 | ✅（2026-12-10）未使用コードの削除（`components/estimate/` の3部品 1,707行、`utils/estimateDraft.js`、`ExcelSheet.jsx`）。※ `src/layout_react.json` は `utils/excelExportUtils.js` の Excel 出力とそのテストが使っているため残す | T-6, U-11 | S | build とテストが通る |
 | P0-5 | ✅（2026-12-10）アイコンボタン15件にラベルを付ける（`InputTab.jsx` 193/195/366/416/435、`CertificationManager.jsx` 337/369/434、`HolidayCalendar.jsx` 197/204、`CompanyInfoSettings.jsx` 158/191、`AssignmentPopup.jsx` 133/167、`Toast.jsx` 81） | U-9 | S | jsx-a11y の該当警告が0件 |
-| P0-6 | ドキュメントの食い違いの一括修正（付録A） | F-12, B-12 | S | |
+| P0-6 | ✅（2026-12-10）ドキュメントの食い違いの一括修正（付録A） | F-12, B-12 | S | |
 
 ### フェーズ1：日報の取りこぼしを無くす（2027-01〜02）
 
@@ -191,4 +191,4 @@
 | role-overview | 単価「÷4,375円」、名前をリストから選んでログイン | 既定は 3,500円、個人ログインに移行済み（2026-12-10 に P0-6 で解消） |
 | worker-manual:64-65 | 送信ボタンは「今日の実績を送信」 | 「実績を送信」。完了の文言も違う（2026-12-10 に P0-6 で解消） |
 | worker-daily-report-refactor.md §6 | U-1（承認待ちの常時表示）は未実装 | 実装済み（`WorkerApp.jsx:2351-2381`）。ただし一部だけ：「本日サマリー」に承認待ち件数を出すが、職長の承認待ちは職長を務める現場を選んでいるときしか数えない（現場管理者の分は常に数える）。spec の U-1 を「一部実装」に直した（2026-12-10 に P0-6 で解消） |
-| 画面の用語 | 「予測粗利」と「予測損益」 | 混在しており、中身はどちらも労務差異（文書側では直さない。表示文言の変更が要るため P2-3 で扱う） |
+| 画面の用語 | 「予測粗利」と「予測損益」 | 混在しており、中身はどちらも労務差異。2026-12-10 に管理画面（ダッシュボード・配置表のツールチップ）と admin-manual・role-overview・assignment-chart-manual を、計算コード（projectUtils.js）と同じ「予測損益」にそろえた（P0-6 で解消）。作業員画面の職長向け表示（WorkerApp.jsx）は P2-3 で工数差異・残り人工に置き換えるので「予測粗利」のまま |
