@@ -21,7 +21,7 @@
 | [`estimate-workflow.md`](specs/estimate-workflow.md) | 見積書の承認ワークフローと既知課題 |
 | [`login-id.md`](specs/login-id.md) | 独自ログインIDへの切り替え設計（フェーズ1公開済み） |
 | [`worker-login.md`](specs/worker-login.md) | 作業員の個人ログイン（共有アカウント＋名前選択の廃止）設計（フェーズA本番反映済み・フェーズBの3・4が残り） |
-| [`subcontractors.md`](specs/subcontractors.md) | 下請け会社の正式管理（会社マスタ・常用/請負契約・原価・配置表）設計（A・B・C本番適用済み。既存記録の紐づけが残り） |
+| [`subcontractors.md`](specs/subcontractors.md) | 下請け会社の正式管理（会社マスタ・常用/請負契約・原価・配置表）設計（A・B・C本番適用済み。既存記録の紐づけも 2026-12-10 に完了） |
 | [`worker-daily-report-refactor.md`](specs/worker-daily-report-refactor.md) | 作業員日報画面（WorkerApp.jsx）のリファクタリング設計と、先に直す不具合・UI改善候補・DB側の課題（フェーズ0.5の不具合修正済み・分割は未着手） |
 | [`early-overtime-travel.md`](specs/early-overtime-travel.md) | 早出の扱い（遠方現場の出発時間・現場環境の作業開始可能時刻・条件外の早出の承認・新しい日報様式）設計（本番反映済み・2026-12-01 から適用） |
 | [`site-manager-overtime-approval.md`](specs/site-manager-overtime-approval.md) | 現場管理者による残業承認の分離（工事基本設定に現場管理者4枠、管理側と作業員側で承認者を分ける）設計（実装済み・DB は本番適用済み・画面は本番公開済み） |

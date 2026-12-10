@@ -5,10 +5,10 @@
 建設業向けの工事原価管理Webアプリ。Supabase (PostgreSQL) をバックエンドに、React + Vite で構築したSPA。
 - **管理者画面** (`AdminApp.jsx`): 原価・見積・作業員・工程管理（認証必須）
 - **作業員画面** (`WorkerApp.jsx`): 日報入力（スマホ対応、認証必須）
-- **工程表閲覧** (`ScheduleViewApp.jsx`): 読み取り専用（認証なし）
-- **在庫管理** (`InventoryApp.jsx`): 資材の在庫・入出庫（認証なし）
+- **工程表閲覧** (`ScheduleViewApp.jsx`): 読み取り専用（ログイン、または共有キー付きURLで閲覧）
+- **在庫管理** (`InventoryApp.jsx`): 資材の在庫数の管理（入出庫の履歴は持たず、数量を直接更新する。認証必須）
 - URL クエリパラメータ `?mode=worker|schedule|inventory` で画面切替（`App.jsx`）
-- PWA用に `worker.html` / `inventory.html` の専用エントリーポイントあり（パスでもモード判定）
+- PWA用に `worker.html` / `inventory.html` / `schedule.html` の専用エントリーポイントあり（パスでもモード判定。`?mode=schedule` は `schedule.html` へ転送される）
 
 詳細: [`docs/design.md`](docs/design.md)（設計・アーキテクチャ全般） / [`docs/README.md`](docs/README.md)（ドキュメント一覧）
 
@@ -54,12 +54,12 @@ src/
 │   ├── useAuth.jsx            # 認証セッション・ロール判定
 │   ├── useProjects.js         # プロジェクトCRUD
 │   ├── useWorkers.js          # 作業員CRUD
-│   └── useInventory.js        # 在庫・入出庫
+│   └── useInventory.js        # 在庫・倉庫
 ├── utils/
 │   ├── constants.js           # 定数（PROJECT_STATUS, ESTIMATE_STATUS, ITEM_TYPE等）
 │   ├── workTimeUtils.ts       # 人工・労働時間計算
 │   └── projectUtils.js        # 原価集計
-├── types/index.ts             # 共通型定義（TypeScript段階移行中）
+├── types/supabase.ts          # DBの型定義（自動生成。TypeScript段階移行中）
 ├── estimate-editor/EstimateEditor.jsx  # 見積書WYSIWYGエディタ（大きなファイル）
 ├── supabaseEstimates.js       # 見積DB操作（ソフト削除・復元含む）
 └── lib/supabase.js            # Supabaseクライアント
@@ -72,7 +72,7 @@ src/
 
 ### Supabase呼び出し
 - UIコンポーネントから直接 `supabase.from()` を呼ばない
-- 必ず `src/hooks/` のモジュール（`useDailyReport.js` のようにフックではなく関数をまとめたものもある）、`src/lib/` の承認申請モジュール（`overtimeApprovals.js` / `workAllowanceApprovals.js`）、または `supabaseEstimates.js` を経由する
+- 必ず `src/hooks/` のモジュール（`useDailyReport.js` のようにフックではなく関数をまとめたものもある）、`src/lib/` の承認申請モジュール（`overtimeApprovals.js` / `workAllowanceApprovals.js` / `approvalNotices.js`）、`src/features/` の機能別モジュール（`paint/supabasePaint.js` / `lineworks/lineworksNotify.js` / `scheduleShare/scheduleShareApi.js`）、または `supabaseEstimates.js` を経由する
 
 ### 削除確認
 - `window.confirm()` / `window.prompt()` は使用禁止

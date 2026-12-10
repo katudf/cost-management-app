@@ -74,8 +74,8 @@
 | # | 項目 | 元ID | 規模 | 完了の条件 |
 |---|------|------|------|------------|
 | P0-1 | ✅（2026-12-08）本番の状態を照会し、`docs/specs/RELEASES.md`（マイグレーション名／本番適用日／画面公開日／残作業）を作る | T-2, B-1 | S | 各 spec と `docs/README.md` の状態欄が台帳と一致している |
-| P0-2 | 残りの片付け（2026-12-08 の照会でマイグレーションは全件適用済みと確定。残りは `specs/RELEASES.md` §2・§3）：**下請け C（画面の切り替え→数日後にポリシー撤去）を最優先**、既存の協力業者記録 5 件の紐づけ、`feat/daily-report-f2` のマージ、`fix/admin-record-approval-sync` の版番号の振り直しとマージ、古いブランチの整理 | B-1 | S〜M | 台帳の残作業が0件、または理由付きの保留になっている |
-| P0-3 | CI（GitHub Actions）：vitest・`vite build`・バンドルサイズの上限確認。jsx-a11y は警告として載せる。anon probe は nightly で回し、関数の一覧はマイグレーションから自動で抜き出す | T-3, U-9 | S〜M | PR ごとに CI が回る |
+| P0-2 | ✅（2026-12-10。ローカルの取り込み済みブランチ12本を削除。worktree で使用中の2本と GitHub 上の取り込み済みブランチ14本は残っている）残りの片付け（2026-12-08 の照会でマイグレーションは全件適用済みと確定。残りは `specs/RELEASES.md` §2・§3）：**下請け C（画面の切り替え→数日後にポリシー撤去）を最優先**、既存の協力業者記録 5 件の紐づけ、`feat/daily-report-f2` のマージ、`fix/admin-record-approval-sync` の版番号の振り直しとマージ、古いブランチの整理 | B-1 | S〜M | 台帳の残作業が0件、または理由付きの保留になっている |
+| P0-3 | ✅（2026-12-10。`.github/workflows/ci.yml`・`anon-probe.yml`。nightly は GitHub の Secrets 登録後に動く。関数の一覧は `scripts/check-definer-functions.mjs` が抜き出し、`scripts/security-definer-functions.json` の確認済み一覧と突き合わせる。呼んだだけでデータが変わる RPC は本番では呼ばず、`scripts/check-anon-revokes.mjs` がマイグレーションの REVOKE で確かめる。jsx-a11y の警告は158件（ラベルと入力欄の関連付けが100件など）で、アイコンボタンの警告は0件）CI（GitHub Actions）：vitest・`vite build`・バンドルサイズの上限確認。jsx-a11y は警告として載せる。anon probe は nightly で回し、関数の一覧はマイグレーションから自動で抜き出す | T-3, U-9 | S〜M | PR ごとに CI が回る |
 | P0-4 | ✅（2026-12-10）未使用コードの削除（`components/estimate/` の3部品 1,707行、`utils/estimateDraft.js`、`ExcelSheet.jsx`）。※ `src/layout_react.json` は `utils/excelExportUtils.js` の Excel 出力とそのテストが使っているため残す | T-6, U-11 | S | build とテストが通る |
 | P0-5 | ✅（2026-12-10）アイコンボタン15件にラベルを付ける（`InputTab.jsx` 193/195/366/416/435、`CertificationManager.jsx` 337/369/434、`HolidayCalendar.jsx` 197/204、`CompanyInfoSettings.jsx` 158/191、`AssignmentPopup.jsx` 133/167、`Toast.jsx` 81） | U-9 | S | jsx-a11y の該当警告が0件 |
 | P0-6 | ドキュメントの食い違いの一括修正（付録A） | F-12, B-12 | S | |
@@ -163,32 +163,32 @@
 
 | 文書 | 記述 | 実際 |
 |------|------|------|
-| CLAUDE.md・design.md:50,76,160 | 在庫管理・工程表閲覧は「認証なし」 | 在庫はログイン必須で RLS もスタッフ限定（`InventoryApp.jsx:215`）。工程表はログインか共有キー（`ScheduleViewApp.jsx:150`） |
-| CLAUDE.md | 在庫管理は「資材の在庫・入出庫」 | 入出庫の履歴は無く、数量を直接書き換えるだけ（`useInventory.js:103-107`） |
-| CLAUDE.md・design.md:702 | `src/types/index.ts`（共通型定義） | 存在しない（`src/types/` は `supabase.ts` のみ） |
+| CLAUDE.md・design.md:50,76,160 | 在庫管理・工程表閲覧は「認証なし」 | 在庫はログイン必須で RLS もスタッフ限定（`InventoryApp.jsx:215`）。工程表はログインか共有キー（`ScheduleViewApp.jsx:150`）（2026-12-10 に P0-6 で解消） |
+| CLAUDE.md | 在庫管理は「資材の在庫・入出庫」 | 入出庫の履歴は無く、数量を直接書き換えるだけ（`useInventory.js:103-107`）（2026-12-10 に P0-6 で解消） |
+| CLAUDE.md・design.md:702 | `src/types/index.ts`（共通型定義） | 存在しない（`src/types/` は `supabase.ts` のみ）（2026-12-10 に P0-6 で解消） |
 | CLAUDE.md | `components/estimate/`＝見積フォームの分割コンポーネント | 3部品（1,707行）はどこからも import されていない（2026-12-10 に削除し、CLAUDE.md も直した） |
-| CLAUDE.md の Supabase 呼び出し規約 | 経由先は hooks・lib の承認モジュール・supabaseEstimates.js | `src/features/`（paint・lineworks・scheduleShare）も Supabase を呼んでいる |
-| design.md §4・§5・§9、estimate-workflow.md | `EstimateForm.jsx`、`ImportModal.jsx` | 存在しない。見積は `estimate-editor/EstimateEditor.jsx` |
-| design.md §2 | タブ構成（入力・マスタ・購買台帳がトップのタブ） | 入力・マスタは工事詳細のサブタブ、仕入帳はデータベースタブの中。塗料DBの記載が無い |
-| design.md §3 | TaskRecords の列は task_id / worker_id | database.md では project_task_id / worker_name |
-| design.md のマイグレーション名 | 20260707000000 / 20260716000000 / 20260721000000 | 実ファイルは 20260707060352 / 20260715232753 / 20260721031313 |
-| design.md §8 | utils は副作用禁止 | `stampStorage.js`・`aiOptimizeUtils.js` は Supabase を呼び、`offlineCache.js` は localStorage に書く |
-| design.md §8 | テスト対象は `src/**/*.test.ts` | 大半は .test.js / .test.jsx |
-| design.md の共通部品 | IconButton は aria-label を強制する | IconButton を使っているのは1か所だけ。ラベルの無いアイコンボタンが15件あった（2026-12-10 に P0-5 で解消） |
-| AGENTS.md | テストのベースラインは「2ファイル/26テスト」 | テストファイルは約60本 |
-| docs/README.md | subcontractors は「未実装」、worker-login・lineworks は「本番未反映」 | 各 spec では実装済み、または本番反映済み。`daily-report-db-hardening.md` は一覧に無い |
-| early-overtime-travel.md:4・subcontractors.md:3 | 本番未反映 | 本番から生成した型に、該当する表と列がある（P0-1 で確定させる） |
-| subcontractors.md §13-4 | supabase.ts は未再生成 | 再生成済み |
-| HANDOFF_lineworks_integration.md | 冒頭が「保留中」 | 2026-12-07 に本番での稼働を確認済み |
-| estimate-workflow.md | 2-1・2-3・2-5〜2-8 が課題のまま。案件の連携は「承認時」 | 実装済み。連携は「受注時」 |
-| database.md | estimates の status CHECK が旧値、created_by の参照先が Workers、§7 の RLS が anon 許可、§6 に DROP 済みのテーブル | マイグレーションでいずれも変更済み |
-| admin-manual §1 | アプリのモードは3つ | 在庫を含めて4つ |
-| admin-manual §3 | ナビは「ホーム／工事設定／作業員／配置表／設定／材料」 | 「現場管理／配置表／日報／見積／従業員／データベース／設定」 |
-| admin-manual §3.1・§3.3・§3.6 | カンバンの絞り込み、右側の日報出力、材料タブ | どれも移動または廃止済み |
-| admin-manual §3.2.2 | 協力業者のコストは「支払い累計額」 | 請負は契約金額を全額計上した額 |
-| admin-manual §3.5 | Gemini API キーの設定欄がある | 廃止済み。顧客・自社情報・LINE WORKS・配置表共有・パスワード履歴のサブタブが未記載 |
-| admin-manual:576-584 | 工程表は2週間分、フルネームはタップで確認できる | 28日分・4週間単位。フルネームは title 属性だけで、スマホでは出ない |
-| role-overview | 単価「÷4,375円」、名前をリストから選んでログイン | 既定は 3,500円、個人ログインに移行済み |
-| worker-manual:64-65 | 送信ボタンは「今日の実績を送信」 | 「実績を送信」。完了の文言も違う |
-| worker-daily-report-refactor.md §6 | U-1（承認待ちの常時表示）は未実装 | 実装済み（`WorkerApp.jsx:2351-2381`） |
-| 画面の用語 | 「予測粗利」と「予測損益」 | 混在しており、中身はどちらも労務差異 |
+| CLAUDE.md の Supabase 呼び出し規約 | 経由先は hooks・lib の承認モジュール・supabaseEstimates.js | `src/features/`（paint・lineworks・scheduleShare）も Supabase を呼んでいる（2026-12-10 に P0-6 で解消） |
+| design.md §4・§5・§9、estimate-workflow.md | `EstimateForm.jsx`、`ImportModal.jsx` | 存在しない。見積は `estimate-editor/EstimateEditor.jsx`（2026-12-10 に P0-6 で解消） |
+| design.md §2 | タブ構成（入力・マスタ・購買台帳がトップのタブ） | 入力・マスタは工事詳細のサブタブ、仕入帳はデータベースタブの中。塗料DBの記載が無い（2026-12-10 に P0-6 で解消） |
+| design.md §3 | TaskRecords の列は task_id / worker_id | database.md では project_task_id / worker_name（2026-12-10 に P0-6 で解消） |
+| design.md のマイグレーション名 | 20260707000000 / 20260716000000 / 20260721000000 | 実ファイルは 20260707060352 / 20260715232753 / 20260721031313（2026-12-10 に P0-6 で解消） |
+| design.md §8 | utils は副作用禁止 | `stampStorage.js`・`aiOptimizeUtils.js` は Supabase を呼び、`offlineCache.js` は localStorage に書く（2026-12-10 に P0-6 で解消） |
+| design.md §8 | テスト対象は `src/**/*.test.ts` | 大半は .test.js / .test.jsx（2026-12-10 に P0-6 で解消） |
+| design.md の共通部品 | IconButton は aria-label を強制する | IconButton を使っているのは1か所だけ。ラベルの無いアイコンボタンが15件あった（2026-12-10 に P0-5 で解消）。design.md の IconButton の説明も実態に合わせた（2026-12-10 に P0-6 で解消） |
+| AGENTS.md | テストのベースラインは「2ファイル/26テスト」 | テストファイルは約60本。正確には `npm test` で 62 ファイル / 806 テスト（`src/` 59・`supabase/functions/` 3）（2026-12-10 に P0-6 で解消） |
+| docs/README.md | subcontractors は「未実装」、worker-login・lineworks は「本番未反映」 | 各 spec では実装済み、または本番反映済み。`daily-report-db-hardening.md` は一覧に無い。README は 2026-12-08 に直し済みだった。残っていた subcontractors の「既存記録の紐づけが残り」を直した（2026-12-10 に P0-6 で解消） |
+| early-overtime-travel.md:4・subcontractors.md:3 | 本番未反映 | 本番から生成した型に、該当する表と列がある（P0-1 で確定させる）。2026-12-08 に直し済みだった。subcontractors.md の「紐づけが残り」だけ残っていたので直した（2026-12-10 に P0-6 で解消） |
+| subcontractors.md §13-4 | supabase.ts は未再生成 | 再生成済み。2026-12-08 時点で直し済み（2026-12-10 に P0-6 で確認） |
+| HANDOFF_lineworks_integration.md | 冒頭が「保留中」 | 2026-12-07 に本番での稼働を確認済み。2026-12-08 に冒頭の状態を直し済み（2026-12-10 に P0-6 で確認） |
+| estimate-workflow.md | 2-1・2-3・2-5〜2-8 が課題のまま。案件の連携は「承認時」 | 実装済み。連携は「受注時」（2026-12-10 に P0-6 で解消） |
+| database.md | estimates の status CHECK が旧値、created_by の参照先が Workers、§7 の RLS が anon 許可、§6 に DROP 済みのテーブル | マイグレーションでいずれも変更済み。ただし created_by の参照先は今も Workers（本番から生成した型でも `estimates_created_by_fkey` → Workers）で、記述は正しかった。created_by はアプリから使っておらず、担当者は staff_id → office_staff。database.md・design.md に staff_id などを書き足した（2026-12-10 に P0-6 で解消） |
+| admin-manual §1 | アプリのモードは3つ | 在庫を含めて4つ（2026-12-10 に P0-6 で解消） |
+| admin-manual §3 | ナビは「ホーム／工事設定／作業員／配置表／設定／材料」 | 「現場管理／配置表／日報／見積／従業員／データベース／設定」。2026-12-10 に「協力業者」タブが従業員の後に加わった（2026-12-10 に P0-6 で解消） |
+| admin-manual §3.1・§3.3・§3.6 | カンバンの絞り込み、右側の日報出力、材料タブ | どれも移動または廃止済み（2026-12-10 に P0-6 で解消） |
+| admin-manual §3.2.2 | 協力業者のコストは「支払い累計額」 | 請負は契約金額を全額計上した額（2026-12-10 に P0-6 で解消） |
+| admin-manual §3.5 | Gemini API キーの設定欄がある | 廃止済み。顧客・自社情報・LINE WORKS・配置表共有・パスワード履歴のサブタブが未記載（2026-12-10 に P0-6 で解消） |
+| admin-manual:576-584 | 工程表は2週間分、フルネームはタップで確認できる | 28日分・4週間単位。フルネームは title 属性だけで、スマホでは出ない（2026-12-10 に P0-6 で解消） |
+| role-overview | 単価「÷4,375円」、名前をリストから選んでログイン | 既定は 3,500円、個人ログインに移行済み（2026-12-10 に P0-6 で解消） |
+| worker-manual:64-65 | 送信ボタンは「今日の実績を送信」 | 「実績を送信」。完了の文言も違う（2026-12-10 に P0-6 で解消） |
+| worker-daily-report-refactor.md §6 | U-1（承認待ちの常時表示）は未実装 | 実装済み（`WorkerApp.jsx:2351-2381`）。ただし一部だけ：「本日サマリー」に承認待ち件数を出すが、職長の承認待ちは職長を務める現場を選んでいるときしか数えない（現場管理者の分は常に数える）。spec の U-1 を「一部実装」に直した（2026-12-10 に P0-6 で解消） |
+| 画面の用語 | 「予測粗利」と「予測損益」 | 混在しており、中身はどちらも労務差異（文書側では直さない。表示文言の変更が要るため P2-3 で扱う） |

@@ -204,7 +204,9 @@ CREATE TABLE public.estimates (
   estimate_number text        UNIQUE NOT NULL,   -- 見積番号
   customer_id     int8        NOT NULL REFERENCES public."Customers"(id),
   project_id      int8        REFERENCES public."Projects"(id),
-  created_by      int8        REFERENCES public."Workers"(id),
+  created_by      int8        REFERENCES public."Workers"(id), -- 現在はアプリから使っていない
+  staff_id        int8        REFERENCES public.office_staff(id), -- 見積の担当者（作成者の判定もこれで行う）
+  approver_staff_id int8      REFERENCES public.office_staff(id), -- 承認を依頼された担当者
   title           text        NOT NULL,          -- 件名
   site_location   text,                          -- 現場住所
   work_period     text,                          -- 工期（テキスト）
@@ -212,7 +214,11 @@ CREATE TABLE public.estimates (
   valid_until     date,                          -- 有効期限
   payment_terms   text        NOT NULL DEFAULT '従来通り',   -- 支払条件
   notes           text,                          -- 備考
-  status          text        NOT NULL DEFAULT 'draft' CHECK (status IN ('draft','submitted','accepted','rejected')),
+  status          text        NOT NULL DEFAULT 'draft' CHECK (status IN ('draft','pending','approved','returned','submitted','ordered','lost')),
+  approved_by     text,                          -- 承認者
+  approved_at     timestamptz,                   -- 承認日時
+  returned_reason text,                          -- 差し戻し理由
+  lost_reason     text,                          -- 失注理由
   tax_rate        numeric     NOT NULL DEFAULT 0.10,
   show_fixed_fees bool        NOT NULL DEFAULT true,
   show_net        bool        NOT NULL DEFAULT true,
@@ -372,31 +378,43 @@ GROUP BY e.id, e.estimate_number, e.title, i.id, i.category_symbol, i.name;
 
 ## 6. その他（マスタ・ログ系）
 
-*   **ServiceMaster**: 定型作業の単価マスタ。
-*   **Materials**: 材料マスタ。
-*   **DailyReports**: 日報（総合コメント等）。※現在は TaskRecords が主流。
-*   **MaterialUsageLogs**: 材料の使用記録。
-*   **WorkLogs**: 詳細な作業ログ。
 *   **WorkerCertifications**: 作業員の資格管理。
+
+※ 以前あった ServiceMaster・Materials・DailyReports・MaterialUsageLogs・WorkLogs は、未使用のため削除済み（`20260710053422_phase3_drop_legacy_unused_tables.sql`）。
 
 ---
 
 ## 7. セキュリティ (RLS)
 
-本システムは未ログイン状態（`anon` ロール）でも運用可能なように、以下の通り RLS ポリシーを設定しています。
+未ログイン（`anon` ロール）には権限を与えていません。各テーブルはログイン済み（`authenticated`）のロール（admin / office / worker / viewer）ごとに RLS ポリシーを設定しています。全体は [`security-permissions.md`](security-permissions.md) を参照してください。
 
 ### estimates / estimate_items
-見積書機能に関連するテーブルです。
+見積書機能に関連するテーブルです。admin・office だけが読み書きできます（作業員・閲覧者は不可）。
 
 ```sql
--- 既存の制限の厳しいポリシーを削除
-DROP POLICY IF EXISTS "estimates_all"      ON public.estimates;
-DROP POLICY IF EXISTS "estimate_items_all" ON public.estimate_items;
+-- estimates（コマンド別。SELECT はゴミ箱表示のため削除済みも読める）
+CREATE POLICY estimates_office_select ON estimates
+  FOR SELECT TO authenticated
+  USING (is_admin() OR current_staff_role() = 'office');
 
--- 未ログインユーザー(anon)およびログイン済みユーザー(authenticated)の両方に権限を付与
-CREATE POLICY "estimates_all" ON public.estimates
-  FOR ALL TO anon, authenticated USING (deleted_at IS NULL);
+CREATE POLICY estimates_office_insert ON estimates
+  FOR INSERT TO authenticated
+  WITH CHECK (is_admin() OR current_staff_role() = 'office');
 
-CREATE POLICY "estimate_items_all" ON public.estimate_items
-  FOR ALL TO anon, authenticated USING (true);
+CREATE POLICY estimates_office_update ON estimates
+  FOR UPDATE TO authenticated
+  USING ((is_admin() OR current_staff_role() = 'office') AND deleted_at IS NULL)
+  WITH CHECK (is_admin() OR current_staff_role() = 'office');
+
+CREATE POLICY estimates_office_delete ON estimates
+  FOR DELETE TO authenticated
+  USING ((is_admin() OR current_staff_role() = 'office') AND deleted_at IS NULL);
+
+-- estimate_items
+CREATE POLICY "estimate_items_office_all" ON "estimate_items"
+  FOR ALL TO authenticated
+  USING (is_admin() OR current_staff_role() = 'office')
+  WITH CHECK (is_admin() OR current_staff_role() = 'office');
 ```
+
+（マイグレーション: `20260710002254_phase2_estimates_purchase_projects_rls.sql`、`20260713004858_split_estimates_office_all_policy_by_command.sql`、`20260713005403_fix_estimates_select_policy_block_soft_delete.sql`。復元は RPC `restore_estimate`）

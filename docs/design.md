@@ -32,7 +32,7 @@
 - **現場作業員**: スマートフォン・タブレットからの日報・出退勤入力
 - **管理者**: 複数プロジェクトの原価・工数・見積・工程の統合管理
 - **閲覧者**: 工程表（アサイン状況）の確認
-- **在庫担当**: 塗料・工具などの資材在庫の入出庫管理
+- **在庫担当**: 塗料・工具などの資材の在庫数の管理
 
 ### システム全体構成
 
@@ -47,7 +47,7 @@
 │        │               │                │                │       │
 │  ┌─────▼───────────────▼────────────────▼────────────────▼─────┐ │
 │  │        AuthProvider (useAuth) — Supabase Auth セッション     │ │
-│  │        ※ ScheduleViewApp / InventoryApp は認証なし           │ │
+│  │        ※ ScheduleViewApp は共有キー付きURLならログイン不要   │ │
 │  └─────────────────────────────┬───────────────────────────────┘ │
 │  ┌─────────────────────────────▼───────────────────────────────┐ │
 │  │                     src/lib/supabase.js                     │ │
@@ -66,14 +66,14 @@
 ### 画面切替
 
 `App.jsx` が URL クエリパラメータ `?mode=` と `location.pathname` を読み取り、表示するアプリを切り替える。
-PWA として独立インストールできるよう、`worker.html` / `inventory.html` の専用エントリーポイントも用意している（マニフェスト・アイコンを個別に持たせるため）。
+PWA として独立インストールできるよう、`worker.html` / `inventory.html` / `schedule.html` の専用エントリーポイントも用意している（マニフェスト・アイコンを個別に持たせるため）。`/?mode=schedule` で開くと `schedule.html` へ転送する（クエリの `key` などは引き継ぐ）。
 
 | URL | 表示アプリ | 認証 | 主な利用者 |
 |-----|-----------|------|----------|
 | `/` | AdminApp | 要 | 管理者・事務 |
 | `/?mode=worker`, `/worker.html` | WorkerApp | 要 | 現場作業員・職長 |
-| `/?mode=schedule` | ScheduleViewApp | 不要 | 閲覧専用ユーザー |
-| `/?mode=inventory`, `/inventory.html` | InventoryApp | 不要 | 在庫担当 |
+| `/?mode=schedule`, `/schedule.html` | ScheduleViewApp | 要（共有キー付きURLなら不要） | 閲覧専用ユーザー |
+| `/?mode=inventory`, `/inventory.html` | InventoryApp | 要 | 在庫担当 |
 
 権限・ロール設計の詳細は [`specs/security-permissions.md`](specs/security-permissions.md) を参照。
 
@@ -83,39 +83,46 @@ PWA として独立インストールできるよう、`worker.html` / `inventor
 
 ### AdminApp タブ構成
 
+ログイン直後はトップページ（`HomeLanding.jsx`。タイルのメニュー。在庫管理アプリへのリンクも含む）を出し、タイルを選ぶと次のタブに入る（`?tab=` 付きで開いたときはトップページを飛ばす）。
+
 ```
 AdminApp
-├── ダッシュボード (DashboardTab)
-│   └── プロジェクト別カンバン + 原価サマリー
-├── 入力 (InputTab)
-│   ├── 工種タスク別作業記録（日報の更新・削除は RPC `admin_update_task_record` / `admin_delete_task_record`。承認申請も同期する）
-│   └── 協力業者記録
-├── マスタ (MasterTab)
-│   └── 工種・目標工数・金額・工期設定
-├── 作業員 (WorkersTab)
-│   ├── 作業員マスタ
-│   └── 資格情報
-├── 協力業者 (SubcontractorsTab)
-│   └── 下請け会社マスタ（SubcontractorMasterSection。現場ごとの契約は InputTab の SubcontractContractsPanel）
+├── 現場管理（ホーム）
+│   ├── 工事一覧／見積／完了 のサブホーム（カンバン・リスト・コンパクトの表示切替。components/dashboard/）
+│   └── 工事を開くと工事詳細 (MasterTab) に切り替わる
+│       ├── 工事基本設定（工種・目標工数・金額・工期設定）
+│       ├── 管理シート (DashboardTab。原価サマリー)
+│       └── 実績入力 (InputTab)
+│           ├── 工種タスク別作業記録（日報の更新・削除は RPC `admin_update_task_record` / `admin_delete_task_record`。承認申請も同期する）
+│           └── 協力業者記録
 ├── 配置表 (AssignmentChartTab)
 │   ├── ガントチャート形式アサイン管理
 │   └── 現場名の右に「人工」列（消化人工/目標人工。日付見出しを押すとその日時点に切替。目標はセルをクリックして入力。下記「人工の表示」参照。Excel出力にも載る）
 ├── 日報 (DailyReportTab)
-│   └── 作業員提出日報の一覧（残業・作業手当の承認は作業員画面で職長が行う。現場管理者の残業は現場管理者 1 番目が承認する）
-├── 見積 (EstimateList → EstimateForm)
+│   └── 従業員別の就労日報出力（PDF/Excel）と、各作業員の日報編集画面へのリンク（残業・作業手当の承認は作業員画面で職長が行う。現場管理者の残業は現場管理者 1 番目が承認する）
+├── 見積 (EstimateList → EstimateEditor)
 │   ├── 見積一覧・検索・複製
 │   ├── 見積書作成（明細・小計・諸経費）
 │   ├── PDF出力 / Excel取込
 │   └── ゴミ箱（削除後30日以内は復元可）
-├── 購買台帳 (PurchaseLedgerTab)
-│   └── 購入・外注費用の記録
-└── システム設定 (SystemSettingsTab)
+├── 従業員 (WorkersTab)
+│   ├── 作業員マスタ
+│   └── 資格情報
+├── 協力業者 (SubcontractorsTab)
+│   └── 下請け会社マスタ（SubcontractorMasterSection。現場ごとの契約は InputTab の SubcontractContractsPanel）
+├── データベース (DatabaseTab)
+│   ├── 塗料データベース (PaintDatabaseTab)
+│   └── 仕入帳データベース (PurchaseLedgerTab。購入・外注費用の記録)
+└── 設定 (SystemSettingsTab)
     ├── 基本設定（人工単価）
     ├── 休日設定 (HolidayCalendar)
     ├── 資格管理
     ├── 顧客情報 (CustomerSettings)
     ├── 担当者 (StaffSettings / ログインID発行・リセットは manage-staff-login Edge Function)
-    └── 自社情報（社印・代表印）
+    ├── 自社情報（社印・代表印）
+    ├── LINE WORKS (LineWorksSettings)
+    ├── 配置表共有 (ScheduleShareSettings)
+    └── パスワード変更履歴（システム管理者のみ。PasswordChangeLogs）
 ```
 
 ### WorkerApp 機能
@@ -153,13 +160,13 @@ AdminApp
   - 人工列の見出しに「11/12時点」を出し、基準日の日付見出しに橙の下線を付ける。今日以外のときは見出しを橙にして「今日に戻す」ボタンを出す。
 - 集計はバーに出す現場（作業員画面は選んだ1現場）に絞って取得する。配置の追加・削除・移動と他の人の編集（realtime）、基準日の切り替えのときだけ取り直し、表示期間の移動では取り直さない。取得に失敗したらトーストで知らせ、配置表の見出しに「!」を付ける。Excel出力は画面の基準日時点で出力時に取り直し、人工列の見出しを「人工（11/12時点）」にする。
 - 日報ベースに切り替えるときは、DB関数と `fetchProjectNinkuSummary` の中身だけを差し替える。
-- 認証なしの工程表閲覧（共有URL）には表示しない。
+- 工程表閲覧（ScheduleViewApp）には表示しない。
 
 ### InventoryApp 機能
 
 - 資材カテゴリ（塗料・工具・塗装用品など）別の在庫一覧
-- 入庫・出庫の登録と在庫数の増減
-- 認証なしで利用（現場端末での共用を想定）
+- 在庫数の増減（一覧の +/- ボタン等で数量を直接書き換える。入出庫の履歴は持たない）
+- ログイン必須（閲覧用の共有アカウント・退職者など、作業員にも事務にも紐付かないログインは使えない）
 
 ---
 
@@ -231,8 +238,8 @@ Supabase (PostgreSQL)
 |--------|-----|------|
 | id | int8 (PK) | |
 | project_id | int8 (FK) | |
-| task_id | int8 (FK → ProjectTasks) | |
-| worker_id | int8 (FK → Workers) | |
+| project_task_id | int8 (FK → ProjectTasks) | |
+| worker_name | text | 作業員名（Workers の id ではなく名前で持つ） |
 | date | date | 作業日 |
 | hours | numeric | 作業時間 |
 | overtime_hours | numeric | 時間外の合計（早出 + 残業） |
@@ -265,10 +272,12 @@ Supabase (PostgreSQL)
 | issue_date | date | 発行日 |
 | valid_until | date | 有効期限 |
 | status | text | 下記「見積ステータス」参照（`ESTIMATE_STATUS`） |
-| total_amount | numeric | 合計金額（税込） |
+| total_with_tax | numeric | 合計金額（税込） |
 | tax_rate | numeric | 消費税率 |
-| created_by | int8 (FK → office_staff) | 作成担当者 |
-| confirmed_by | int8 (FK → office_staff) | 承認者 |
+| staff_id | int8 (FK → office_staff) | 担当者（作成者の判定もこれで行う） |
+| approver_staff_id | int8 (FK → office_staff) | 承認を依頼された担当者 |
+| approved_by / approved_at | text / timestamptz | 承認者・承認日時 |
+| created_by | int8 (FK → Workers) | 現在はアプリから使っていない |
 | deleted_at | timestamptz | ソフト削除日時（NULL = 有効） |
 
 ##### 見積ステータス
@@ -289,7 +298,7 @@ Supabase (PostgreSQL)
 
 `deleteEstimate()` は行を物理削除せず `deleted_at` を設定する。一覧取得は `.is('deleted_at', null)` で除外し、
 ゴミ箱画面は削除から30日以内のものだけを表示する。復元は `restore_estimate` RPC 経由
-（`supabase/migrations/20260716000000_add_estimate_restore.sql`）。
+（`supabase/migrations/20260715232753_add_estimate_restore.sql`）。
 
 #### estimate_items（見積明細）
 
@@ -328,13 +337,13 @@ id=1 の単一レコードで管理。
 App.jsx  ─ ErrorBoundary → AuthProvider → 各アプリ
 │
 ├── AdminApp.jsx
-│   ├── DashboardTab
-│   │   └── dashboard/ (DashboardViewSwitcher, ProjectListView, ProjectCompactView)
-│   ├── InputTab
-│   ├── MasterTab
+│   ├── dashboard/ (DashboardViewSwitcher, ProjectListView, ProjectCompactView)  ← 現場管理（ホーム）
+│   ├── MasterTab        （工事詳細）
+│   │   ├── DashboardTab （管理シート）
+│   │   └── InputTab     （実績入力）
 │   ├── WorkersTab       → WorkerEditModal / WorkerDetailsModal
 │   ├── SubcontractorsTab → SubcontractorMasterSection
-│   ├── DailyReportTab   （作業員提出日報の一覧）
+│   ├── DailyReportTab   （従業員別の就労日報出力）
 │   ├── AssignmentChartTab
 │   │   └── assignment/ (ProjectBarRow, WorkerRow, AssignmentPopup,
 │   │                    EditColorPopup, EditHolidayPopup)
@@ -342,12 +351,15 @@ App.jsx  ─ ErrorBoundary → AuthProvider → 各アプリ
 │   │   └── estimate/ (EstimateApprovalModal, EstimateSubmitModal,
 │   │                  EstimateLostReasonModal, CustomerResolveModal,
 │   │                  ImportItemsModal)
-│   ├── PurchaseLedgerTab
+│   ├── DatabaseTab
+│   │   ├── paint/PaintDatabaseTab
+│   │   └── PurchaseLedgerTab
 │   └── SystemSettingsTab
 │       ├── HolidayCalendar
 │       ├── CustomerSettings
 │       ├── StaffSettings
-│       └── settings/ (CertificationManager, CompanyInfoSettings)
+│       └── settings/ (CertificationManager, CompanyInfoSettings, LineWorksSettings,
+│                      ScheduleShareSettings, PasswordChangeLogs, EarlyRuleStartDateSetting)
 │
 ├── WorkerApp.jsx
 │   └── worker/ (WorkerAssignmentView)
@@ -367,9 +379,9 @@ App.jsx  ─ ErrorBoundary → AuthProvider → 各アプリ
 | `ConfirmProvider.jsx` | 確認・入力ダイアログの Provider（Hook: `useConfirm()` → `{ confirm, prompt }`） |
 | `ConfirmModal.jsx` | 確認ダイアログの表示部（通常は `useConfirm()` 経由で利用） |
 | `PromptModal.jsx` | 文字列入力ダイアログの表示部（`window.prompt` の代替） |
-| `IconButton.jsx` | `aria-label` / `title` を強制するアイコンボタン |
+| `IconButton.jsx` | `aria-label` / `title` を強制するアイコンボタン（現在使っているのは `HelpPanel.jsx` だけ。ほかのアイコンボタンは `<button>` に直接 `aria-label` / `title` を付けている） |
 | `ErrorBoundary.jsx` | 未捕捉エラーの捕捉（白画面防止） |
-| `ImportModal.jsx` | Excelインポートモーダル（重複検出・AI最適化オプション） |
+| `ProjectExcelImportModal.jsx` | 現場管理タブの Excel 取り込み（現場と見積の下書きを作る）の確認モーダル |
 | `ExportReportModal.jsx` | 報告書エクスポート設定モーダル |
 | `WorkerEditModal.jsx` | 作業員編集フォームモーダル |
 | `WorkerDetailsModal.jsx` | 作業員詳細・資格情報の表示 |
@@ -418,7 +430,7 @@ AdminApp.jsx
 | `useProjectNinku.js` | 現場ごとの消化人工・目標人工の取得（DB関数 `get_project_ninku_summary`）と目標人工の保存 |
 | `useWorkerAssignments.js` | 作業員別アサインの取得 |
 | `useWorkerLeave.js` | 日報画面の有給・振休の取得・保存と振替元の候補（関数のみ。RPC `save_worker_day_leave` / `get_substitute_holiday_candidates`） |
-| `useInventory.js` | 在庫アイテム・倉庫の取得と入出庫 |
+| `useInventory.js` | 在庫アイテム・倉庫の取得と在庫数の更新（入出庫の履歴は持たない） |
 
 ### サービス層（フック外のDB操作）
 
@@ -446,7 +458,7 @@ useSupabaseData → Supabase（再フェッチ）
   ↓ (5) Props経由でUIに反映
 ```
 
-### 未保存変更ガード（EstimateForm）
+### 未保存変更ガード（estimate-editor/EstimateEditor.jsx）
 
 ```javascript
 const isDirty = useRef(false);     // 変更フラグ（re-render不要のためuseRef）
@@ -623,13 +635,14 @@ window.addEventListener('beforeunload', (e) => {
 |-------------|---------------|
 | `src/components/` | UIコンポーネント（Supabase呼び出し禁止） |
 | `src/hooks/` | Supabase通信・状態管理ロジック |
-| `src/utils/` | ビジネスロジック・変換処理（副作用禁止） |
-| `src/lib/` | 外部ライブラリの初期化 |
+| `src/utils/` | ビジネスロジック・変換処理（原則は副作用なし。ただし例外として `stampStorage.js`（印鑑画像の Storage）・`aiOptimizeUtils.js`（Edge Function 呼び出し）は Supabase を呼び、`offlineCache.js`・`taskOrderUtils.ts`・`weatherUtils.js` などは localStorage を読み書きする） |
+| `src/lib/` | 外部ライブラリの初期化（`supabase.js`）と、承認申請・承認のお知らせのDB操作（`overtimeApprovals.js` / `workAllowanceApprovals.js` / `approvalNotices.js`） |
+| `src/features/` | 機能別のモジュール（`paint/`・`lineworks/`・`scheduleShare/`。Supabase 呼び出しを含む） |
 
 ### Supabase操作のルール
 
 - UIコンポーネントから直接 `supabase.from()` を呼び出さない
-- 必ず `src/hooks/` のモジュール（`useDailyReport.js` のようにフックではなく関数をまとめたものもある）、`src/lib/` の承認申請モジュール（`overtimeApprovals.js` / `workAllowanceApprovals.js`）、または `supabaseEstimates.js` のようなサービス関数を経由する
+- 必ず `src/hooks/` のモジュール（`useDailyReport.js` のようにフックではなく関数をまとめたものもある）、`src/lib/` の承認申請モジュール（`overtimeApprovals.js` / `workAllowanceApprovals.js` / `approvalNotices.js`）、`src/features/` の機能別モジュール（`paint/supabasePaint.js` / `lineworks/lineworksNotify.js` / `scheduleShare/scheduleShareApi.js`）、または `supabaseEstimates.js` のようなサービス関数を経由する
 - エラーは `showToast('...', 'error')` でユーザーに通知する
 
 ### 削除確認のルール
@@ -706,7 +719,7 @@ if (project.status === PROJECT_STATUS.IN_PROGRESS) { ... }
 
 段階的にTypeScriptへ移行中。新規のユーティリティ・型定義は `.ts` で追加する。
 
-- `src/types/index.ts` — 共通ドメイン型
+- `src/types/supabase.ts` — DB の型定義（Supabase CLI で自動生成。`src/types/` にあるのはこのファイルだけ）
 - `src/utils/dateUtils.ts`, `src/utils/workTimeUtils.ts` — 移行済み
 - 既存の `.jsx` を一括変換する必要はない（触るファイル単位で移行）
 
@@ -714,7 +727,7 @@ if (project.status === PROJECT_STATUS.IN_PROGRESS) { ... }
 
 | コマンド | 内容 |
 |---------|------|
-| `npm test` | Vitest によるユニットテスト（`src/**/*.test.ts`） |
+| `npm test` | Vitest によるユニットテスト（`src/**/*.test.{js,jsx,ts}`。大半は `.test.js`） |
 | `npm run test:e2e` | Playwright による E2E テスト |
 
 ビジネスロジック（工数計算・日付処理・原価集計）は `src/utils/` に置いてテスト可能な形を保つ。
@@ -739,15 +752,15 @@ if (project.status === PROJECT_STATUS.IN_PROGRESS) { ... }
 
 ### 3. 見積スキーマ（`estimates`, `estimate_items`）の変更
 
-- **影響範囲**: `supabaseEstimates.js`（DB操作）、`EstimateForm.jsx` と `components/estimate/*`（入力UI）、
+- **影響範囲**: `supabaseEstimates.js`（DB操作）、`estimate-editor/EstimateEditor.jsx` と `components/estimate/*`（入力UI）、
   `EstimatePDF.jsx`（PDF出力）、`excelImportUtils.js`（Excel取込）
-- **注意点**: 明細の保存は `save_estimate_items` RPC で原子的に行う（
-  `supabase/migrations/20260707000000_create_save_estimate_items_rpc.sql`）。
+- **注意点**: 明細の保存は `save_estimate_items_v2` RPC で原子的に行う（
+  `supabase/migrations/20260707060352_create_save_estimate_items_rpc.sql`、v2 は `20260716024742_save_estimate_items_v2.sql`）。
   DELETE→INSERT を個別に発行する実装に戻すと、途中失敗で明細が全消失する。
 
 ### 4. RLSポリシーの変更
 
 - **影響範囲**: 全アプリ。anon key はクライアントに露出するため、**アクセス制御はRLSのみが実質的な防御**。
 - **注意点**: ロール追加時は `workers_directory` など参照系ビューのポリシー追加漏れに注意
-  （実例: `20260721000000_allow_worker_role_workers_directory.sql`）。
+  （実例: `20260721031313_allow_worker_role_workers_directory.sql`）。
   詳細は [`specs/security-permissions.md`](specs/security-permissions.md)。

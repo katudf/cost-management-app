@@ -1,7 +1,9 @@
 # 見積書作成 業務フロー改善提案
 
 作成日: 2026-07-07
-対象コード: `src/EstimateList.jsx` / `src/EstimateForm.jsx` / `src/supabaseEstimates.js` / `src/components/estimate/*`
+対象コード: `src/EstimateList.jsx` / `src/estimate-editor/EstimateEditor.jsx`（当時は `src/EstimateForm.jsx`。現在は存在しない） / `src/supabaseEstimates.js` / `src/components/estimate/*`
+
+> **状態（2026-12-10 確認）**: 2-1〜2-8 は実装済み。Projects への連携は「受注時」に変わっている（§1 の図と箇条書きは作成時点の状況）。以下の「現状」は作成時点の記述。
 
 ---
 
@@ -32,7 +34,8 @@ flowchart TD
 
 ### 【優先度: 高】業務の抜け・データ損失リスク
 
-#### 2-1. 承認フローが自己申告制で証跡が残らない
+#### 2-1. 承認フローが自己申告制で証跡が残らない ✅ 対応済
+- **対応**: `estimates` に `approved_by` / `approved_at` / `returned_reason` を追加（`20260707225909_add_estimate_approval_columns.sql`）。承認は RPC `approve_estimate`。ステータス変更履歴テーブル（`estimate_status_logs`）は作っていない。
 - **現状**: サイドバーのバッジをクリックすれば誰でも任意のステータスに変更できる。承認者・承認日時・差し戻し理由はどこにも記録されない。「下書きに戻す」も無制限。
 - **問題**: 承認済み見積を無断修正→再承認しても履歴が残らず、提出済みPDFとDBの内容が食い違っても検知できない。
 - **提案**:
@@ -44,41 +47,47 @@ flowchart TD
 - **当時の問題**: `saveEstimateItems()` は既存明細を DELETE した後に INSERT する2段階処理で、
   DELETE 成功後に INSERT が失敗すると明細が全損するリスクがあった。
 - **対応**: `save_estimate_items` RPC を追加し、delete + insert を1トランザクションで実行するよう変更。
-  - マイグレーション: `supabase/migrations/20260707000000_create_save_estimate_items_rpc.sql`
-  - 呼び出し箇所: `src/supabaseEstimates.js`（`supabase.rpc('save_estimate_items', ...)`）
+  - マイグレーション: `supabase/migrations/20260707060352_create_save_estimate_items_rpc.sql`（現在は v2: `20260716024742_save_estimate_items_v2.sql`）
+  - 呼び出し箇所: `src/supabaseEstimates.js`（`supabase.rpc('save_estimate_items_v2', ...)`）
 - **注意**: この実装を個別の DELETE / INSERT に戻すと全損リスクが再発する。
 
-#### 2-3. 長時間の明細入力中にデータを失うリスク
+#### 2-3. 長時間の明細入力中にデータを失うリスク ✅ 対応済
+- **対応**: `estimate-editor/estimateDraftV2.js` で localStorage へ自動退避し、開き直したときに復元を確認する。
 - **現状**: 未保存変更は `beforeunload` の警告のみ。自動保存・下書き退避が無い。
 - **問題**: 明細は最大300行。入力に30分かけた後のブラウザクラッシュ・誤操作で全損する。
 - **提案**:
   - 第一段階: `localStorage` への自動退避（数秒間隔の debounce）＋復元プロンプト
   - 第二段階: 下書きステータスでの定期自動保存
 
-#### 2-4. 承認→工事案件連携の失敗がユーザーに通知されない
-- **現状**: EstimateForm.jsx:614 で連携失敗時は `console.error` のみ。ユーザーは連携されたと思い込む。
+#### 2-4. 承認→工事案件連携の失敗がユーザーに通知されない ✅ 対応済
+- **対応**: 連携処理は `supabaseEstimates.js` の `syncEstimateToProject` に移し、失敗時は `showToast(..., 'error')` で通知する（`EstimateEditor.jsx`）。
+- **現状（作成時点）**: EstimateForm.jsx:614 で連携失敗時は `console.error` のみ。ユーザーは連携されたと思い込む。
 - **問題**: 工事案件が作られないまま施工が始まり、原価入力先が無い事態になる。
 - **提案**: 失敗時に `showToast(..., 'error')` で通知（CLAUDE.md のエラー通知ルールにも準拠）。加えてこの処理は UI コンポーネント内で直接 `supabase.from()` を呼んでおり、「hooks 経由」の設計ルールに違反しているため `supabaseEstimates.js` へ移動する。
 
 ### 【優先度: 中】業務効率・受注管理
 
-#### 2-5. 「承認」の先の受注管理が無い
+#### 2-5. 「承認」の先の受注管理が無い ✅ 対応済
+- **対応**: `ESTIMATE_STATUS` に `SUBMITTED` / `ORDERED` / `LOST` を追加。Projects への連携は「受注時」（ステータスを受注にしたとき）に行う。
 - **現状**: ステータスは社内承認まで。顧客への**提出済 / 受注 / 失注**が管理できない。
 - **問題**: 見積の歩留まり（受注率）や失注理由の分析ができず、営業活動の改善につながらない。
 - **提案**: `ESTIMATE_STATUS` に `SUBMITTED(提出済)` / `ORDERED(受注)` / `LOST(失注)` を追加し、Projects への連携タイミングを「承認時」から「受注時」に変更する（現状は承認しただけで status=見積 の案件ができる）。
 
-#### 2-6. 見積と工事案件が名前でしか紐づいていない
+#### 2-6. 見積と工事案件が名前でしか紐づいていない ✅ 対応済
+- **対応**: 提案とは向きが逆で、`estimates.project_id` で工事案件に紐づける。紐づけ済みならその案件を使い回す。
 - **現状**: 承認時の連携は「工事名 + 顧客ID の一致」で重複判定。FK は無い。
 - **問題**: 工事名を後から変更すると紐づけが切れる。見積金額と実行予算・原価の対比（粗利管理）がシステム上できない。
 - **提案**: `Projects` に `estimate_id` カラムを追加して FK で紐づけ、原価管理タブで「見積金額 vs 実績原価」を表示できる土台を作る。
 
-#### 2-7. 明細の再利用手段が Excel 取込と複製しかない
+#### 2-7. 明細の再利用手段が Excel 取込と複製しかない ✅ 対応済（過去見積からの取込）
+- **対応**: 「過去見積から明細を取込」（`components/estimate/ImportItemsModal.jsx`）。
 - **現状**: 類似工事でも明細は毎回手入力するか、見積全体を複製するしかない。単価もその都度入力。
 - **提案**:
   - 過去見積から工種単位で明細をコピーする機能（「過去見積から取込」ボタン）
   - よく使う細別＋標準単価のマスタ化（入力時にインクリメンタルサーチで補完）
 
-#### 2-8. 有効期限のフォローが無い
+#### 2-8. 有効期限のフォローが無い ✅ 対応済
+- **対応**: 有効期限の日数を `system_settings` で設定し（設定タブ「見積書の有効期限」）、新規作成時に自動で入れる。一覧に「期限切れ」「期限間近」のバッジを出す。
 - **現状**: `valid_until` は空のまま保存可能。一覧に期限切れの表示も無い。
 - **提案**: 発行日から自動で初期値を設定（例: +30日、`system_settings` で日数を設定可能に）し、一覧で期限切れ・期限間近をバッジ表示する。
 
@@ -103,11 +112,11 @@ flowchart TD
 | 順 | 項目 | 理由 |
 |----|------|------|
 | ~~1~~ | ~~2-2 明細保存のトランザクション化~~ | ✅ 2026-07 対応済（`save_estimate_items` RPC） |
-| 2 | 2-4 連携失敗の通知＋hooks移動 | 修正が容易で、設計ルール違反の解消も兼ねる |
-| 3 | 2-3 入力内容の自動退避 | 入力工数が大きい画面のため損失時の被害が大きい |
-| 4 | 2-1 承認証跡（承認者・日時・差し戻し理由） | カラム追加＋UI小改修で監査性が大きく向上 |
-| 5 | 2-5 / 2-6 受注ステータス＋FK連携 | 業務範囲の拡張。粗利管理の土台になるが設計判断が必要 |
-| 6 | 2-7 明細マスタ・過去見積取込 | 効果は大きいが新規機能開発のため工数大 |
+| ~~2~~ | ~~2-4 連携失敗の通知＋hooks移動~~ | ✅ 対応済 |
+| ~~3~~ | ~~2-3 入力内容の自動退避~~ | ✅ 対応済（`estimateDraftV2.js`） |
+| ~~4~~ | ~~2-1 承認証跡（承認者・日時・差し戻し理由）~~ | ✅ 対応済（変更履歴テーブルは未作成） |
+| ~~5~~ | ~~2-5 / 2-6 受注ステータス＋FK連携~~ | ✅ 対応済（連携は受注時。紐づけは `estimates.project_id`） |
+| 6 | 2-7 明細マスタ・過去見積取込 | 過去見積取込は ✅ 対応済。細別＋標準単価のマスタ化は未着手 |
 
 2-9〜2-12 は上記の改修に合わせて随時対応で十分。
 
@@ -119,7 +128,7 @@ flowchart TD
 |----------|--------------|
 | 2-1, 2-5 | `utils/constants.js`, `EstimateSidebar.jsx`, `estimates` テーブル |
 | 2-2 | `supabaseEstimates.js`, Supabase RPC（マイグレーション） |
-| 2-3 | `EstimateForm.jsx` |
-| 2-4, 2-6 | `EstimateForm.jsx` → `supabaseEstimates.js` へ処理移動, `Projects` テーブル |
+| 2-3 | `EstimateForm.jsx`（現在は `estimate-editor/EstimateEditor.jsx`・`estimateDraftV2.js`） |
+| 2-4, 2-6 | `EstimateForm.jsx`（現在は `estimate-editor/EstimateEditor.jsx`） → `supabaseEstimates.js` へ処理移動, `Projects` テーブル |
 | 2-7 | 新規コンポーネント, `estimate_items` またはマスタテーブル新設 |
 | 2-8 | `EstimateHeader.jsx`, `EstimateList.jsx`, `system_settings` |

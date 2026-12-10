@@ -38,7 +38,8 @@ Herdr はターミナルを束ねるだけで、ファイルの排他制御を�
 npm test
 ```
 
-ベースライン: **2ファイル / 26テスト 全passing（約7秒）**。
+ベースライン: **`npm test` で 62ファイル / 806テスト 全passing（`src/` 59ファイル・736テスト ＋ `supabase/functions/` 3ファイル。2026-12-10 時点）**。
+※ 手元の作業用フォルダ `scratch/`（gitignore 済み）は vitest.config.ts の exclude で外した（2026-12-10）。それまでは `npx vitest run src` が `scratch/` の中にある古いコピー（`scratch/**/src/`）まで拾い、79ファイル / 1029テストと多く数えていた。
 件数が減っていたらテストが消えている。増えるのは正常。
 
 ### 2. ビルド
@@ -71,6 +72,7 @@ grep -rn "'施工中'\|'見積'\|'予定'\|'完了'" src --include=*.jsx | grep 
 - `supabase.from` を直接呼ぶコンポーネント **5件**
   `HolidayCalendar.jsx` / `tabs/CustomerSettings.jsx` / `tabs/InputTab.jsx`
   / `tabs/settings/CertificationManager.jsx` / `tabs/StaffSettings.jsx`
+  （2026-12-10 時点では `src/components` 内の `supabase.from` は **0件**）
 - `window.confirm` / `window.prompt` の実使用 **0件**
   （`ConfirmProvider.jsx:8` はコメント内の記述なので違反ではない）
 - ステータス直書き **0件**
