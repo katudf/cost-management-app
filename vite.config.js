@@ -30,8 +30,25 @@ const stripDuplicateManifestLink = (pageName) => ({
     },
 })
 
+// vite preview でも本番（Vercel）と同じ配信ヘッダを付け、CSP の違反を手元で確かめられるようにする（docs/roadmap.md P1-10）。
+// 本番では CSP を Report-Only で出しているが、preview では違反に気づけるよう実際に効かせる
+const previewHeaders = (() => {
+    try {
+        const vercel = JSON.parse(readFileSync(resolve(__dirname, 'vercel.json'), 'utf-8'))
+        const all = vercel.headers.find((h) => h.source === '/(.*)')?.headers ?? []
+        return Object.fromEntries(all
+            .filter((h) => h.key !== 'Strict-Transport-Security') // http://localhost では意味がない
+            .map((h) => [h.key === 'Content-Security-Policy-Report-Only' ? 'Content-Security-Policy' : h.key, h.value]))
+    } catch {
+        return {}
+    }
+})()
+
 // https://vitejs.dev/config/
 export default defineConfig({
+    preview: {
+        headers: previewHeaders,
+    },
     plugins: [
         react(),
         nodePolyfills({
@@ -109,12 +126,27 @@ export default defineConfig({
         stripDuplicateManifestLink('schedule'),
     ],
     build: {
+        // 天気アイコン（src/img/wether/*.png、約180枚）は glob の eager import で読み込むため、
+        // 既定の 4KB 未満インライン化だと base64 で管理画面の JS に約700KB 混ざる。ファイルとして出す（docs/roadmap.md P1-1）
+        assetsInlineLimit: (filePath) => (/[\\/]img[\\/]wether[\\/]/.test(filePath) ? false : undefined),
         rollupOptions: {
             input: {
                 main: 'index.html',
                 worker: 'worker.html',
                 inventory: 'inventory.html',
                 schedule: 'schedule.html',
+            },
+            output: {
+                // 4画面が共通で使うライブラリは別チャンクにし、版を上げてもキャッシュが効くようにする（docs/roadmap.md P1-1）。
+                // PDF（@react-pdf/renderer）・Excel（xlsx-js-style）・見積エディタは動的 import で自然に分かれるので、ここでは指定しない
+                // （manualChunks に入れると共通の依存まで引き寄せ、最初の読み込みに混ざることがあるため）。
+                manualChunks(id) {
+                    if (!id.includes('node_modules')) return undefined;
+                    if (/[\\/]node_modules[\\/](react|react-dom|scheduler)[\\/]/.test(id)) return 'vendor-react';
+                    if (/[\\/]node_modules[\\/]@supabase[\\/]/.test(id)) return 'vendor-supabase';
+                    if (/[\\/]node_modules[\\/]lucide-react[\\/]/.test(id)) return 'vendor-icons';
+                    return undefined;
+                },
             },
         },
     },

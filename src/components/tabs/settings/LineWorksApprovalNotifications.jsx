@@ -26,6 +26,10 @@ const NOTIFY_OPTIONS = {
         label: '見積の承認・差し戻し',
         hint: '承認または差し戻しされたら、依頼した担当者に送ります',
     },
+    lineworks_notify_cert_expiry: {
+        label: '資格の期限（月 1 回）',
+        hint: '毎月 1 日の 9 時に、期限切れ・60 日以内に期限が来る資格の一覧を事務・管理者（LINE WORKS ID がある人）に送ります',
+    },
 };
 
 const KIND_LABEL = {
@@ -36,6 +40,7 @@ const KIND_LABEL = {
     estimate_pending: '見積の承認依頼',
     estimate_approved: '見積の承認',
     estimate_returned: '見積の差し戻し',
+    cert_expiry: '資格の期限',
 };
 
 const formatDateTime = (iso) => {
@@ -103,7 +108,8 @@ const LineWorksApprovalNotifications = ({ enabled, workers, staff }) => {
 
     const fillFromCurrentUrl = () => {
         const origin = window.location.origin;
-        // 管理者画面宛ての通知は見積の通知だけなので、見積画面を直接開く URL にする
+        // 管理者画面宛ての通知は主に見積の通知なので、見積画面を直接開く URL にする
+        // （資格の期限の通知は、lineworks-dispatch がこの URL を資格管理を開く URL に替えて付ける）
         setUrls({ worker: `${origin}/worker.html`, admin: `${origin}/?tab=estimate` });
     };
 

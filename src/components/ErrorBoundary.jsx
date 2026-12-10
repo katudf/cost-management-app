@@ -1,4 +1,5 @@
 import { Component } from 'react';
+import { isChunkLoadError } from '../utils/chunkLoad';
 
 export class ErrorBoundary extends Component {
     constructor(props) {
@@ -26,11 +27,24 @@ export class ErrorBoundary extends Component {
                         <p className="text-slate-500 text-sm mb-4">
                             {this.state.error?.message || '不明なエラー'}
                         </p>
+                        {isChunkLoadError(this.state.error) && (
+                            <p className="text-slate-600 text-sm mb-4">
+                                アプリが更新された可能性があります。再読み込みしてください。
+                            </p>
+                        )}
                         <button
-                            onClick={() => this.setState({ hasError: false, error: null })}
+                            type="button"
+                            onClick={() => {
+                                // 画面の読み込み失敗は React.lazy が失敗を覚えているので、再試行ではなく再読み込みする
+                                if (isChunkLoadError(this.state.error)) {
+                                    window.location.reload();
+                                    return;
+                                }
+                                this.setState({ hasError: false, error: null });
+                            }}
                             className="bg-blue-600 text-white px-6 py-2 rounded-lg font-bold hover:bg-blue-700 transition-colors"
                         >
-                            再試行
+                            {isChunkLoadError(this.state.error) ? '再読み込み' : '再試行'}
                         </button>
                     </div>
                 </div>

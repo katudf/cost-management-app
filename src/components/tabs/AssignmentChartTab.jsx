@@ -1,6 +1,6 @@
 import React, { useMemo, useCallback, useState, useRef, useEffect } from 'react';
 import { Calendar, ChevronLeft, ChevronRight, Download, Undo2 } from 'lucide-react';
-import { exportAssignmentChartToExcel } from '../../utils/assignmentChartExport';
+import { loadChunk } from '../../utils/chunkLoad';
 import { addDays, toDateStr, buildDateColumns } from '../../utils/dateUtils';
 import { useToast } from '../../components/Toast';
 import { useAssignmentState } from '../../hooks/useAssignmentState';
@@ -287,6 +287,7 @@ const AssignmentChartTab = ({ projects, workers, allProjectsSummary, setActiveTa
                 return { startIdx, endIdx, span: endIdx - startIdx + 1 };
             };
             const label = `${s.getFullYear()}/${s.getMonth() + 1}/${s.getDate()} 〜 ${e.getFullYear()}/${e.getMonth() + 1}/${e.getDate()}`;
+            const { exportAssignmentChartToExcel } = await loadChunk(() => import('../../utils/assignmentChartExport'));
             exportAssignmentChartToExcel(activeWorkers, cols, lookup, projectMap, barProjects, label, spanFn, exportNinkuLabels, `人工（${ninkuAsOfLabel}）`);
             setShowExportDialog(false);
         } catch (err) {

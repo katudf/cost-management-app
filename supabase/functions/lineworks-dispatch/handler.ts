@@ -85,6 +85,30 @@ export function isValidDispatchToken(given: string | null, expected: string | nu
 
 const cleanUrl = (url: string | null) => (url && url.trim() ? url.trim() : null)
 
+/**
+ * 資格の期限の通知（kind = cert_expiry）に付ける URL。管理者画面の URL（見積を開く ?tab=estimate）の
+ * tab を settings に替え、sub=certs（資格管理）を足す。URL として読めなければ、管理者画面の URL をそのまま使う。
+ */
+export function certExpiryUrl(adminAppUrl: string | null): string | null {
+  const base = cleanUrl(adminAppUrl)
+  if (!base) return null
+  try {
+    const u = new URL(base)
+    u.searchParams.set('tab', 'settings')
+    u.searchParams.set('sub', 'certs')
+    return u.toString()
+  } catch {
+    return base
+  }
+}
+
+/** 1 行に付ける URL。作業員宛ては作業員画面、担当者宛ては管理者画面（資格の期限の通知は資格管理を開く） */
+export function urlForRow(row: Pick<OutboxRow, 'kind' | 'recipient_type'>, settings: DispatchSettings): string | null {
+  if (row.recipient_type === 'worker') return cleanUrl(settings.workerAppUrl)
+  if (row.kind === 'cert_expiry') return certExpiryUrl(settings.adminAppUrl)
+  return cleanUrl(settings.adminAppUrl)
+}
+
 export interface DispatchResult {
   claimed: number
   sent: number
@@ -139,7 +163,8 @@ async function dispatchBatch(
     unique(rows.filter((r) => r.recipient_type === 'staff').map((r) => r.recipient_id)),
   )
 
-  // 宛先ごとにまとめる（行の順番＝起きた順のまま）
+  // 宛先ごと・付ける URL ごとにまとめる（行の順番＝起きた順のまま）。
+  // URL が違う通知（見積と資格の期限）は別の通にして、それぞれの画面を開く URL を付ける
   const groups = new Map<string, { userId: string; url: string | null; rows: OutboxRow[] }>()
   const noRecipient: number[] = []
   for (const row of rows) {
@@ -148,12 +173,9 @@ async function dispatchBatch(
       noRecipient.push(row.id)
       continue
     }
-    const key = `${row.recipient_type}:${row.recipient_id}`
-    const group = groups.get(key) ?? {
-      userId,
-      url: cleanUrl(row.recipient_type === 'worker' ? settings.workerAppUrl : settings.adminAppUrl),
-      rows: [],
-    }
+    const url = urlForRow(row, settings)
+    const key = `${row.recipient_type}:${row.recipient_id}:${url ?? ''}`
+    const group = groups.get(key) ?? { userId, url, rows: [] }
     group.rows.push(row)
     groups.set(key, group)
   }

@@ -1659,6 +1659,7 @@ export type Database = {
           item_name: string | null
           note: string | null
           paint_product_id: number | null
+          project_id: number | null
           project_name: string | null
           quantity: number | null
           supplier: string | null
@@ -1674,6 +1675,7 @@ export type Database = {
           item_name?: string | null
           note?: string | null
           paint_product_id?: number | null
+          project_id?: number | null
           project_name?: string | null
           quantity?: number | null
           supplier?: string | null
@@ -1688,6 +1690,7 @@ export type Database = {
           item_name?: string | null
           note?: string | null
           paint_product_id?: number | null
+          project_id?: number | null
           project_name?: string | null
           quantity?: number | null
           supplier?: string | null
@@ -1700,6 +1703,20 @@ export type Database = {
             columns: ["paint_product_id"]
             isOneToOne: false
             referencedRelation: "paint_products"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "PurchaseRecords_project_id_fkey"
+            columns: ["project_id"]
+            isOneToOne: false
+            referencedRelation: "Projects"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "PurchaseRecords_project_id_fkey"
+            columns: ["project_id"]
+            isOneToOne: false
+            referencedRelation: "projects_directory"
             referencedColumns: ["id"]
           },
         ]
@@ -1909,6 +1926,7 @@ export type Database = {
           lineworks_enabled: boolean
           lineworks_notify_approval_pending: boolean
           lineworks_notify_approval_result: boolean
+          lineworks_notify_cert_expiry: boolean
           lineworks_notify_estimate_request: boolean
           lineworks_notify_estimate_result: boolean
           lineworks_worker_app_url: string | null
@@ -1937,6 +1955,7 @@ export type Database = {
           lineworks_enabled?: boolean
           lineworks_notify_approval_pending?: boolean
           lineworks_notify_approval_result?: boolean
+          lineworks_notify_cert_expiry?: boolean
           lineworks_notify_estimate_request?: boolean
           lineworks_notify_estimate_result?: boolean
           lineworks_worker_app_url?: string | null
@@ -1964,6 +1983,7 @@ export type Database = {
           lineworks_enabled?: boolean
           lineworks_notify_approval_pending?: boolean
           lineworks_notify_approval_result?: boolean
+          lineworks_notify_cert_expiry?: boolean
           lineworks_notify_estimate_request?: boolean
           lineworks_notify_estimate_result?: boolean
           lineworks_worker_app_url?: string | null
@@ -2695,6 +2715,10 @@ export type Database = {
         Args: { p_worker_id: number; p_worker_name: string }
         Returns: Record<string, unknown>
       }
+      _enqueue_cert_expiry_digest: {
+        Args: { p_days?: number; p_today?: string }
+        Returns: number
+      }
       _enqueue_notification: {
         Args: {
           p_kind: string
@@ -2768,6 +2792,17 @@ export type Database = {
         }
         Returns: undefined
       }
+      _sync_task_record_approvals: {
+        Args: {
+          p_allowance: boolean
+          p_date: string
+          p_overtime: boolean
+          p_project_id: number
+          p_reason: string
+          p_worker_name: string
+        }
+        Returns: undefined
+      }
       _sync_work_allowance_approval: {
         Args: {
           p_date: string
@@ -2778,6 +2813,7 @@ export type Database = {
         Returns: undefined
       }
       _time_minutes: { Args: { p_time: string }; Returns: number }
+      _try_parse_date: { Args: { p: string }; Returns: string }
       _unapproved_early_total: {
         Args: { p_date: string; p_project_id: number; p_worker_name: string }
         Returns: number

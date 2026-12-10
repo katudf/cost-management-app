@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { Search, Loader2, Database, Plus, Edit3, Trash2, X, Check, ChevronLeft, ChevronRight, FlaskConical, Upload, FileDown, ArrowUp, ArrowDown, ArrowUpDown, Filter, RotateCcw, CheckSquare, Square, MinusSquare, Copy } from 'lucide-react';
 import {
     usePurchaseLedger,
@@ -11,13 +11,15 @@ import {
 import { useToast } from '../../components/Toast';
 import ConfirmModal from '../ConfirmModal';
 import { searchPaintProductsByName, fetchPaintProductsByIds } from '../../features/paint/supabasePaint';
-import { computeAmountFallback } from '../../utils/purchaseLedgerUtils';
+import { computeAmountFallback, attachProjectIds, buildProjectNameIndex, matchProjectIdByName } from '../../utils/purchaseLedgerUtils';
 import { buildCsvColMap, parseCsv, normalizeCsvDate, parseNumericCell } from '../../utils/purchaseLedgerCsv';
 
 // 登録用CSVフォーマットの列（順序どおりにテンプレートへ出力する）
 const CSV_COLUMNS = ['年/月/日', '工事名', '購入先', '名称', '備考', '数量', '単位', '単価', '金額'];
 const CSV_SAMPLE_ROW = ['2026/4/1', '〇〇邸新築工事', '△△建材', 'コンパネ 12mm', '', '10', '枚', '1500', '15000'];
 const CSV_INSERT_CHUNK_SIZE = 500;
+// 現場の絞り込みで「未紐付けの行」を選ぶ値（現場 id と重ならない文字列）
+const PROJECT_FILTER_UNLINKED = '__unlinked__';
 
 const initialFormData = {
     date: '',
@@ -29,8 +31,12 @@ const initialFormData = {
     unit: '',
     unit_price: '',
     amount: '',
+    project_id: '', // 紐付ける現場（'' は未選択。保存時に工事名で照合する）
     paint_product_id: null
 };
+
+/** 現場の選択肢の表示名（状態があれば添える） */
+const projectOptionLabel = (p) => `${p.name || '（名称未設定）'}${p.status ? `（${p.status}）` : ''}`;
 
 const PurchaseLedgerTab = () => {
     const { showToast } = useToast();
@@ -38,6 +44,7 @@ const PurchaseLedgerTab = () => {
     const {
         records: data,
         setRecords: setData,
+        projects,
         isLoading,
         refetch: refetchPurchaseData
     } = usePurchaseLedger({
@@ -80,6 +87,7 @@ const PurchaseLedgerTab = () => {
     // 項目フィルター: text 系は完全一致の選択値、number 系は { min, max } の文字列
     const [colFilters, setColFilters] = useState({
         project_name: '',
+        project_id: '', // '' はすべて、PROJECT_FILTER_UNLINKED は未紐付け、それ以外は現場 id の文字列
         supplier: '',
         item_name: '',
         note: '',
@@ -92,11 +100,26 @@ const PurchaseLedgerTab = () => {
     // CSVインポート用ステート
     const csvInputRef = useRef(null);
     const [isImporting, setIsImporting] = useState(false);
-    const [importResult, setImportResult] = useState(null); // { total, inserted, skipped, errors: [{line, reason}] }
+    const [importResult, setImportResult] = useState(null); // { total, inserted, skipped, linked, errors: [{line, reason}] }
+    // 取り込み先の現場（'' は「工事名で照合」。選んだときは全行をその現場に紐付ける）
+    const [importProjectId, setImportProjectId] = useState('');
+
+    // 現場 id → 現場名（一覧の表示・並べ替え・検索用）
+    const projectNameById = useMemo(() => {
+        const map = new Map();
+        for (const p of projects) map.set(p.id, p.name || '');
+        return map;
+    }, [projects]);
+    const projectNameOf = useCallback((row) => {
+        const id = row?.project_id;
+        if (id === null || id === undefined || id === '') return '';
+        return projectNameById.get(Number(id)) ?? '';
+    }, [projectNameById]);
 
     const headers = [
         { key: 'date', label: '年/月/日', type: 'date' },
         { key: 'project_name', label: '工事名', type: 'text' },
+        { key: 'project_id', label: '現場（紐付け）', type: 'project' },
         { key: 'supplier', label: '購入先', type: 'text' },
         { key: 'item_name', label: '名称', type: 'text' },
         { key: 'note', label: '備考', type: 'text' },
@@ -210,7 +233,7 @@ const PurchaseLedgerTab = () => {
         setDateFrom('');
         setDateTo('');
         setColFilters({
-            project_name: '', supplier: '', item_name: '', note: '', unit: '',
+            project_name: '', project_id: '', supplier: '', item_name: '', note: '', unit: '',
             quantity: { min: '', max: '' },
             unit_price: { min: '', max: '' },
             amount: { min: '', max: '' },
@@ -236,7 +259,7 @@ const PurchaseLedgerTab = () => {
             if (term) {
                 const hit = Object.values(row).some(val =>
                     val !== null && val !== undefined && String(val).toLowerCase().includes(term)
-                );
+                ) || projectNameOf(row).toLowerCase().includes(term);
                 if (!hit) return false;
             }
 
@@ -257,6 +280,13 @@ const PurchaseLedgerTab = () => {
                 if (sel !== '' && String(row?.[k] ?? '') !== sel) return false;
             }
 
+            // 現場（紐付け）フィルター
+            if (colFilters.project_id === PROJECT_FILTER_UNLINKED) {
+                if (row?.project_id !== null && row?.project_id !== undefined) return false;
+            } else if (colFilters.project_id !== '' && String(row?.project_id ?? '') !== colFilters.project_id) {
+                return false;
+            }
+
             // 項目フィルター（数値系は範囲）
             if (!numMatch(row?.quantity, colFilters.quantity)) return false;
             if (!numMatch(row?.unit_price, colFilters.unit_price)) return false;
@@ -264,7 +294,7 @@ const PurchaseLedgerTab = () => {
 
             return true;
         });
-    }, [data, searchTerm, dateFrom, dateTo, colFilters]);
+    }, [data, searchTerm, dateFrom, dateTo, colFilters, projectNameOf]);
 
     // 重複判定キー（備考・金額は含めない: 備考は運用メモ、金額は数量×単価の派生値のため）
     const dupKeyOf = (row) => {
@@ -314,6 +344,8 @@ const PurchaseLedgerTab = () => {
 
         const getComparable = (row) => {
             let v = row?.[key];
+            // 現場は id ではなく現場名で並べる（未紐付けは空値として末尾）
+            if (key === 'project_id') v = projectNameOf(row);
             // 金額は quantity * unit_price のフォールバックを表示と揃える
             if (key === 'amount' && (v === null || v === undefined || v === '')) {
                 v = computeAmountFallback(row);
@@ -340,7 +372,7 @@ const PurchaseLedgerTab = () => {
             }
             return String(va).localeCompare(String(vb), 'ja') * dir;
         });
-    }, [dupFilteredData, sortConfig]);
+    }, [dupFilteredData, sortConfig, projectNameOf]);
 
     const totalPages = Math.ceil(sortedData.length / rowsPerPage) || 1;
 
@@ -373,6 +405,11 @@ const PurchaseLedgerTab = () => {
             return isNaN(num) ? value : `¥${num.toLocaleString()}`;
         }
         
+        if (key === 'project_id') {
+            if (value === null || value === undefined || value === '') return '未紐付け';
+            return projectNameOf(row) || `（削除された現場 #${value}）`;
+        }
+
         if (value === null || value === undefined || value === '') return '-';
         
         if (key === 'unit_price') {
@@ -415,6 +452,17 @@ const PurchaseLedgerTab = () => {
         setAddFormData(prev => ({ ...prev, paint_product_id: null }));
     };
 
+    // 新規登録で現場を選んだとき、工事名が空なら現場名で埋める
+    const handleAddProjectChange = (value) => {
+        setAddFormData(prev => {
+            const next = { ...prev, project_id: value };
+            if (value !== '' && !String(prev.project_name || '').trim()) {
+                next.project_name = projectNameById.get(Number(value)) || '';
+            }
+            return next;
+        });
+    };
+
     const handleSaveNewRecord = async () => {
         if (!addFormData.date || !addFormData.project_name || !addFormData.item_name) {
             showToast('月/日、工事名、名称は必須項目です。', 'error');
@@ -427,6 +475,10 @@ const PurchaseLedgerTab = () => {
             if (insertData.quantity === '') insertData.quantity = null;
             if (insertData.unit_price === '') insertData.unit_price = null;
             if (insertData.amount === '') insertData.amount = null;
+            // 現場を選ばなかったときは工事名で照合し、一意に一致したときだけ紐付ける
+            insertData.project_id = insertData.project_id === ''
+                ? matchProjectIdByName(insertData.project_name, buildProjectNameIndex(projects))
+                : Number(insertData.project_id);
 
             const insertedRecord = await insertPurchaseRecord(insertData);
 
@@ -533,18 +585,23 @@ const PurchaseLedgerTab = () => {
             }
 
             if (records.length === 0) {
-                setImportResult({ total, inserted: 0, skipped: errors.length, errors });
+                setImportResult({ total, inserted: 0, skipped: errors.length, linked: 0, errors });
                 showToast('登録できる行がありませんでした。', 'error');
                 return;
             }
 
+            // 現場の紐付け: 取り込み先を選んでいれば全行をその現場に、選んでいなければ工事名で照合する
+            const { records: linkedRecords } = attachProjectIds(records, projects, importProjectId || null);
+
             let inserted = 0;
+            let linked = 0;
             const insertErrors = [...errors];
-            for (let i = 0; i < records.length; i += CSV_INSERT_CHUNK_SIZE) {
-                const chunk = records.slice(i, i + CSV_INSERT_CHUNK_SIZE);
+            for (let i = 0; i < linkedRecords.length; i += CSV_INSERT_CHUNK_SIZE) {
+                const chunk = linkedRecords.slice(i, i + CSV_INSERT_CHUNK_SIZE);
                 try {
                     await insertPurchaseRecords(chunk);
                     inserted += chunk.length;
+                    linked += chunk.filter(r => r.project_id !== null).length;
                 } catch (err) {
                     insertErrors.push({ line: null, reason: `DB登録エラー（${i + 1}〜${i + chunk.length}件目）: ${err.message}` });
                 }
@@ -554,6 +611,7 @@ const PurchaseLedgerTab = () => {
                 total,
                 inserted,
                 skipped: total - inserted,
+                linked,
                 errors: insertErrors
             });
 
@@ -614,6 +672,9 @@ const PurchaseLedgerTab = () => {
             if (updateData.unit_price === '') updateData.unit_price = null;
             if (updateData.amount === '') updateData.amount = null;
             if (updateData.paint_product_id === '') updateData.paint_product_id = null;
+            updateData.project_id = updateData.project_id === '' || updateData.project_id === undefined
+                ? null
+                : Number(updateData.project_id);
 
             const updatedRecord = await updatePurchaseRecord(id, updateData);
 
@@ -729,6 +790,19 @@ const PurchaseLedgerTab = () => {
                         onChange={handleCsvFileSelected}
                         className="hidden"
                     />
+                    <select
+                        value={importProjectId}
+                        onChange={(e) => setImportProjectId(e.target.value)}
+                        disabled={isImporting}
+                        aria-label="CSVで取り込む行を紐付ける現場"
+                        title="CSVで取り込む行を紐付ける現場。「工事名で照合」は工事名が現場名と一致した行だけを紐付けます"
+                        className="ml-4 px-2 py-1.5 border border-slate-300 rounded text-sm bg-white focus:border-blue-500 focus:ring-1 focus:ring-blue-500 outline-none max-w-[14rem]"
+                    >
+                        <option value="">取込先の現場: 工事名で照合</option>
+                        {projects.map(p => (
+                            <option key={p.id} value={String(p.id)}>取込先: {projectOptionLabel(p)}</option>
+                        ))}
+                    </select>
                     <button
                         onClick={() => csvInputRef.current?.click()}
                         disabled={isImporting}
@@ -815,6 +889,23 @@ const PurchaseLedgerTab = () => {
                                     className="px-2 py-1.5 border border-slate-300 rounded text-sm focus:border-blue-500 focus:ring-1 focus:ring-blue-500 outline-none"
                                 />
                             </div>
+                        </div>
+
+                        {/* 現場（紐付け）フィルター */}
+                        <div className="flex flex-col gap-1">
+                            <label htmlFor="purchase-filter-project" className="text-xs font-bold text-slate-500">現場（紐付け）</label>
+                            <select
+                                id="purchase-filter-project"
+                                value={colFilters.project_id}
+                                onChange={(e) => setColFilters(prev => ({ ...prev, project_id: e.target.value }))}
+                                className="px-2 py-1.5 border border-slate-300 rounded text-sm bg-white focus:border-blue-500 focus:ring-1 focus:ring-blue-500 outline-none max-w-[12rem]"
+                            >
+                                <option value="">すべて</option>
+                                <option value={PROJECT_FILTER_UNLINKED}>未紐付け</option>
+                                {projects.map(p => (
+                                    <option key={p.id} value={String(p.id)}>{projectOptionLabel(p)}</option>
+                                ))}
+                            </select>
                         </div>
 
                         {/* テキスト系の項目フィルター */}
@@ -1006,7 +1097,20 @@ const PurchaseLedgerTab = () => {
                                     </td>
                                     {headers.map((h, i) => (
                                         <td key={i} className="px-4 py-2 text-slate-700 whitespace-nowrap">
-                                            {isEditing ? (
+                                            {isEditing && h.type === 'project' ? (
+                                                <select
+                                                    value={String(editFormData.project_id ?? '')}
+                                                    onChange={(e) => handleEditChange('project_id', e.target.value)}
+                                                    aria-label="紐付ける現場"
+                                                    className="w-full px-2 py-1 border border-blue-300 rounded text-sm focus:outline-none focus:ring-1 focus:ring-blue-500 bg-white"
+                                                    style={{ minWidth: '140px' }}
+                                                >
+                                                    <option value="">未紐付け</option>
+                                                    {projects.map(p => (
+                                                        <option key={p.id} value={String(p.id)}>{projectOptionLabel(p)}</option>
+                                                    ))}
+                                                </select>
+                                            ) : isEditing ? (
                                                 <input
                                                     type={h.type === 'date' ? 'date' : h.type === 'number' ? 'number' : 'text'}
                                                     value={editFormData[h.key] || ''}
@@ -1015,7 +1119,10 @@ const PurchaseLedgerTab = () => {
                                                     style={{ minWidth: h.type === 'number' ? '80px' : h.type === 'date' ? '120px' : '100px' }}
                                                 />
                                             ) : (
-                                                <div className="max-w-xs truncate flex items-center gap-1" title={String(row[h.key] || '')}>
+                                                <div
+                                                    className={`max-w-xs truncate flex items-center gap-1 ${h.key === 'project_id' && (row.project_id === null || row.project_id === undefined) ? 'text-slate-400' : ''}`}
+                                                    title={h.key === 'project_id' ? formatCell(h.key, row[h.key], row) : String(row[h.key] || '')}
+                                                >
                                                     {h.key === 'item_name' && row.paint_product_id && (
                                                         <span
                                                             className="shrink-0 text-blue-500"
@@ -1128,7 +1235,22 @@ const PurchaseLedgerTab = () => {
                         </div>
                         <div className="p-6 overflow-y-auto flex-1">
                             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                                {headers.filter(h => h.key !== 'amount').map((h) => (
+                                {headers.filter(h => h.key !== 'amount').map((h) => h.type === 'project' ? (
+                                    <div key={`add-${h.key}`}>
+                                        <label htmlFor="purchase-add-project" className="block text-xs font-bold text-slate-500 mb-1">{h.label}</label>
+                                        <select
+                                            id="purchase-add-project"
+                                            value={addFormData.project_id}
+                                            onChange={(e) => handleAddProjectChange(e.target.value)}
+                                            className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm bg-white focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500"
+                                        >
+                                            <option value="">工事名で自動照合（一致しなければ未紐付け）</option>
+                                            {projects.map(p => (
+                                                <option key={p.id} value={String(p.id)}>{projectOptionLabel(p)}</option>
+                                            ))}
+                                        </select>
+                                    </div>
+                                ) : (
                                     <div key={`add-${h.key}`}>
                                         <label className="block text-xs font-bold text-slate-500 mb-1">{h.label}</label>
                                         <input
@@ -1239,6 +1361,7 @@ const PurchaseLedgerTab = () => {
                                 <div><span className="font-bold text-slate-500">対象行:</span> {importResult.total.toLocaleString()}</div>
                                 <div><span className="font-bold text-green-600">登録:</span> {importResult.inserted.toLocaleString()}</div>
                                 <div><span className="font-bold text-amber-600">スキップ:</span> {importResult.skipped.toLocaleString()}</div>
+                                <div><span className="font-bold text-blue-600">現場に紐付け:</span> {(importResult.linked ?? 0).toLocaleString()}</div>
                             </div>
                             {importResult.errors.length > 0 && (
                                 <div>

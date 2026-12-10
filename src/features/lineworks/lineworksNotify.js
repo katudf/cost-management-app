@@ -78,17 +78,25 @@ export const APPROVAL_NOTIFY_KEYS = [
     'lineworks_notify_approval_result',
     'lineworks_notify_estimate_request',
     'lineworks_notify_estimate_result',
+    // 資格の期限（月 1 回。docs/roadmap.md P1-9、20261210090000_cert_expiry_lineworks_digest.sql）
+    'lineworks_notify_cert_expiry',
 ];
 
-const APPROVAL_NOTIFY_COLUMNS = [
-    ...APPROVAL_NOTIFY_KEYS,
-    'lineworks_worker_app_url',
-    'lineworks_admin_app_url',
-].join(', ');
+const URL_COLUMNS = ['lineworks_worker_app_url', 'lineworks_admin_app_url'];
 
-/** 承認の通知の設定（種類ごとの ON/OFF と本文に入れる URL）を取得する。 */
+/**
+ * 承認の通知の設定（種類ごとの ON/OFF と本文に入れる URL）を取得する。
+ * 資格の期限の列はマイグレーション 20261210090000 で足した。画面が先に本番に出て列がまだ無い（42703）ときは、
+ * その列を除いて取り直す（設定画面のほかの通知は使えるようにするため）。
+ */
 export async function fetchApprovalNotifySettings() {
-    return (await fetchSystemSettings(APPROVAL_NOTIFY_COLUMNS)) ?? {};
+    try {
+        return (await fetchSystemSettings([...APPROVAL_NOTIFY_KEYS, ...URL_COLUMNS].join(', '))) ?? {};
+    } catch (e) {
+        if (e?.code !== '42703') throw e;
+        const columns = APPROVAL_NOTIFY_KEYS.filter(k => k !== 'lineworks_notify_cert_expiry');
+        return (await fetchSystemSettings([...columns, ...URL_COLUMNS].join(', '))) ?? {};
+    }
 }
 
 /**

@@ -6,6 +6,7 @@ import { fetchAllPages } from '../lib/fetchAllPages';
  * PurchaseRecords（購買台帳・仕入帳）のデータアクセスを集約するフック。
  *
  * `PurchaseLedgerTab.jsx` に直書きされていた supabase 呼び出し6箇所を集約したもの。
+ * 紐付け先の現場の候補（Projects の id・名前）の取得もここに置く（P1-8）。
  * このテーブルを触るのは同ファイルだけなので、重複の統合は発生しない。
  *
  * 規約（手順2で確立）:
@@ -30,6 +31,20 @@ const fetchPurchaseRecords = async () => {
         .from('PurchaseRecords')
         .select('*')
         .order('id', { ascending: true }), FETCH_PAGE_SIZE);
+    if (error) throw error;
+    return data || [];
+};
+
+/**
+ * 仕入を紐付ける現場の候補（Projects の id・名前・状態）を取得する。
+ * 取り込み時の現場の選択・一覧の現場名表示・絞り込みに使う（P1-8）。
+ * @returns {Promise<Array<{id: number, name: string|null, status: string|null}>>} 名前順
+ */
+export const fetchPurchaseProjectOptions = async () => {
+    const { data, error } = await supabase
+        .from('Projects')
+        .select('id, name, status')
+        .order('name', { ascending: true });
     if (error) throw error;
     return data || [];
 };
@@ -107,15 +122,16 @@ export const deletePurchaseRecords = async (ids) => {
 
 /**
  * 仕入帳の一覧を保持する状態付きフック。
- * マウント時に自動で取得する。
+ * マウント時に自動で取得する。紐付け先の現場の一覧（projects）も一緒に取得する。
  *
  * @param {object} [options]
  * @param {(error: Error) => void} [options.onError] 取得失敗時に呼ばれる
- * @returns {{records: Array<object>, setRecords: Function, isLoading: boolean, refetch: Function}}
+ * @returns {{records: Array<object>, setRecords: Function, projects: Array<object>, isLoading: boolean, refetch: Function}}
  */
 export const usePurchaseLedger = (options = {}) => {
     const { onError } = options;
     const [records, setRecords] = useState([]);
+    const [projects, setProjects] = useState([]);
     const [isLoading, setIsLoading] = useState(true);
 
     // インラインで渡されたコールバックが毎回 refetch を作り直さないよう ref に逃がす
@@ -127,8 +143,12 @@ export const usePurchaseLedger = (options = {}) => {
     const refetch = useCallback(async () => {
         try {
             setIsLoading(true);
-            const data = await fetchPurchaseRecords();
+            const [data, projectOptions] = await Promise.all([
+                fetchPurchaseRecords(),
+                fetchPurchaseProjectOptions()
+            ]);
             setRecords(data);
+            setProjects(projectOptions);
             return data;
         } catch (error) {
             console.error(error);
@@ -143,5 +163,5 @@ export const usePurchaseLedger = (options = {}) => {
         refetch().catch(() => { /* onError で通知済み */ });
     }, [refetch]);
 
-    return { records, setRecords, isLoading, refetch };
+    return { records, setRecords, projects, isLoading, refetch };
 };

@@ -24,4 +24,9 @@ describe('buildProjectDeleteMessage', () => {
         expect(buildProjectDeleteMessage('', { linked_estimates: 2 })).toContain('見積 2 件は消えず');
         expect(buildProjectDeleteMessage('', {})).toContain('「無題の現場」');
     });
+
+    it('紐付いた仕入は消えず、紐付けが外れることを示す（0 件なら出さない）', () => {
+        expect(buildProjectDeleteMessage('現場A', { linked_purchase_records: 3 })).toContain('仕入 3 件は消えず');
+        expect(buildProjectDeleteMessage('現場A', { linked_purchase_records: 0 })).not.toContain('仕入');
+    });
 });

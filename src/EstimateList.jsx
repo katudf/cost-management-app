@@ -22,12 +22,11 @@ import {
   saveEstimateItemsV2,
   calcTopSheetTotals,
 } from './supabaseEstimates';
-import { downloadEstimatePDF } from './EstimatePDF';
 import { buildPdfEstimateFromSaved } from './estimate-editor/savedEstimatePdfData';
 import { useToast } from './components/Toast';
 import { ESTIMATE_STATUS, ESTIMATE_STATUS_LABEL } from './utils/constants';
 import CustomerResolveModal from './components/estimate/CustomerResolveModal';
-import { parseExcelForEstimate } from './utils/excelImportUtils';
+import { loadChunk } from './utils/chunkLoad';
 import {
   buildImportItems,
   buildImportEstimateHeader,
@@ -276,6 +275,8 @@ const EstimateList = ({ onEdit }) => {
 
       console.log('[PDF] PDF生成開始...');
       // エディタのPDFプレビューと同じ形（シートごとの明細・リンク解決済みの値）に整えてから出力する
+      // PDF の部品（@react-pdf/renderer）は重いので使うときに読み込む（docs/roadmap.md P1-1）
+      const { downloadEstimatePDF } = await loadChunk(() => import('./EstimatePDF'));
       await downloadEstimatePDF(buildPdfEstimateFromSaved(full), settings);
       console.log('[PDF] PDF生成完了');
     } catch (e) {
@@ -291,6 +292,7 @@ const EstimateList = ({ onEdit }) => {
     if (!file) return;
     setImporting(true);
     try {
+      const { parseExcelForEstimate } = await loadChunk(() => import('./utils/excelImportUtils'));
       const result = await parseExcelForEstimate(file);
       if (!result.items || result.items.length === 0) {
         throw new Error('取り込めるデータが見つかりませんでした');

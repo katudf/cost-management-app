@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect, useCallback, useRef } from 'react';
+import React, { useState, useMemo, useEffect, useCallback, useRef, Suspense } from 'react';
 import { useSupabaseData } from './hooks/useSupabaseData';
 import { fetchDeparturesByProjects } from './hooks/useWorkerDepartures';
 import { useProjects } from './hooks/useProjects';
@@ -14,13 +14,20 @@ import LoginScreen from './components/auth/LoginScreen';
 import ResetPasswordScreen from './components/auth/ResetPasswordScreen';
 import NoPermissionScreen from './components/auth/NoPermissionScreen';
 import HomeLanding from './components/HomeLanding';
+import { countCertExpiryAlerts, CERT_EXPIRY_WARNING_DAYS } from './utils/certificationExpiry';
 import logoUrl from './img/kimura-logo.svg';
-import { Clipboard, BarChart3, Settings, Home, TrendingDown, TrendingUp, DollarSign, FolderGit2, PlusCircle, Loader2, User, Users, FileText, Calendar, Search, GripVertical, LogOut, Bell, Database, Upload, HelpCircle, Building2 } from 'lucide-react';
+import { Clipboard, BarChart3, Settings, Home, TrendingDown, TrendingUp, DollarSign, FolderGit2, PlusCircle, Loader2, User, Users, FileText, Calendar, Search, GripVertical, LogOut, Bell, Clock, Database, Upload, HelpCircle, Building2 } from 'lucide-react';
 import { buildWeekDays, buildWeekPrefix, fetchWeeklyReportData, getBreakSettingsWarning } from './hooks/useWeeklyReportData';
-import { DEFAULT_MASTER_DATA, PROJECT_STATUS, PROJECT_STATUS_LIST, PROJECT_STATUS_COLOR, ITEM_TYPE, DASHBOARD_VIEW_MODE, DASHBOARD_VIEW_MODE_LIST, ESTIMATE_STATUS, isSystemAdminRole, isAdminRole, canUseAdminApp } from './utils/constants';
+import { DEFAULT_MASTER_DATA, PROJECT_STATUS, PROJECT_STATUS_LIST, PROJECT_STATUS_COLOR, ITEM_TYPE, DASHBOARD_VIEW_MODE, DASHBOARD_VIEW_MODE_LIST, isSystemAdminRole, isAdminRole, canUseAdminApp } from './utils/constants';
 import { calculateAge, mondayStrOf } from './utils/dateUtils';
 import { formatProfitLoss } from './utils/projectUtils';
-import { exportToExcel, generateWorkerReportExcel, generateMultipleWorkersReportExcel } from './utils/excelExportUtils';
+import { buildEstimateActionItems, estimateActionLabel } from './utils/estimateActionItems';
+
+// 見積の要対応を1件ずつ並べる上限（超えた分は見積一覧へ）
+const ESTIMATE_ACTION_SHOW_MAX = 3;
+// Excel 出力（xlsx-js-style）・見積エディタ（@react-pdf/renderer）は重いので、使うときに読み込む（docs/roadmap.md P1-1）
+import { loadChunk, lazyWithReload } from './utils/chunkLoad';
+const loadExcelExport = () => loadChunk(() => import('./utils/excelExportUtils'));
 import { generateWorkerReportPDF, generateMultipleWorkersReportPDF } from './utils/pdfExportUtils';
 import { fetchCompanyHolidays } from './hooks/useCompanyHolidays';
 import WorkerEditModal from './components/WorkerEditModal';
@@ -31,16 +38,16 @@ import ProjectListView from './components/dashboard/ProjectListView';
 import ProjectCompactView from './components/dashboard/ProjectCompactView';
 import InputTab from './components/tabs/InputTab';
 import MasterTab from './components/tabs/MasterTab';
-import WorkersTab from './components/tabs/WorkersTab';
-import SubcontractorsTab from './components/tabs/SubcontractorsTab';
-import DailyReportTab from './components/tabs/DailyReportTab';
-import SystemSettingsTab from './components/tabs/SystemSettingsTab';
-import DatabaseTab from './components/tabs/DatabaseTab';
-import AssignmentChartTab from './components/tabs/AssignmentChartTab';
-import EstimateList from './EstimateList';
-import EstimateEditor from './estimate-editor/EstimateEditor';
+// 開いたときだけ読み込むタブ（docs/roadmap.md P1-1）。ホーム・工事詳細のタブは最初から読み込む
+const WorkersTab = lazyWithReload(() => import('./components/tabs/WorkersTab'));
+const SubcontractorsTab = lazyWithReload(() => import('./components/tabs/SubcontractorsTab'));
+const DailyReportTab = lazyWithReload(() => import('./components/tabs/DailyReportTab'));
+const SystemSettingsTab = lazyWithReload(() => import('./components/tabs/SystemSettingsTab'));
+const DatabaseTab = lazyWithReload(() => import('./components/tabs/DatabaseTab'));
+const AssignmentChartTab = lazyWithReload(() => import('./components/tabs/AssignmentChartTab'));
+const EstimateList = lazyWithReload(() => import('./EstimateList'));
+const EstimateEditor = lazyWithReload(() => import('./estimate-editor/EstimateEditor'));
 import { fetchEstimates, createCustomer } from './supabaseEstimates';
-import { parseExcelForEstimate } from './utils/excelImportUtils';
 import ProjectExcelImportModal from './components/ProjectExcelImportModal';
 import CustomerResolveModal from './components/estimate/CustomerResolveModal';
 import HelpPanel from './components/HelpPanel';
@@ -70,6 +77,12 @@ const App = () => {
     // ログイン直後はトップページ（タイル画面）を表示し、タイル選択で各タブへ入る。
     // ヘッダーのロゴ／システム名クリックでトップページへ戻る。
     const [showHome, setShowHome] = useState(initialTab === null);
+    // 設定タブを開くときに最初に出す中のタブ（資格の期限アラート・?tab=settings&sub=certs から）。設定タブを離れたら戻す
+    const [settingsSubTab, setSettingsSubTab] = useState(() =>
+        initialTab === 'settings' ? new URLSearchParams(window.location.search).get('sub') : null);
+    useEffect(() => {
+        if (activeTab !== 'settings') setSettingsSubTab(null);
+    }, [activeTab]);
     const [isHelpOpen, setIsHelpOpen] = useState(false);
     const closeHelp = useCallback(() => setIsHelpOpen(false), []);
     const [estimateEditId, setEstimateEditId] = useState(undefined);
@@ -89,12 +102,32 @@ const App = () => {
         refreshEstimatesForBadge();
     }, [currentStaff?.id, activeTab, estimateEditId, refreshEstimatesForBadge]);
 
-    const pendingApprovalCount = estimatesForBadge.filter(
-        e => e.status === ESTIMATE_STATUS.PENDING && e.approver_staff_id === currentStaff?.id
-    ).length;
-    const pendingRequestCount = estimatesForBadge.filter(
-        e => e.status === ESTIMATE_STATUS.PENDING && e.staff_id === currentStaff?.id
-    ).length;
+    // 自分が動く件（自分宛ての承認依頼・自分の見積の差し戻し）だけを赤バッジに数える（docs/roadmap.md P1-5）。
+    // 自分が出して承認を待っている件は相手の番なので、バッジには数えず案内だけ出す
+    const estimateActions = useMemo(
+        () => buildEstimateActionItems(estimatesForBadge, currentStaff?.id),
+        [estimatesForBadge, currentStaff?.id]
+    );
+    const myEstimateActionCount = estimateActions.mine.length;
+    const pendingRequestCount = estimateActions.waiting.length;
+    // 案内から見積を直接開く。別の見積を編集中なら確かめてから切り替え、エディタを作り直す（key を変える）
+    const [estimateEditorKey, setEstimateEditorKey] = useState(0);
+    const openEstimate = async (id) => {
+        // いま開いている見積と同じなら何もしない（作り直すと保存していない編集が消える）
+        if (activeTab === 'estimate' && estimateEditId === id) return;
+        const editingOther = activeTab === 'estimate' && estimateEditId !== undefined && estimateEditId !== id;
+        if (editingOther) {
+            const ok = await confirm({
+                title: '見積を切り替えますか',
+                message: '編集中の見積で保存していない変更は失われます。',
+                confirmText: '切り替える',
+            });
+            if (!ok) return;
+        }
+        setActiveTab('estimate');
+        setEstimateEditId(id);
+        setEstimateEditorKey(k => k + 1);
+    };
 
     // パスワード変更履歴の未読件数（システム管理者のみ。設定タブのバッジ用）
     const { unreadCount: unreadPasswordLogCount, refreshUnread: refreshPasswordLogUnread } =
@@ -283,6 +316,8 @@ const App = () => {
     // 下請け会社の配置行（Workers.subcontractor_id あり）は、配置表・工程表だけが使う。
     // 職長の選択・日報・名簿・LINE WORKS などの社員向けの一覧には出さない（docs/specs/subcontractors.md §11.5）
     const employeeWorkers = useMemo(() => workers.filter(w => !w.subcontractor_id), [workers]);
+    // 期限切れ・期限が近い資格の件数（トップページのアラート。docs/roadmap.md P1-9）
+    const certAlert = useMemo(() => countCertExpiryAlerts(employeeWorkers), [employeeWorkers]);
     const dashboardStats = useDashboardStats({ projects, activeProject: projectOps.activeProject, hourlyWage });
 
     // 工事基本設定の顧客コンボからの新規顧客登録（登録後の選択は呼び出し側で行う）
@@ -311,6 +346,7 @@ const App = () => {
         e.target.value = '';
         if (!file) return;
         try {
+            const { parseExcelForEstimate } = await loadChunk(() => import('./utils/excelImportUtils'));
             const parsed = await parseExcelForEstimate(file);
             if (!parsed.items || parsed.items.length === 0) {
                 showToast('取り込めるデータが見つかりませんでした', 'error');
@@ -419,12 +455,22 @@ const App = () => {
         }
     }, [activeProjectId, projects, fetchProjectDetails]);
 
+    const exportProjectExcel = async () => {
+        try {
+            const { exportToExcel } = await loadExcelExport();
+            exportToExcel(projectOps.activeProject, dashboardStats.summaryData);
+        } catch (e) {
+            console.error(e);
+            showToast('Excelの出力に失敗しました', 'error');
+        }
+    };
+
     const handleExportToExcel = () => {
         if (!projectOps.activeProject || !projectOps.activeProject.masterData || projectOps.activeProject.masterData.length === 0) {
             showToast('出力するデータがありません。', 'error');
             return;
         }
-        exportToExcel(projectOps.activeProject, dashboardStats.summaryData);
+        exportProjectExcel();
     };
 
     const exportWorkerReport = async () => {
@@ -445,6 +491,7 @@ const App = () => {
             });
 
             if (workersDataList.length > 0) {
+                const { generateMultipleWorkersReportExcel } = await loadExcelExport();
                 generateMultipleWorkersReportExcel(workersDataList, weekPrefix);
             }
 
@@ -573,9 +620,12 @@ const App = () => {
             <HomeLanding
                 staffName={currentStaff?.name}
                 onSignOut={signOut}
-                onNavigate={(key) => {
+                certAlert={certAlert}
+                certAlertDays={CERT_EXPIRY_WARNING_DAYS}
+                onNavigate={(key, options) => {
                     setActiveTab(key);
                     if (key === 'estimate') setEstimateEditId(undefined);
+                    if (key === 'settings') setSettingsSubTab(options?.subTab ?? null);
                     setShowHome(false);
                 }}
             />
@@ -617,9 +667,10 @@ const App = () => {
                                     <button key={key} onClick={() => setActiveTab(key)} className={`relative px-4 py-2 rounded-md transition font-bold whitespace-nowrap flex items-center gap-1.5 ${activeTab === key ? 'bg-blue-600 text-white' : 'hover:bg-slate-100 text-slate-600'}`}>
                                         <Icon size={16} />
                                         {label}
-                                        {key === 'estimate' && (pendingApprovalCount + pendingRequestCount) > 0 && (
-                                            <span className="absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] px-1 flex items-center justify-center rounded-full bg-red-500 text-white text-[10px] font-bold leading-none">
-                                                {pendingApprovalCount + pendingRequestCount}
+                                        {key === 'estimate' && myEstimateActionCount > 0 && (
+                                            <span className="absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] px-1 flex items-center justify-center rounded-full bg-red-500 text-white text-[10px] font-bold leading-none"
+                                                aria-label={`対応が必要な見積 ${myEstimateActionCount}件`}>
+                                                {myEstimateActionCount}
                                             </span>
                                         )}
                                         {key === 'settings' && unreadPasswordLogCount > 0 && (
@@ -655,24 +706,40 @@ const App = () => {
                             </div>
                         </div>
 
-                        {(pendingApprovalCount > 0 || pendingRequestCount > 0) && (
+                        {(myEstimateActionCount > 0 || pendingRequestCount > 0) && (
                             <div className="flex flex-col gap-1.5">
-                                {pendingApprovalCount > 0 && (
+                                {/* 自分が動く件は1件ずつ出し、押したらその見積を直接開く（P1-5） */}
+                                {estimateActions.mine.slice(0, ESTIMATE_ACTION_SHOW_MAX).map(item => (
                                     <button
-                                        onClick={() => { setActiveTab('estimate'); setEstimateEditId(undefined); }}
-                                        className="flex items-center gap-2 px-3 py-2 rounded-lg bg-red-50 border border-red-200 text-red-700 text-sm font-bold text-left hover:bg-red-100 transition"
+                                        type="button"
+                                        key={`${item.kind}-${item.estimate.id}`}
+                                        onClick={() => openEstimate(item.estimate.id)}
+                                        className="flex items-center gap-2 px-3 py-2 min-h-[44px] rounded-lg bg-red-50 border border-red-200 text-red-700 text-sm font-bold text-left hover:bg-red-100 transition"
                                     >
-                                        <Bell size={16} className="shrink-0" />
-                                        {pendingApprovalCount}件の見積り承認依頼があります
+                                        <Bell size={16} className="shrink-0" aria-hidden="true" />
+                                        <span className="flex-1 truncate">{estimateActionLabel(item)}</span>
+                                        <span className="shrink-0 text-xs underline underline-offset-2">開く</span>
+                                    </button>
+                                ))}
+                                {myEstimateActionCount > ESTIMATE_ACTION_SHOW_MAX && (
+                                    <button
+                                        type="button"
+                                        onClick={() => { setActiveTab('estimate'); setEstimateEditId(undefined); }}
+                                        className="px-3 py-2 rounded-lg text-red-700 text-sm font-bold text-left hover:bg-red-50 transition"
+                                    >
+                                        ほか{myEstimateActionCount - ESTIMATE_ACTION_SHOW_MAX}件は見積一覧で確認
                                     </button>
                                 )}
                                 {pendingRequestCount > 0 && (
                                     <button
-                                        onClick={() => { setActiveTab('estimate'); setEstimateEditId(undefined); }}
-                                        className="flex items-center gap-2 px-3 py-2 rounded-lg bg-amber-50 border border-amber-200 text-amber-700 text-sm font-bold text-left hover:bg-amber-100 transition"
+                                        type="button"
+                                        onClick={() => (pendingRequestCount === 1
+                                            ? openEstimate(estimateActions.waiting[0].id)
+                                            : (setActiveTab('estimate'), setEstimateEditId(undefined)))}
+                                        className="flex items-center gap-2 px-3 py-2 rounded-lg bg-slate-50 border border-slate-200 text-slate-600 text-sm font-bold text-left hover:bg-slate-100 transition"
                                     >
-                                        <Bell size={16} className="shrink-0" />
-                                        {pendingRequestCount}件の見積り承認依頼待ち
+                                        <Clock size={16} className="shrink-0" aria-hidden="true" />
+                                        {pendingRequestCount}件の承認依頼を、承認者の確認待ちです
                                     </button>
                                 )}
                             </div>
@@ -682,6 +749,7 @@ const App = () => {
                 </header>
 
                 <main className={`bg-white rounded-xl shadow-md border border-slate-200 min-h-[500px] ${isEstimateEditorOpen ? '' : 'overflow-hidden'}`}>
+                    <Suspense fallback={<div className="p-8 text-center text-sm text-slate-500" role="status">読み込み中…</div>}>
                     {isLoading && <div className="h-1 bg-blue-100 overflow-hidden"><div className="w-1/2 h-full bg-blue-500 animate-pulse"></div></div>}
 
                     {activeTab === 'dashboard' && (
@@ -958,7 +1026,7 @@ const App = () => {
                             // Props for DashboardTab
                             summaryData={dashboardStats.summaryData}
                             saveProgressDB={projectOps.saveProgressDB}
-                            handleExportToExcel={() => exportToExcel(projectOps.activeProject, dashboardStats.summaryData)}
+                            handleExportToExcel={exportProjectExcel}
                             // Props for InputTab
                             addRecord={projectOps.addRecord}
                             updateRecordField={projectOps.updateRecordField}
@@ -1016,6 +1084,7 @@ const App = () => {
                             fetchAllData={fetchAllData}
                             onPasswordLogsViewed={refreshPasswordLogUnread}
                             onCustomersChanged={setCustomers}
+                            initialSubTab={settingsSubTab}
                         />
                     )}
 
@@ -1043,7 +1112,9 @@ const App = () => {
                             />
                         ) : (
                             // 新規作成 or 編集画面
+                            <Suspense fallback={<div className="p-8 text-center text-sm text-slate-500" role="status">見積エディタを読み込み中…</div>}>
                             <EstimateEditor
+                                key={estimateEditorKey}
                                 estimateId={estimateEditId}  // null=新規, number=編集
                                 onBack={() => setEstimateEditId(undefined)}
                                 onSaved={(savedId) => {
@@ -1061,8 +1132,10 @@ const App = () => {
                                     fetchAllData(activeProjectId, setActiveProjectId);
                                 }}
                             />
+                            </Suspense>
                         )
                     )}
+                    </Suspense>
                 </main>
 
                 <input

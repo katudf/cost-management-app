@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { HardHat, Calendar, Clipboard, FileText, Users, Building2, Database, Package, Settings, LogOut } from 'lucide-react';
+import { HardHat, Calendar, Clipboard, FileText, Users, Building2, Database, Package, Settings, LogOut, Award, ChevronRight } from 'lucide-react';
 import { useCompanyInfo } from '../hooks/useSystemSettings';
 import WeatherPanel from './WeatherPanel';
 import logoUrl from '../img/kimura-logo.svg';
@@ -31,7 +31,13 @@ const formatNow = (d) => {
     return `${d.getFullYear()}/${p(d.getMonth() + 1)}/${p(d.getDate())}（${WEEKDAYS[d.getDay()]}）${p(d.getHours())}：${p(d.getMinutes())}`;
 };
 
-const HomeLanding = ({ onNavigate, staffName, onSignOut, systemName = 'CostNavi' }) => {
+/**
+ * @param {object} props
+ * @param {(key: string, options?: { subTab?: string }) => void} props.onNavigate - タブへ移る。subTab は設定タブの中のタブ
+ * @param {{ expired:number, soon:number, total:number }} [props.certAlert] - 期限切れ・期限が近い資格の件数（utils/certificationExpiry）
+ * @param {number} [props.certAlertDays] - 「期限が近い」の日数（表示用）
+ */
+const HomeLanding = ({ onNavigate, staffName, onSignOut, systemName = 'CostNavi', certAlert, certAlertDays }) => {
     const { companyInfo } = useCompanyInfo('company_name');
     const companyName = companyInfo?.company_name || '';
     const [now, setNow] = useState(() => new Date());
@@ -77,6 +83,27 @@ const HomeLanding = ({ onNavigate, staffName, onSignOut, systemName = 'CostNavi'
                     </div>
                 </header>
 
+                {certAlert?.total > 0 && (
+                    <button
+                        type="button"
+                        onClick={() => onNavigate('settings', { subTab: 'certs' })}
+                        className="w-full mb-6 flex items-center gap-3 px-5 py-4 rounded-xl bg-amber-50 border-2 border-amber-300 text-left transition hover:border-amber-400 hover:bg-amber-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 focus-visible:ring-offset-2"
+                    >
+                        <span className="flex items-center justify-center w-10 h-10 rounded-lg bg-amber-200 text-amber-800 shrink-0">
+                            <Award size={22} />
+                        </span>
+                        <span className="flex-1 min-w-0">
+                            <span className="block text-base md:text-lg font-bold text-amber-900">資格の期限を確認してください</span>
+                            <span className="block text-sm text-amber-800">
+                                {certAlert.expired > 0 && <span className="font-bold text-red-700">期限切れ {certAlert.expired} 件</span>}
+                                {certAlert.expired > 0 && certAlert.soon > 0 && '・'}
+                                {certAlert.soon > 0 && <span className="font-bold">{certAlertDays ? `${certAlertDays} 日以内に期限 ` : '期限が近い '}{certAlert.soon} 件</span>}
+                            </span>
+                        </span>
+                        <ChevronRight size={20} className="text-amber-700 shrink-0" />
+                    </button>
+                )}
+
                 <nav aria-label="メインメニュー">
                     <ul className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 md:gap-6">
                         {TILES.map(({ key, label, Icon, href, muted }) => {
@@ -84,11 +111,19 @@ const HomeLanding = ({ onNavigate, staffName, onSignOut, systemName = 'CostNavi'
                             const linkProps = href ? { href } : { onClick: () => onNavigate(key) };
                             return (
                                 <li key={key}>
-                                    <Tag {...linkProps} className={`${tileClass} w-full h-full`}>
+                                    <Tag {...linkProps} className={`${tileClass} relative w-full h-full`}>
                                         <span className={`flex items-center justify-center w-12 h-12 rounded-lg shrink-0 transition ${ICON_TONE[muted ? 'muted' : 'default']}`}>
                                             <Icon size={26} />
                                         </span>
                                         <span className="text-xl md:text-2xl font-bold text-slate-700">{label}</span>
+                                        {key === 'settings' && certAlert?.total > 0 && (
+                                            <span
+                                                className="absolute -top-2 -right-2 min-w-[24px] h-6 px-1.5 flex items-center justify-center rounded-full bg-red-500 text-white text-xs font-bold leading-none"
+                                                title={`期限切れ・期限が近い資格 ${certAlert.total} 件`}
+                                            >
+                                                {certAlert.total}
+                                            </span>
+                                        )}
                                     </Tag>
                                 </li>
                             );

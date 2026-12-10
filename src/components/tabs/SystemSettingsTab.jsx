@@ -15,6 +15,9 @@ import EarlyRuleStartDateSetting from './settings/EarlyRuleStartDateSetting';
 import { useAuth } from '../../hooks/useAuth';
 import { isSystemAdminRole } from '../../utils/constants';
 
+/** 設定タブの中のタブ */
+const SUB_TAB_KEYS = ['general', 'calendar', 'certs', 'customers', 'staff', 'company', 'lineworks', 'scheduleShare', 'passwordLogs'];
+
 const SystemSettingsTab = ({ 
     hourlyWage, 
     setHourlyWage, 
@@ -25,7 +28,8 @@ const SystemSettingsTab = ({
     workers = [], 
     fetchAllData,
     onPasswordLogsViewed,
-    onCustomersChanged
+    onCustomersChanged,
+    initialSubTab = null, // 最初に開く中のタブ（トップページの資格の期限アラート・?tab=settings&sub=certs から）
 }) => {
     const { showToast } = useToast();
     const { currentStaff } = useAuth();
@@ -38,7 +42,7 @@ const SystemSettingsTab = ({
     } = useSystemSettings({ hourlyWage, onHourlyWageSaved: setHourlyWage });
     const [showSuccess, setShowSuccess] = useState(false);
     const [apiUsage, setApiUsage] = useState(null);
-    const [activeSubTab, setActiveSubTab] = useState('general'); // 'general', 'calendar', 'certs', 'customers', 'company', 'lineworks', 'scheduleShare', 'passwordLogs'
+    const [activeSubTab, setActiveSubTab] = useState(() => (SUB_TAB_KEYS.includes(initialSubTab) ? initialSubTab : 'general')); // 'general', 'calendar', 'certs', 'customers', 'company', 'lineworks', 'scheduleShare', 'passwordLogs'
 
     useEffect(() => {
         setApiUsage(getDailyApiUsage());

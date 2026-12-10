@@ -225,10 +225,11 @@ const WorkerCertificationsDocument = ({ workers, companyName }) => {
 // ============================================================
 // PDFプレビュー・ダウンロード関数（外部から呼び出す）
 // ============================================================
-export const downloadWorkerCertificationsPDF = async (workers, companyName) => {
+// presetWindow: 呼び出し側が先に開いた窓（openPdfPreviewWindow）。動的 import で読み込むときに使う
+export const downloadWorkerCertificationsPDF = async (workers, companyName, presetWindow) => {
   // ユーザー操作に直結させて新規タブを確保（ポップアップブロック回避）
-  const previewWindow = window.open('', '_blank');
-  if (previewWindow) {
+  const previewWindow = presetWindow ?? window.open('', '_blank');
+  if (previewWindow && !presetWindow) {
     previewWindow.document.write(`
       <html>
         <head><title>保有資格一覧を生成中...</title>
