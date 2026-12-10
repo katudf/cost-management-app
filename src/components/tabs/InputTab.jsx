@@ -8,7 +8,8 @@ import { isActualHoliday } from '../../utils/holidayUtils';
 import SubcontractContractsPanel from './SubcontractContractsPanel';
 import { keepSubcontractorRecordOrder } from '../../utils/subcontractorRecordOrder';
 import ActualsExportDialog from './ActualsExportDialog';
-import { downloadActualsMatrixPDF } from '../../ActualsMatrixPDF';
+import { loadChunk } from '../../utils/chunkLoad';
+import { openPdfPreviewWindow, showPdfPreviewError } from '../../utils/pdfPreviewWindow';
 
 const InputTab = ({
     activeProject,
@@ -180,8 +181,18 @@ const InputTab = ({
         const { exportActualsMatrixToExcel } = await import('../../utils/actualsMatrixExport');
         exportActualsMatrixToExcel(buildExportParams(range));
     };
-    // PDF は新規タブを開くため、クリック直後に window.open を呼ぶ必要がある（動的 import を挟むとポップアップが止められうる）。静的 import にしている
-    const handleExportPdf = (range) => downloadActualsMatrixPDF(buildExportParams(range));
+    // PDF は新規タブを開くため、クリック直後に窓を確保してから PDF の部品を読み込む（動的 import を挟むとポップアップが止められうる）
+    const handleExportPdf = async (range) => {
+        const previewWindow = openPdfPreviewWindow('実績入力を生成中...');
+        let mod;
+        try {
+            mod = await loadChunk(() => import('../../ActualsMatrixPDF'));
+        } catch (err) {
+            showPdfPreviewError(previewWindow, err.message);
+            throw err;
+        }
+        return mod.downloadActualsMatrixPDF(buildExportParams(range), previewWindow);
+    };
 
     // 月移動
     const shiftMonth = (dir) => {

@@ -221,3 +221,22 @@
   本番の `Workers.lineworks_user_id` / `office_staff.lineworks_user_id` にも、本番の LINE WORKS でのアカウントの ID を入れる
 - 管理者画面で Bot を追加したあと、**使用権限に送り先の人を入れないと届かない**（追加した直後は「0 人」）
 - Bot との 1:1 トークは入力欄が「テキストは入力できません」になり、通知専用として使える
+
+---
+
+## 8. 資格の期限の通知（月 1 回。2026-12-10 追加、ロードマップ P1-9）
+
+承認の通知と同じ outbox・`lineworks-dispatch` に乗せる。マイグレーション `20261210090000_cert_expiry_lineworks_digest.sql`（未適用）。
+
+| 項目 | 内容 |
+|---|---|
+| 種類（`kind`） | `cert_expiry`（`notification_outbox` の CHECK に追加） |
+| 送る日時 | 毎月 1 日 9:00（日本時間）。pg_cron `cert-expiry-digest`（`0 0 1 * *` UTC）が `_enqueue_cert_expiry_digest()` を呼ぶ |
+| 対象の資格 | 有効期限が日本時間の今日より前（期限切れ）、または今日から 60 日後まで。退職済み（退職日が今日以前）・協力業者の作業員・名前が空の作業員・期限が空や読めない資格は除く。画面のバッジ（`src/utils/certificationExpiry.js`）と同じ決まり |
+| 宛先 | `office_staff.role` が `admin` / `office` の担当者のうち、LINE WORKS ID が分かる人（担当者の ID、空なら同じログインの在籍中の作業員の ID）。ID の無い人は積まない（毎月「宛先なし」が並ばないように。Q7 と違う扱い）。システム管理者には送らない |
+| 本文 | 件数の見出しと、期限の早い順の一覧（作業員名・資格名・期限・残り日数）。800 文字に収まらない分は「ほか N 件」。該当が無い月は送らない |
+| 重複 | 同じ月に何度呼ばれても、同じ宛先には 1 回（`source_table = 'WorkerCertifications'`、`source_id` = 年月 `YYYYMM`） |
+| ON/OFF | `system_settings.lineworks_notify_cert_expiry`（既定 ON、設定画面の「承認の通知」カードに追加）。全体の `lineworks_enabled` も効く |
+| URL | 管理者画面の URL（`lineworks_admin_app_url`）の `tab` を `settings` に替え `sub=certs` を足したもの（`lineworks-dispatch` の `certExpiryUrl`）。同じ担当者宛ての見積の通知とは別の通にする |
+
+検証: `python scripts/test-cert-expiry-digest-db.py --port 55432`（13 件）、`npx vitest run supabase/functions/lineworks-dispatch src/utils/certificationExpiry.test.js`。

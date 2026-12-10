@@ -196,7 +196,7 @@ Supabase (PostgreSQL)
 ├── estimates              # 見積書ヘッダー（deleted_at によるソフト削除）
 ├── estimate_items         # 見積書明細
 │
-├── PurchaseRecords        # 購買台帳・仕入帳
+├── PurchaseRecords        # 購買台帳・仕入帳（project_id で現場に紐付け。NULL は未紐付け、現場を消すと NULL に戻る）
 ├── InventoryItems         # 資材在庫マスタ
 ├── Warehouses             # 倉庫・保管場所
 ├── workers_directory      # 作業員名簿ビュー（在庫アプリ等の参照用）
@@ -375,7 +375,7 @@ App.jsx  ─ ErrorBoundary → AuthProvider → 各アプリ
 
 | コンポーネント | 役割 |
 |---------------|------|
-| `Toast.jsx` | トースト通知（Context + Hook: `useToast()`） |
+| `Toast.jsx` | トースト通知（Context + Hook: `useToast()`）。位置は `App.jsx` が画面ごとに `ToastProvider` の `position` で決める（作業員・在庫は上部、管理は右下）。エラーは自動で消さない、`role="alert"`／`status` で読み上げる、閉じるボタンは 44px |
 | `ConfirmProvider.jsx` | 確認・入力ダイアログの Provider（Hook: `useConfirm()` → `{ confirm, prompt }`） |
 | `ConfirmModal.jsx` | 確認ダイアログの表示部（通常は `useConfirm()` 経由で利用） |
 | `PromptModal.jsx` | 文字列入力ダイアログの表示部（`window.prompt` の代替） |
@@ -624,6 +624,12 @@ window.addEventListener('beforeunload', (e) => {
 - PRブランチ → プレビュー環境（Preview URL）を自動生成
 - ビルドコマンド: `npm run build`
 - 出力ディレクトリ: `dist/`
+- 配信ヘッダは `vercel.json`（X-Frame-Options・HSTS・nosniff・Referrer-Policy・Permissions-Policy）。CSP は **Report-Only** で出している。
+  ログイン後の各画面でブラウザのコンソールに違反が出ないことを確かめてから `Content-Security-Policy` に切り替える。
+  `npm run preview` は同じヘッダ（CSP は実際に効かせる）を付けるので、手元で違反を確かめられる
+- バンドルの分け方（ロードマップ P1-1）: 4つの画面は `App.jsx` で `lazyWithReload`（`utils/chunkLoad.js`）により別チャンク。
+  PDF（`@react-pdf/renderer`）・Excel（`xlsx-js-style`）・見積エディタ・管理画面の一部のタブは使うときに動的 import する。
+  チャンクの読み込みに失敗したら1回だけ再読み込みする。上限は `scripts/check-bundle-size.mjs`
 
 ---
 

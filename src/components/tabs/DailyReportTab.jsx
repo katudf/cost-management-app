@@ -1,6 +1,7 @@
 import React, { useState, useMemo } from 'react';
 import { FileText, User, Edit3 } from 'lucide-react';
 import { calculateAge } from '../../utils/dateUtils';
+import UnsubmittedReportsPanel from './UnsubmittedReportsPanel';
 
 const DailyReportTab = ({
     isLoading,
@@ -61,6 +62,8 @@ const DailyReportTab = ({
                     </button>
                 </div>
             </div>
+
+            <UnsubmittedReportsPanel workers={workers} />
 
             <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
                 <table className="w-full text-left">

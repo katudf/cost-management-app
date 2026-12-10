@@ -5,7 +5,8 @@ import WorkerLoginDialogs from './settings/WorkerLoginDialogs';
 import { calculateAge } from '../../utils/dateUtils';
 import { WORKER_TYPE } from '../../utils/constants';
 import WorkerDetailsModal from '../WorkerDetailsModal';
-import { downloadWorkerCertificationsPDF } from '../../WorkerCertificationsPDF';
+import { loadChunk } from '../../utils/chunkLoad';
+import { openPdfPreviewWindow, showPdfPreviewError } from '../../utils/pdfPreviewWindow';
 
 const WorkersTab = ({
     isLoading,
@@ -44,7 +45,15 @@ const WorkersTab = ({
         }
         setIsExporting(true);
         try {
-            await downloadWorkerCertificationsPDF(filteredWorkers);
+            // クリック直後に窓を確保してから PDF の部品を読み込む（ポップアップブロック回避）
+            const previewWindow = openPdfPreviewWindow('保有資格一覧を生成中...');
+            try {
+                const { downloadWorkerCertificationsPDF } = await loadChunk(() => import('../../WorkerCertificationsPDF'));
+                await downloadWorkerCertificationsPDF(filteredWorkers, undefined, previewWindow);
+            } catch (err) {
+                showPdfPreviewError(previewWindow, err?.message || '');
+                throw err;
+            }
         } catch (e) {
             showToast?.(e?.message || '保有資格一覧のPDF出力に失敗しました。', 'error');
         } finally {

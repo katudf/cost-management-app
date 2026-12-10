@@ -133,10 +133,11 @@ export const ActualsMatrixDocument = ({ months, projectName, periodLabel, export
 );
 
 // ユーザー操作に直結させて新規タブを確保（ポップアップブロック回避）。表示できなければダウンロードにする
-export const downloadActualsMatrixPDF = async (params) => {
+// presetWindow: 呼び出し側が先に開いた窓（openPdfPreviewWindow）。動的 import で読み込むときに使う
+export const downloadActualsMatrixPDF = async (params, presetWindow) => {
   const { projectName, startMonth, endMonth, exportedAt } = params;
-  const previewWindow = window.open('', '_blank');
-  if (previewWindow) {
+  const previewWindow = presetWindow ?? window.open('', '_blank');
+  if (previewWindow && !presetWindow) {
     previewWindow.document.write(`
       <html><head><title>実績入力を生成中...</title>
       <style>body{display:flex;justify-content:center;align-items:center;height:100vh;margin:0;

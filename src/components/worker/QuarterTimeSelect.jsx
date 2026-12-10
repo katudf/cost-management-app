@@ -1,6 +1,8 @@
 import React, { useState } from 'react';
 
-const HOURS = Array.from({ length: 24 }, (_, i) => String(i).padStart(2, '0'));
+// 時の一覧は 6 時から並べる（現場の始業に近い時刻をすぐ選べるように。docs/roadmap.md P1-4）。
+// 0〜5 時は夜間作業のために末尾に残す
+export const HOURS = Array.from({ length: 24 }, (_, i) => String((i + 6) % 24).padStart(2, '0'));
 export const QUARTER_MINUTES = ['00', '15', '30', '45'];
 
 /**

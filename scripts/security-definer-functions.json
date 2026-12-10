@@ -17,6 +17,7 @@
     "_early_rule_active",
     "_early_rule_start_date",
     "_effective_worker",
+    "_enqueue_cert_expiry_digest",
     "_enqueue_notification",
     "_is_non_working_day",
     "_kick_lineworks_dispatch",

@@ -1,4 +1,5 @@
 import * as xlsx from 'xlsx-js-style';
+import { importFileSizeError } from './importFileLimit';
 import { ITEM_TYPE, ITEM_SENTINEL } from './constants';
 
 const HONORIFICS = ['御中', '様', '殿'];
@@ -189,6 +190,9 @@ export const extractCustomerName = (sheet, rows) => {
  * @returns {Promise<{projectName: string, customerName: string, items: Array}>}
  */
 export const parseExcelForEstimate = (file) => {
+    // 大きすぎるファイルは読む前に断る（docs/roadmap.md P1-10）
+    const sizeError = importFileSizeError(file);
+    if (sizeError) return Promise.reject(new Error(sizeError));
     return new Promise((resolve, reject) => {
         const reader = new FileReader();
 

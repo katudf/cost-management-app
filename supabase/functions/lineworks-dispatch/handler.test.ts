@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
-    composeChunks, composeMessages, dispatchOutbox, isValidDispatchToken, MAX_CLAIM_ROUNDS, MAX_TEXT_LENGTH,
-    type DispatchStore, type OutboxRow,
+    certExpiryUrl, composeChunks, composeMessages, dispatchOutbox, isValidDispatchToken, MAX_CLAIM_ROUNDS, MAX_TEXT_LENGTH,
+    urlForRow, type DispatchStore, type OutboxRow,
 } from './handler.ts';
 
 const row = (id: number, recipient_type: 'worker' | 'staff', recipient_id: number, message: string): OutboxRow =>
@@ -12,11 +12,12 @@ function fakeStore({
     enabled = true,
     workers = new Map<number, string>(),
     staff = new Map<number, string>(),
+    adminAppUrl = ' ',
 } = {}) {
     const marks: { ids: number[]; status: string; error?: string }[] = [];
     const store: DispatchStore = {
         claim: async () => rows,
-        loadSettings: async () => ({ enabled, workerAppUrl: 'https://app.example/worker.html', adminAppUrl: ' ' }),
+        loadSettings: async () => ({ enabled, workerAppUrl: 'https://app.example/worker.html', adminAppUrl }),
         resolveRecipients: async () => ({ workers, staff }),
         mark: async (ids, status, error) => { marks.push({ ids, status, error }); },
     };
@@ -186,5 +187,45 @@ describe('isValidDispatchToken', () => {
         expect(isValidDispatchToken(null, 'abc123')).toBe(false);
         expect(isValidDispatchToken('', '')).toBe(false);
         expect(isValidDispatchToken('abc123', undefined)).toBe(false);
+    });
+});
+
+describe('資格の期限の通知（cert_expiry）の URL', () => {
+    const settings = { enabled: true, workerAppUrl: 'https://app.example/worker.html', adminAppUrl: 'https://app.example/?tab=estimate' };
+
+    it('管理者画面の URL の tab を settings に替え、sub=certs を足す', () => {
+        expect(certExpiryUrl('https://app.example/?tab=estimate')).toBe('https://app.example/?tab=settings&sub=certs');
+        expect(certExpiryUrl(' https://app.example/ ')).toBe('https://app.example/?tab=settings&sub=certs');
+    });
+
+    it('空なら付けない。URL として読めなければそのまま使う', () => {
+        expect(certExpiryUrl(null)).toBeNull();
+        expect(certExpiryUrl('  ')).toBeNull();
+        expect(certExpiryUrl('app.example/?tab=estimate')).toBe('app.example/?tab=estimate');
+    });
+
+    it('種類と宛先で URL を選ぶ', () => {
+        expect(urlForRow({ kind: 'cert_expiry', recipient_type: 'staff' }, settings)).toBe('https://app.example/?tab=settings&sub=certs');
+        expect(urlForRow({ kind: 'estimate_pending', recipient_type: 'staff' }, settings)).toBe('https://app.example/?tab=estimate');
+        expect(urlForRow({ kind: 'overtime_pending', recipient_type: 'worker' }, settings)).toBe('https://app.example/worker.html');
+    });
+
+    it('同じ担当者への見積と資格の期限の通知は、別の通にしてそれぞれの URL を付ける', async () => {
+        const rows: OutboxRow[] = [
+            { id: 1, kind: 'estimate_pending', recipient_type: 'staff', recipient_id: 7, message: '見積', attempts: 1 },
+            { id: 2, kind: 'cert_expiry', recipient_type: 'staff', recipient_id: 7, message: '資格', attempts: 1 },
+            { id: 3, kind: 'estimate_returned', recipient_type: 'staff', recipient_id: 7, message: '差し戻し', attempts: 1 },
+        ];
+        const { store, marks } = fakeStore({
+            rows, staff: new Map([[7, 'staff7']]), adminAppUrl: 'https://app.example/?tab=estimate',
+        });
+        const { sent, getSender } = fakeSender();
+        const result = await dispatchOutbox(store, getSender);
+        expect(result.sent).toBe(3);
+        expect(sent).toEqual([
+            { userId: 'staff7', text: '見積\n\n差し戻し\n\nhttps://app.example/?tab=estimate' },
+            { userId: 'staff7', text: '資格\n\nhttps://app.example/?tab=settings&sub=certs' },
+        ]);
+        expect(marks.filter(m => m.status === 'sent').flatMap(m => m.ids).sort()).toEqual([1, 2, 3]);
     });
 });

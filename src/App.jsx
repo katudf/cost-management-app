@@ -1,10 +1,34 @@
-import React, { useState, useEffect } from 'react';
-import AdminApp from './AdminApp';
-import WorkerApp from './WorkerApp';
-import ScheduleViewApp from './ScheduleViewApp';
-import InventoryApp from './InventoryApp';
+import React, { useState, useEffect, Suspense } from 'react';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { AuthProvider } from './hooks/useAuth';
+import { ToastProvider } from './components/Toast';
+import { ConfirmProvider } from './components/ConfirmProvider';
+import { lazyWithReload } from './utils/chunkLoad';
+
+// 4つの画面は別々のチャンクにし、開いた画面の分だけを読み込む（docs/roadmap.md P1-1）
+const AdminApp = lazyWithReload(() => import('./AdminApp'));
+const WorkerApp = lazyWithReload(() => import('./WorkerApp'));
+const ScheduleViewApp = lazyWithReload(() => import('./ScheduleViewApp'));
+const InventoryApp = lazyWithReload(() => import('./InventoryApp'));
+
+const AppLoading = () => (
+    <div className="min-h-screen flex items-center justify-center text-slate-500 text-sm" role="status" aria-live="polite">
+        読み込み中…
+    </div>
+);
+
+// 通知（Toast）の位置は画面ごとに決める。作業員画面は親指で隠れない上部に出す（P1-3）
+const Shell = ({ toastPosition = 'bottom-right', children }) => (
+    <ToastProvider position={toastPosition}>
+        <ConfirmProvider>
+            <ErrorBoundary>
+                <AuthProvider>
+                    <Suspense fallback={<AppLoading />}>{children}</Suspense>
+                </AuthProvider>
+            </ErrorBoundary>
+        </ConfirmProvider>
+    </ToastProvider>
+);
 
 const App = () => {
     const [mode, setMode] = useState(null);
@@ -40,18 +64,18 @@ const App = () => {
     }
 
     if (mode === 'worker') {
-        return <ErrorBoundary><AuthProvider><WorkerApp /></AuthProvider></ErrorBoundary>;
+        return <Shell toastPosition="top"><WorkerApp /></Shell>;
     }
 
     if (mode === 'schedule') {
-        return <ErrorBoundary><AuthProvider><ScheduleViewApp /></AuthProvider></ErrorBoundary>;
+        return <Shell><ScheduleViewApp /></Shell>;
     }
 
     if (mode === 'inventory') {
-        return <ErrorBoundary><AuthProvider><InventoryApp /></AuthProvider></ErrorBoundary>;
+        return <Shell toastPosition="top"><InventoryApp /></Shell>;
     }
 
-    return <ErrorBoundary><AuthProvider><AdminApp /></AuthProvider></ErrorBoundary>;
+    return <Shell><AdminApp /></Shell>;
 };
 
 export default App;

@@ -21,16 +21,17 @@ import {
 import { Loader2, LogOut, HardHat, CheckCircle2, AlertCircle, BellRing, Save, Trash2, PlusCircle, Clock, X, Wifi, WifiOff, FileText, Download, CalendarDays, CopyPlus, GripVertical, ChevronDown, KeyRound, UserCog } from 'lucide-react';
 import WorkerAssignmentView from './components/worker/WorkerAssignmentView';
 import QuarterTimeSelect from './components/worker/QuarterTimeSelect';
+import TimePresetButtons from './components/worker/TimePresetButtons';
+import { latestEndTime, presetTargetSlot } from './components/worker/timePresets';
 import DayLeaveSection from './components/worker/DayLeaveSection';
 import { useAuth } from './hooks/useAuth';
 import LoginScreen from './components/auth/LoginScreen';
 import ResetPasswordScreen from './components/auth/ResetPasswordScreen';
 import { useToast } from './components/Toast';
 import { useConfirm } from './components/ConfirmProvider';
-import { calculateWorkHours, calculateNinku, getSeasonConfig, formatTimeDisplay, splitRecordOvertime, getStandardBreakDurations, resolveSavedBreakDurations, inferOvernight, toMinutes, isEarlyRuleActive, getDepartureTarget, getDepartureStandard, calculateDepartureHours } from './utils/workTimeUtils';
+import { calculateNinku, getSeasonConfig, formatTimeDisplay, getStandardBreakDurations, resolveSavedBreakDurations, toMinutes, isEarlyRuleActive, getDepartureTarget, getDepartureStandard, calculateDepartureHours } from './utils/workTimeUtils';
 import { fetchDeparturesForWorker } from './hooks/useWorkerDepartures';
-import { PROJECT_STATUS, WORKER_TYPE, SESSION_KIND } from './utils/constants';
-import { isResigned } from './utils/resignation';
+import { PROJECT_STATUS, SESSION_KIND } from './utils/constants';
 import { readStorage, writeStorage, removeStorage, readJson, workerStorageKey as workerKeyFor, projectStorageKey as projectKeyFor } from './utils/safeStorage';
 import OwnPasswordChange from './components/tabs/settings/OwnPasswordChange';
 import WorkerNoAccessScreen from './components/auth/WorkerNoAccessScreen';
@@ -53,42 +54,26 @@ import { buildWeekDays, buildWeekPrefix, fetchWorkerReportData, getBreakSettings
 import { useProjectNinku } from './hooks/useProjectNinku';
 import { isSiteManagerApprover, resolveOvertimeApprover, splitApprovalsBySiteManager } from './utils/siteManagers';
 import { formatNinkuRatio, NINKU_SOURCE_NOTE } from './utils/ninkuDisplay';
+import { mapRecordsToTasks, updateSlotFieldInTasks, addSlotToTasks, removeSlotFromTasks, moveTask, matchCopiedTaskIds, applyCopiedRecords, buildNewTask, nextTaskOrder, clearTaskInputs } from './utils/dailyReportTasks';
+import { sumOtherProjectsHours, calculateTasksWithHours, formatBreakSummary, firstStartOfTasks, round2 } from './utils/dailyReportCalc';
+import { validateDailyReport, buildRecordOps, buildSubcontractorOps, buildInsertedIdMap, applySaveResultToTasks, hasVanishedCachedRecord } from './utils/dailyReportSubmit';
+import { buildPendingRestore, consumePendingRestore } from './utils/draftRestore';
+import { selectableWorkersOf, assignmentWorkersOf, chooseStaffWorker, freshWorker, taskRecordsCacheKey, workerDailyRecordsCacheKey, allTaskRecordsCacheKey, planDailyRecordCacheRefresh } from './utils/workerAppSelectors';
+import { getSubmitStatus, submitTargetKey, latestUpdatedAt, undeliveredReportsLabel } from './utils/workerSubmitStatus';
+import SubmitStatusBadge from './components/worker/SubmitStatusBadge';
+import OfflineBanner from './components/worker/OfflineBanner';
 
 // 現場一覧の先頭に出す社内業務用の共通現場
 const COMPANY_TASK_PROJECT_NAME = '【会社】社内業務・雑務';
 // 旧来の有給用の共通現場（日報に時間を入れて有給を記録していた）。今は「この日の休み」欄で配置表に入れるため、現場一覧には出さない
 const LEGACY_LEAVE_PROJECT_NAMES = ['【会社】有給', '有給', '【有給】'];
 
-// 同じ日に別現場で記録した作業時間の合計。netWorkHours / hours は残業を含むため、残業は足さない。
-const sumOtherProjectsHours = (records, projectId, date, breakDurations) => records
-    .filter(r => String(r.project_id) !== String(projectId))
-    .reduce((s, r) => {
-        if (r.start_time && r.end_time) {
-            const startTime = formatTimeDisplay(r.start_time);
-            const endTime = formatTimeDisplay(r.end_time);
-            return s + calculateWorkHours(startTime, endTime, date, inferOvernight(startTime, endTime), breakDurations).netWorkHours;
-        }
-        return s + (Number(r.hours) || 0);
-    }, 0);
-
-// 日報のオフライン用キャッシュのキー（読み込みと、保存・削除後の書き直しで同じものを使う）
-const taskRecordsCacheKey = (projectId, workerId, date) => `task-records-${projectId}-${workerId}-${date}`;
-const workerDailyRecordsCacheKey = (workerId, date) => `worker-daily-records-${workerId}-${date}`;
-const allTaskRecordsCacheKey = (projectId) => `all-task-records-${projectId}`;
-
 // 保存・削除が成功した後に、その日の日報キャッシュを最新の内容（空も含む）で書き直す。
-// latestDailyRecords が null（取り直せなかった）なら、古い内容を残さないよう消す
+// latestDailyRecords が null（取り直せなかった）なら、古い内容を残さないよう消す（一覧は planDailyRecordCacheRefresh が作る）
 const refreshDailyRecordCaches = (workerId, date, projectIds, latestDailyRecords) => {
-    projectIds.forEach(projectId => {
-        const key = taskRecordsCacheKey(projectId, workerId, date);
-        if (latestDailyRecords) writeCache(key, latestDailyRecords.filter(r => String(r.project_id) === String(projectId)));
-        else removeCache(key);
-        // 職長用の現場全体の日報は件数が多いので書き直さず、古い内容だけ消す
-        removeCache(allTaskRecordsCacheKey(projectId));
-    });
-    const dailyKey = workerDailyRecordsCacheKey(workerId, date);
-    if (latestDailyRecords) writeCache(dailyKey, latestDailyRecords);
-    else removeCache(dailyKey);
+    const { writes, removes } = planDailyRecordCacheRefresh(workerId, date, projectIds, latestDailyRecords);
+    writes.forEach(({ key, data }) => writeCache(key, data));
+    removes.forEach(key => removeCache(key));
 };
 
 const WorkerApp = () => {
@@ -134,6 +119,8 @@ const WorkerApp = () => {
     const [isDownloadingPDF, setIsDownloadingPDF] = useState(false);
     const [isCopyingPreviousDay, setIsCopyingPreviousDay] = useState(false);
     const [saveMessage, setSaveMessage] = useState('');
+    // 送信済みの記録（どの作業員・現場・日付を、いつ送ったか）。送信ボタンの上の「送信済み HH:MM」に使う
+    const [sentStamp, setSentStamp] = useState(null);
 
     const [subcontractors, setSubcontractors] = useState([]);
 
@@ -240,33 +227,25 @@ const WorkerApp = () => {
 
                 const { data: wData } = await fetchWithCache('workers', fetchWorkersDirectoryResult);
                 // 退職の判定は DB と同じく「退職日が今日以前」（退職予定日の前日までは在籍）
-                const selectableWorkers = wData
-                    // 下請け会社の配置行（subcontractor_id あり）は、日報を入力する人ではないので選べないようにする
-                    ? wData.filter(w => w.name && w.name.trim() !== '' && !isResigned(w.resignation_date) && w.worker_type !== WORKER_TYPE.OFFICE && !w.subcontractor_id)
-                    : null;
+                // 下請け会社の配置行（subcontractor_id あり）・事務・退職者は、日報を入力する人ではないので選べないようにする
+                const selectableWorkers = wData ? selectableWorkersOf(wData) : null;
                 if (selectableWorkers) setWorkers(selectableWorkers);
                 if (wData) setWorkerDirectory(wData);
-                if (wData) setAssignmentWorkers(wData.filter(w => w.name && w.name.trim() !== '' && !isResigned(w.resignation_date) && w.show_in_assignment !== false));
-                // 管理者が名前を直していることがあるので、名簿の最新の内容に差し替える。
-                // 古い名前のままだと日報が旧名で保存され、職長の判定（名前と ID の照合）にも通らない
-                const fresh = (worker) => wData?.find(w => String(w.id) === String(worker?.id)) || worker;
+                if (wData) setAssignmentWorkers(assignmentWorkersOf(wData));
 
                 if (isPersonalWorker) {
-                    // 作業員の個人アカウントは本人に固定（?workerId= は無視する）
-                    setLoggedInWorker(fresh(currentWorker));
+                    // 作業員の個人アカウントは本人に固定（?workerId= は無視する）。名簿の最新の内容（名前）に差し替える
+                    setLoggedInWorker(freshWorker(wData, currentWorker));
                 } else if (isStaff) {
                     // 担当者（代理入力）は名前選択画面を出さず、次の順で入力する作業員を決める:
                     // 管理画面の「日報編集」リンクの ?workerId=<id> → この端末で前回選んだ作業員 → 担当者兼作業員なら本人 → 名簿の先頭
-                    const workerIdParam = new URLSearchParams(window.location.search).get('workerId');
-                    const targetWorker = workerIdParam && wData
-                        ? wData.find(w => String(w.id) === workerIdParam)
-                        : null;
-                    const savedWorker = readJson(workerStorageKey);
-                    // 前回の作業員が退職・削除されていたら使わない
-                    const savedInList = savedWorker && selectableWorkers?.find(w => String(w.id) === String(savedWorker.id));
-                    const chosen = targetWorker || savedInList
-                        || (currentWorker ? fresh(currentWorker) : null)
-                        || selectableWorkers?.[0] || null;
+                    const chosen = chooseStaffWorker({
+                        workerIdParam: new URLSearchParams(window.location.search).get('workerId'),
+                        directory: wData,
+                        selectableWorkers,
+                        savedWorker: readJson(workerStorageKey),
+                        currentWorker,
+                    });
                     if (chosen) {
                         setLoggedInWorker(chosen);
                         writeStorage(workerStorageKey, JSON.stringify(chosen));
@@ -308,7 +287,7 @@ const WorkerApp = () => {
             // 他の作業員の下書きは数えない（共有端末で他人の下書きを知らせない）
             const queued = selectWorkerDrafts(getDraftQueue(), loggedInWorkerNameRef.current, loggedInWorkerIdRef.current);
             if (queued.length > 0) {
-                showToast(`通信が回復しました。未送信のデータが${queued.length}件あります。内容を確認して送信してください。`, 'warning');
+                showToast(`通信が回復しました。${undeliveredReportsLabel(queued.length)}があります。「開いて送る」から内容を確認して送信してください。`, 'warning');
             }
         };
         const handleOffline = () => setIsOnline(false);
@@ -358,10 +337,9 @@ const WorkerApp = () => {
             return () => { active = false; };
         }
         // 下書き復元で日付が切り替わった直後は、復元した休憩設定を保持する
-        const pending = pendingRestoreRef.current;
-        if (pending && !pending.breakApplied && pending.date === selectedDate) {
-            pending.breakApplied = true;
-            if (pending.loadApplied) pendingRestoreRef.current = null;
+        const breakRestore = consumePendingRestore(pendingRestoreRef.current, 'break', { date: selectedDate });
+        pendingRestoreRef.current = breakRestore.next;
+        if (breakRestore.applied) {
             setIsLoadingBreakSettings(false);
             return () => { active = false; };
         }
@@ -450,15 +428,11 @@ const WorkerApp = () => {
         let active = true;
         const startSeq = restoreSeqRef.current;
         // 下書き復元で現場・日付が切り替わった直後の読み込みでは、復元した入力内容を上書きしない
-        let keepRestoredInputs = false;
-        let keepRestoredReason = false;
         const pending = pendingRestoreRef.current;
-        if (pending && !pending.loadApplied && pending.projectId === String(selectedProjectId) && pending.date === selectedDate) {
-            pending.loadApplied = true;
-            if (pending.breakApplied) pendingRestoreRef.current = null;
-            keepRestoredInputs = true;
-            keepRestoredReason = pending.hasReason === true;
-        }
+        const loadRestore = consumePendingRestore(pending, 'load', { projectId: selectedProjectId, date: selectedDate });
+        pendingRestoreRef.current = loadRestore.next;
+        const keepRestoredInputs = loadRestore.applied;
+        const keepRestoredReason = loadRestore.applied && pending.hasReason === true;
 
         // 前の現場・日付の入力欄を残さない。読み込みに失敗したとき前の入力（record_id 付き）が残ると、
         // 別の日・別の現場の日報として送られ、その行が書き換わってしまう
@@ -510,44 +484,15 @@ const WorkerApp = () => {
                 // 読み込んだ行の版を覚える（キャッシュから読んだ行は古い版になり、送信で競合として止まる）
                 if (active) rememberRecordVersions(rData);
 
-                const mappedTasks = (tData || []).map(t => {
-                    // 複数レコード対応: filter で全レコード取得
-                    const todayRecords = (rData || []).filter(r => r.project_task_id === t.id);
-                    const time_slots = todayRecords.length > 0
-                        ? todayRecords.map(r => ({
-                            slot_id: `existing-${r.id}`,
-                            record_id: r.id,
-                            start_time: formatTimeDisplay(r.start_time) || '',
-                            end_time: formatTimeDisplay(r.end_time) || '',
-                            is_overnight: inferOvernight(formatTimeDisplay(r.start_time), formatTimeDisplay(r.end_time)),
-                            // 管理者が時間数だけで入力した行（時刻なし）。入力欄は空になるが、空のまま送信しても消さない。
-                            // 保存済みの時間数をそのまま持ち、この現場の時間・人工・残業に数える（他の現場から見たときと同じ値にする）
-                            hours_only: !r.start_time,
-                            ...(!r.start_time ? {
-                                saved_hours: Number(r.hours) || 0,
-                                saved_overtime_hours: Number(r.overtime_hours) || 0,
-                                saved_early_overtime_hours: splitRecordOvertime(r).early,
-                            } : {}),
-                            // 端末のキャッシュから読んだ行（電波が無いとき）。サーバーではもう消されているかもしれない
-                            ...(rFromCache ? { from_cache: true } : {}),
-                        }))
-                        : [{ slot_id: `new-${Date.now()}-${t.id}`, record_id: null, start_time: '', end_time: '', is_overnight: false }];
-
-                    return {
-                        id: t.id,
-                        name: t.name || '',
-                        target_hours: t.target_hours || 0,
-                        progress_percentage: t.progress_percentage || 0,
-                        // 読み込んだときの進捗。変えた作業項目だけを、この値と一緒に送る（buildProgressPayload）
-                        saved_progress: t.progress_percentage ?? null,
-                        time_slots,
-                        deleted_record_ids: [],
-                        today_note: todayRecords.length > 0 ? (todayRecords[0].note || '') : '',
-                        work_allowance: todayRecords.length > 0 ? (todayRecords[0].work_allowance || false) : false,
-                    };
-                });
+                // 作業項目ごとに自分の記録を時間枠にする（記録の無い作業項目は空の枠1つ）
+                const mappedTasks = mapRecordsToTasks(tData, rData, { fromCache: rFromCache, now: Date.now() });
 
                 if (!active) return;
+                // 送信状態の「送信済み HH:MM」。この現場・日付に記録があれば、いちばん新しい更新時刻を出す
+                // （時刻が分からなければ「送信済み」だけ出す）
+                setSentStamp((rData || []).length > 0
+                    ? { key: submitTargetKey(loggedInWorker.id, selectedProjectId, targetDate), at: latestUpdatedAt(rData) ?? '' }
+                    : null);
                 // 読み込み中に下書きが復元された場合も、復元内容を優先する
                 if (!keepRestoredInputs && restoreSeqRef.current === startSeq) {
                     setTasks(applyTaskOrder(mappedTasks, selectedProjectId));
@@ -570,7 +515,7 @@ const WorkerApp = () => {
                 if (!active) return;
 
                 if (project && project.foreman_worker_id === loggedInWorker.id) {
-                    const { data: allRecords } = await fetchWithCache(`all-task-records-${selectedProjectId}`,
+                    const { data: allRecords } = await fetchWithCache(allTaskRecordsCacheKey(selectedProjectId),
                         () => fetchAllProjectRecordsResult(selectedProjectId)
                     );
                     if (!active) return;
@@ -883,12 +828,8 @@ const WorkerApp = () => {
     const reorderTasks = useCallback((fromId, toId) => {
         if (fromId == null || toId == null || String(fromId) === String(toId)) return;
         setTasks(prev => {
-            const fromIndex = prev.findIndex(t => String(t.id) === String(fromId));
-            const toIndex = prev.findIndex(t => String(t.id) === String(toId));
-            if (fromIndex === -1 || toIndex === -1) return prev;
-            const next = [...prev];
-            const [moved] = next.splice(fromIndex, 1);
-            next.splice(toIndex, 0, moved);
+            const next = moveTask(prev, fromId, toId);
+            if (!next) return prev;
             saveTaskOrder(next, selectedProjectId);
             return next;
         });
@@ -1066,42 +1007,38 @@ const WorkerApp = () => {
 
     const updateSlotField = (taskId, slotId, field, value) => {
         setHasUnsavedChanges(true);
-        setTasks(prev => prev.map(t => {
-            if (t.id !== taskId) return t;
-            return {
-                ...t, time_slots: t.time_slots.map(s => {
-                    if (s.slot_id !== slotId) return s;
-                    const next = { ...s, [field]: value };
-                    // 時刻を変えたら翌日フラグを読み込み時と同じ規則で付け直す（チェックボックスで上書き可）
-                    if (field === 'start_time' || field === 'end_time') {
-                        next.is_overnight = inferOvernight(next.start_time, next.end_time);
-                    }
-                    return next;
-                })
-            };
-        }));
+        // 時刻を変えたら翌日フラグを読み込み時と同じ規則で付け直す（チェックボックスで上書き可）
+        setTasks(prev => updateSlotFieldInTasks(prev, taskId, slotId, field, value));
+    };
+
+    // 時刻のワンタップ入力（定時・午前・午後・前の続き。docs/roadmap.md P1-4）。
+    // 入れる先はその作業の空いている時間帯（無ければ最後の時間帯）。管理者が時間数だけで入れた行は入れる先にせず、
+    // それしか無ければ新しい時間帯を足して入れる（presetTargetSlot）
+    const applyTimePreset = (task, start, end) => {
+        const target = presetTargetSlot(task);
+        let slotId = target?.slot_id;
+        if (!slotId) {
+            slotId = `new-${Date.now()}`;
+            setTasks(prev => addSlotToTasks(prev, task.id, slotId));
+        }
+        updateSlotField(task.id, slotId, 'start_time', start);
+        updateSlotField(task.id, slotId, 'end_time', end);
+    };
+    // 「前の続き」の開始時刻＝その日のほかの時間帯のうち、いちばん遅い終了時刻
+    const previousEndFor = (task) => {
+        const target = presetTargetSlot(task);
+        return latestEndTime(tasks.flatMap(x => x.time_slots).filter(sl => sl.slot_id !== target?.slot_id));
     };
 
     const addTimeSlot = (taskId) => {
         setHasUnsavedChanges(true);
-        setTasks(prev => prev.map(t => {
-            if (t.id !== taskId) return t;
-            return { ...t, time_slots: [...t.time_slots, { slot_id: `new-${Date.now()}`, record_id: null, start_time: '', end_time: '', is_overnight: false }] };
-        }));
+        setTasks(prev => addSlotToTasks(prev, taskId, `new-${Date.now()}`));
     };
 
     const removeTimeSlot = (taskId, slotId, recordId) => {
         setHasUnsavedChanges(true);
-        setTasks(prev => prev.map(t => {
-            if (t.id !== taskId) return t;
-            const newSlots = t.time_slots.filter(s => s.slot_id !== slotId);
-            const newDeleted = recordId ? [...t.deleted_record_ids, recordId] : t.deleted_record_ids;
-            return {
-                ...t,
-                time_slots: newSlots.length > 0 ? newSlots : [{ slot_id: `new-${Date.now()}`, record_id: null, start_time: '', end_time: '', is_overnight: false }],
-                deleted_record_ids: newDeleted,
-            };
-        }));
+        // 保存済みの行は送信時に消す。枠が無くなったら空の枠を1つ残す
+        setTasks(prev => removeSlotFromTasks(prev, taskId, slotId, recordId, `new-${Date.now()}`));
     };
 
     // 直前に入力実績がある日のこの現場のデータを、現在の日付にコピーする
@@ -1136,44 +1073,15 @@ const WorkerApp = () => {
             if (!ok) return;
 
             // 現在表示中の作業項目のうち、コピー元に実績があるものだけを対象にする
-            const matchedTaskIds = new Set(
-                tasks
-                    .filter(t => srcRecords.some(r => r.project_task_id === t.id))
-                    .map(t => t.id)
-            );
+            const matchedTaskIds = matchCopiedTaskIds(tasks, srcRecords);
             if (matchedTaskIds.size === 0) {
                 showToast(`${sourceDate} の実績はありましたが、現在の作業項目と一致するものがありませんでした。`, 'warning');
                 return;
             }
 
-            setTasks(prev => prev.map(t => {
-                if (!matchedTaskIds.has(t.id)) return t;
-                const srcForTask = srcRecords.filter(r => r.project_task_id === t.id);
-                const time_slots = srcForTask.map((r, i) => {
-                    const start = formatTimeDisplay(r.start_time) || '';
-                    const end = formatTimeDisplay(r.end_time) || '';
-                    return {
-                        slot_id: `copy-${Date.now()}-${t.id}-${i}`,
-                        record_id: null,
-                        start_time: start,
-                        end_time: end,
-                        is_overnight: inferOvernight(start, end),
-                    };
-                });
-                // この日に保存済みの枠は入力欄から消えるので、送信時に削除する（残すと二重計上になる）。
-                // 管理者が時間数だけで入力した行は作業員の入力ではないので、消さずに残す
-                const hoursOnlySlots = t.time_slots.filter(s => s.hours_only && s.record_id);
-                const replacedRecordIds = t.time_slots
-                    .filter(s => s.record_id && !s.hours_only)
-                    .map(s => s.record_id);
-                return {
-                    ...t,
-                    time_slots: [...time_slots, ...hoursOnlySlots],
-                    deleted_record_ids: [...new Set([...(t.deleted_record_ids || []), ...replacedRecordIds])],
-                    today_note: srcForTask[0].note || '',
-                    work_allowance: srcForTask[0].work_allowance || false,
-                };
-            }));
+            // この日に保存済みの枠は送信時に削除する（残すと二重計上になる）。時間数だけの行は残す
+            const copiedAt = Date.now();
+            setTasks(prev => applyCopiedRecords(prev, srcRecords, matchedTaskIds, copiedAt));
 
             setHasUnsavedChanges(true);
             showToast(`${sourceDate} の作業を${matchedTaskIds.size}件コピーしました。内容を確認して送信してください。`, 'success');
@@ -1215,7 +1123,7 @@ const WorkerApp = () => {
         if (!taskName || taskName.trim() === '') return;
         setIsLoading(true);
         try {
-            const newTaskOrder = tasks.length > 0 ? Math.max(...tasks.map(t => t.order || 0)) + 1 : 1;
+            const newTaskOrder = nextTaskOrder(tasks);
             const ins = await insertProjectTask({
                 projectId: selectedProjectId,
                 name: taskName.trim(),
@@ -1223,12 +1131,7 @@ const WorkerApp = () => {
                 workerId: loggedInWorker.id,
                 workerName: loggedInWorker.name,
             });
-            setTasks(prev => [...prev, {
-                id: ins.id, name: ins.name, target_hours: ins.target_hours, progress_percentage: ins.progress_percentage, order: ins.order,
-                saved_progress: ins.progress_percentage ?? null,
-                time_slots: [{ slot_id: `new-${Date.now()}`, record_id: null, start_time: '', end_time: '', is_overnight: false }],
-                deleted_record_ids: [], today_note: '', work_allowance: false,
-            }]);
+            setTasks(prev => [...prev, buildNewTask(ins, `new-${Date.now()}`)]);
             setHasUnsavedChanges(true);
         } catch (e) { console.error(e); showToast(describeSaveError(e, { action: '作業項目を追加', fallback: '作業項目の追加に失敗しました。' }), 'error'); }
         finally { setIsLoading(false); }
@@ -1272,41 +1175,15 @@ const WorkerApp = () => {
     const earlyRuleActive = isEarlyRuleActive(selectedDate, earlyRuleStartDate);
     const selectedProjectInfo = projects.find(p => String(p.id) === String(selectedProjectId));
     const selectedAllowedStart = selectedProjectInfo?.work_start_allowed_time ? formatTimeDisplay(selectedProjectInfo.work_start_allowed_time) : null;
-    const tasksWithCalculation = useMemo(() => {
-        return tasks.map(t => {
-            const slotCalcs = t.time_slots.map(slot => {
-                if (slot.start_time && slot.end_time) {
-                    const c = calculateWorkHours(slot.start_time, slot.end_time, selectedDate, slot.is_overnight, effectiveBreakDurations,
-                        { active: earlyRuleActive, allowedStart: selectedAllowedStart });
-                    return { ...c, has_input: true };
-                }
-                // 管理者が時間数だけで入れた行は、保存済みの時間数で数える（入力欄は空なので has_input は false のまま。
-                // 送信ではこの行を消さず、書き換えもしない）
-                if (slot.hours_only && !slot.start_time && !slot.end_time && slot.saved_hours != null) {
-                    const overtime = Number(slot.saved_overtime_hours) || 0;
-                    const early = Math.min(overtime, Number(slot.saved_early_overtime_hours) || 0);
-                    return { netWorkHours: Number(slot.saved_hours) || 0, overtimeHours: overtime, earlyOvertimeHours: early, earlyUnapprovedHours: 0, lateOvertimeHours: Math.round((overtime - early) * 100) / 100, regularHours: 0, breakMinutes: 0, grossMinutes: 0, has_input: false };
-                }
-                return { netWorkHours: 0, overtimeHours: 0, earlyOvertimeHours: 0, earlyUnapprovedHours: 0, lateOvertimeHours: 0, regularHours: 0, breakMinutes: 0, grossMinutes: 0, has_input: false };
-            });
-            const total_hours = slotCalcs.reduce((s, c) => s + c.netWorkHours, 0);
-            const total_overtime = slotCalcs.reduce((s, c) => s + c.overtimeHours, 0);
-            // 承認不要の早出と、職長の承認が要る時間外（終業後の残業 + 条件外の早出）
-            const total_early = slotCalcs.reduce((s, c) => s + c.earlyOvertimeHours, 0);
-            const total_late = slotCalcs.reduce((s, c) => s + c.lateOvertimeHours, 0);
-            const total_early_unapproved = slotCalcs.reduce((s, c) => s + (c.earlyUnapprovedHours || 0), 0);
-            const total_break = slotCalcs.reduce((s, c) => s + c.breakMinutes, 0);
-            const has_any_input = slotCalcs.some(c => c.has_input);
-            return { ...t, slotCalcs, total_hours: Math.round(total_hours * 100) / 100, total_overtime: Math.round(total_overtime * 100) / 100, total_early: Math.round(total_early * 100) / 100, total_late: Math.round(total_late * 100) / 100, total_early_unapproved: Math.round(total_early_unapproved * 100) / 100, total_break, has_any_input };
-        });
-    }, [tasks, selectedDate, effectiveBreakDurations, earlyRuleActive, selectedAllowedStart]);
+    // 時間数だけの行は保存済みの時間数で数える。slotCalcs[j] は time_slots[j] に対応する
+    const tasksWithCalculation = useMemo(
+        () => calculateTasksWithHours(tasks, selectedDate, effectiveBreakDurations, { active: earlyRuleActive, allowedStart: selectedAllowedStart }),
+        [tasks, selectedDate, effectiveBreakDurations, earlyRuleActive, selectedAllowedStart]
+    );
 
     // ========== 会社出発時間（遠方の現場の早出） ==========
     // 現場①（その日のいちばん早い開始の現場）のときだけ欄を出す
-    const thisFirstStart = tasks.reduce((first, t) => t.time_slots.reduce((f, slot) => {
-        if (!slot.start_time || !slot.end_time) return f;
-        return f === null || toMinutes(slot.start_time) < toMinutes(f) ? slot.start_time : f;
-    }, first), null);
+    const thisFirstStart = firstStartOfTasks(tasks);
     const otherFirstStart = workerDailyAllRecords.reduce((first, r) => {
         if (String(r.project_id) === String(selectedProjectId) || !r.start_time) return first;
         const start = formatTimeDisplay(r.start_time);
@@ -1375,14 +1252,8 @@ const WorkerApp = () => {
         restoreSeqRef.current += 1;
         const sameDate = draft.selectedDate === selectedDate;
         const sameProject = String(draft.selectedProjectId) === String(selectedProjectId);
-        pendingRestoreRef.current = (sameDate && sameProject) ? null : {
-            projectId: String(draft.selectedProjectId),
-            date: draft.selectedDate,
-            loadApplied: sameDate && sameProject,
-            breakApplied: sameDate,
-            // 理由を持たない古い下書きでは、切替先の現場の理由を DB から読む
-            hasReason: typeof draft.overtimeReason === 'string',
-        };
+        // 理由を持たない古い下書きでは、切替先の現場の理由を DB から読む（hasReason）
+        pendingRestoreRef.current = buildPendingRestore(draft, selectedProjectId, selectedDate);
         setIsLoadingBreakSettings(false);
         setBreakSettingsLoadFailed(false);
         setSelectedProjectId(draft.selectedProjectId);
@@ -1489,16 +1360,15 @@ const WorkerApp = () => {
             // 予約済みの自動保存は削除前の入力（削除済みの record_id）を持つので、世代を上げて書き込ませない
             if (isSelectedProject) {
                 autosaveEpochRef.current += 1;
-                setTasks(prev => prev.map(t => ({
-                    ...t,
-                    time_slots: [{ slot_id: `new-${Date.now()}-${t.id}`, record_id: null, start_time: '', end_time: '', is_overnight: false }],
-                    deleted_record_ids: [],
-                    today_note: '',
-                    work_allowance: false,
-                })));
+                const clearedAt = Date.now();
+                setTasks(prev => clearTaskInputs(prev, clearedAt));
                 setOvertimeReason('');
                 setHasUnsavedChanges(false);
             }
+
+            // 消したので「送信済み」の表示も外す
+            const deletedKey = submitTargetKey(loggedInWorker.id, project.id, selectedDate);
+            setSentStamp(current => (current?.key === deletedKey ? null : current));
 
             // この現場・日付の下書きは削除済みの record_id を持つため、残すと復元・送信で記録がよみがえる
             setDraftQueue(removeDraft(project.id, selectedDate, loggedInWorker.name, loggedInWorker.id).queue);
@@ -1542,46 +1412,12 @@ const WorkerApp = () => {
     const handleSubmit = async () => {
         if (!selectedProjectId || tasks.length === 0) return;
         
-        let hasValidationError = false;
-
-        // 片方未入力チェック & 異常時間チェック
-        for (const t of tasks) {
-            for (let j = 0; j < t.time_slots.length; j++) {
-                const slot = t.time_slots[j];
-                const tc = tasksWithCalculation.find(calcItem => calcItem.id === t.id);
-                const sc = tc ? tc.slotCalcs[j] : { netWorkHours: 0 };
-                
-                if ((slot.start_time && !slot.end_time) || (!slot.start_time && slot.end_time)) {
-                    showToast(`「${t.name}」の作業時間が片方しか入力されていません。`, 'error');
-                    hasValidationError = true;
-                }
-                if (slot.start_time && slot.end_time && slot.start_time === slot.end_time) {
-                    showToast(`「${t.name}」の開始時刻と終了時刻が同じです。`, 'error');
-                    hasValidationError = true;
-                }
-                if (!(slot.hours_only && !slot.start_time) && sc.netWorkHours > 16) {
-                    showToast(`「${t.name}」の実働時間が16時間を超えています。入力内容を確認してください。`, 'error');
-                    hasValidationError = true;
-                }
-            }
-        }
-        
-        if (subcontractors.some(s => s.company_name && (s.worker_count <= 0 || !Number.isInteger(Number(s.worker_count))))) {
-            showToast('協力業者の人数は1以上の整数を入力してください。', 'error');
-            hasValidationError = true;
-        }
-
-        if (showDepartureField && departureInput) {
-            if (!thisFirstStart) {
-                showToast('会社出発時間を入れるときは、この現場の作業時間も入力してください。', 'error');
-                hasValidationError = true;
-            } else if (toMinutes(departureInput) >= toMinutes(thisFirstStart)) {
-                showToast(`会社出発時間は、この現場の作業開始（${thisFirstStart}）より前にしてください。`, 'error');
-                hasValidationError = true;
-            }
-        }
-
-        if (hasValidationError) return;
+        // 片方未入力・開始と終了が同じ・16時間超・協力業者の人数・会社出発時間のチェック（見つけた順に知らせる）
+        const validationErrors = validateDailyReport({
+            tasks, tasksWithCalculation, subcontractors, showDepartureField, departureInput, thisFirstStart,
+        });
+        validationErrors.forEach(message => showToast(message, 'error'));
+        if (validationErrors.length > 0) return;
 
         if (timeOverlapWarnings.length > 0) {
             showToast('時間の重複または不整合の警告が出ています。入力内容を修正してください。', 'error');
@@ -1622,121 +1458,35 @@ const WorkerApp = () => {
 
             // 端末のキャッシュから読んだ行が、サーバーではもう消されていることがある（自分が別の端末で消した・送り直した等）。
             // そのまま送ると「消えていたら追加し直す」処理で消した日報が復活し、二重に計上されるので送信を止める
-            const serverRecordIds = new Set(dailyRecordsForBreakRecalc.map(r => String(r.id)));
-            const hasVanishedCachedRecord = tasks.some(t => t.time_slots.some(slot =>
-                slot.from_cache && slot.record_id && !serverRecordIds.has(String(slot.record_id))
-            ));
-            if (hasVanishedCachedRecord) {
+            if (hasVanishedCachedRecord(tasks, dailyRecordsForBreakRecalc)) {
                 showToast('この日の記録が、電波が無い間に別の端末か管理画面で変わっています。日付か現場を選び直して最新の内容を読み込み、入力し直してください。', 'error');
                 return;
             }
 
             // --- 1件ずつの逐次 await（N+1）を避け、操作種別ごとにまとめて実行する ---
-            const deleteIds = [];          // 削除する TaskRecords の id
-            const updateOps = [];          // { id, data } 更新対象
-            const insertPayloads = [];     // 新規 insert する行
-            const insertSlotKeys = [];     // insertPayloads と並列：返り id を書き戻すスロットのキー
-            const updateSlotKeys = new Map(); // 更新対象の record_id → スロットのキー（追加し直しの id 書き戻し用）
-            const clearedSlotKeys = new Set(); // 空にされ、既存レコードを削除するスロットのキー
-            const slotKey = (taskId, slotId) => `${taskId}:${slotId}`;
-
-            for (let i = 0; i < tasks.length; i++) {
-                const t = tasks[i];
-                const tc = tasksWithCalculation[i];
-
-                // 削除対象（明示的に削除されたレコード）
-                for (const delId of t.deleted_record_ids) deleteIds.push(delId);
-
-                for (let j = 0; j < t.time_slots.length; j++) {
-                    const slot = t.time_slots[j];
-                    const sc = tc.slotCalcs[j];
-
-                    if (!slot.start_time || !slot.end_time) {
-                        // 空スロットで既存レコードがある場合は削除。
-                        // ただし管理者が時間数だけで入力した行は、もともと時刻が無いので空でも消さない（明示的な削除は deleted_record_ids で届く）
-                        if (slot.record_id && !slot.hours_only) {
-                            deleteIds.push(slot.record_id);
-                            clearedSlotKeys.add(slotKey(t.id, slot.slot_id));
-                        }
-                        continue;
-                    }
-
-                    const recordData = {
-                        hours: sc.netWorkHours || 0,
-                        // 早出（early_overtime_hours）は DB のトリガーが開始・終了時刻から求める
-                        overtime_hours: sc.overtimeHours || 0,
-                        start_time: slot.start_time,
-                        end_time: slot.end_time,
-                        note: j === 0 ? (t.today_note || '') : '',
-                        work_allowance: t.work_allowance || false,
-                    };
-
-                    if (slot.record_id) {
-                        // 管理者の削除などで元の行が消えていたら、送信内容で追加し直す（作業員の送信を正とする）
-                        updateOps.push({
-                            id: slot.record_id,
-                            data: recordData,
-                            fallback_insert: { ...recordData, project_task_id: t.id },
-                        });
-                        updateSlotKeys.set(slot.record_id, slotKey(t.id, slot.slot_id));
-                    } else {
-                        insertPayloads.push({ ...recordData, project_task_id: t.id });
-                        insertSlotKeys.push(slotKey(t.id, slot.slot_id));
-                    }
-                }
-            }
-
-            // 休憩設定は日単位のため、同じ日に別現場へ保存済みの時刻付き実績も再計算する。
-            const currentProjectIds = new Set(updateOps.map(op => op.id));
-            const deletedRecordIds = new Set(deleteIds);
-            const otherProjectOvertimeTotals = new Map();
-            dailyRecordsForBreakRecalc.forEach(record => {
-                if (String(record.project_id) === String(selectedProjectId)) return;
-                const projectKey = String(record.project_id);
-                if (!otherProjectOvertimeTotals.has(projectKey)) otherProjectOvertimeTotals.set(projectKey, 0);
-                if (!record.start_time || !record.end_time) {
-                    otherProjectOvertimeTotals.set(projectKey, otherProjectOvertimeTotals.get(projectKey) + splitRecordOvertime(record).late);
-                    return;
-                }
-                const startTime = formatTimeDisplay(record.start_time);
-                const endTime = formatTimeDisplay(record.end_time);
-                const isOvernight = inferOvernight(startTime, endTime);
-                const otherProject = projects.find(p => String(p.id) === projectKey);
-                const calculated = calculateWorkHours(startTime, endTime, targetDate, isOvernight, effectiveBreakDurations, {
-                    active: earlyRuleActive,
-                    allowedStart: otherProject?.work_start_allowed_time ? formatTimeDisplay(otherProject.work_start_allowed_time) : null,
-                });
-                otherProjectOvertimeTotals.set(projectKey, otherProjectOvertimeTotals.get(projectKey) + calculated.lateOvertimeHours);
-                if (!currentProjectIds.has(record.id) && !deletedRecordIds.has(record.id)) {
-                    updateOps.push({
-                        id: record.id,
-                        data: { hours: calculated.netWorkHours, overtime_hours: calculated.overtimeHours },
-                    });
-                }
+            // 空にした既存の枠は削除、時刻のある枠は更新か追加。休憩設定は日単位のため、同じ日に別現場へ保存済みの
+            // 時刻付き実績も今の休憩で計算し直して更新に回す（tasks と tasksWithCalculation は添字がそろっている）
+            const {
+                deleteIds, updateOps, insertPayloads, insertSlotKeys, updateSlotKeys, clearedSlotKeys, otherProjectOvertimeTotals,
+            } = buildRecordOps({
+                tasks,
+                tasksWithCalculation,
+                dailyRecords: dailyRecordsForBreakRecalc,
+                selectedProjectId,
+                projects,
+                targetDate,
+                breakDurations: effectiveBreakDurations,
+                earlyRuleActive,
             });
 
             // 協力業者（職長のみ）
-            const subcontractorUpdates = [];
-            const subInsertPayloads = [];
-            if (isForeman) {
-                for (const s of subcontractors) {
-                    if (!s.company_name) continue;
-                    if (String(s.id).startsWith('temp-')) {
-                        subInsertPayloads.push({
-                            client_id: String(s.id).slice('temp-'.length),
-                            company_name: s.company_name,
-                            worker_count: s.worker_count,
-                        });
-                    } else {
-                        subcontractorUpdates.push({ id: s.id, company_name: s.company_name, worker_count: s.worker_count });
-                    }
-                }
-            }
+            const { subcontractorUpdates, subInsertPayloads } = isForeman
+                ? buildSubcontractorOps(subcontractors)
+                : { subcontractorUpdates: [], subInsertPayloads: [] };
 
             // 残業承認の同期対象（この現場は理由つき、休憩再計算で残業が変わる他現場は理由を維持）
             // 承認が要るのは、終業後の残業と条件外の早出（作業・会社出発）。条件内の早出は承認申請に含めない。
             // 承認申請の時間は DB が保存済みの日報から求める（ここで求めた値は承認済みが戻るかの判定に使うだけ）
-            const round2 = (value) => Math.round(value * 100) / 100;
             const overtimeTotal = round2(tasksWithCalculation.reduce(
                 (sum, tc) => sum + (Number(tc.total_late) || 0), 0
             ) + departureCalc.earlyUnapprovedHours);
@@ -1794,15 +1544,8 @@ const WorkerApp = () => {
             const sentProgress = new Map(progressPayload.map(p => [p.id, p.progress_percentage]));
 
             // 返り順は inserts と一致するため id を書き戻す（state は直接書き換えず、新しいオブジェクトで更新する）
-            const insertedIdByKey = new Map();
-            insertedIds.forEach((id, k) => {
-                if (insertSlotKeys[k]) insertedIdByKey.set(insertSlotKeys[k], id);
-            });
             // 元の行が消えていて追加し直した分も、新しい id に差し替える
-            remapped.forEach(({ old_id, new_id }) => {
-                const key = updateSlotKeys.get(old_id);
-                if (key) insertedIdByKey.set(key, new_id);
-            });
+            const insertedIdByKey = buildInsertedIdMap(insertedIds, insertSlotKeys, remapped, updateSlotKeys);
             if (remapped.length > 0) {
                 showToast('管理者側で削除されていた日報があったため、送信内容で登録し直しました。', 'warning');
             }
@@ -1836,23 +1579,8 @@ const WorkerApp = () => {
             // 送信中に現場・日付・作業員が変わっていたら、送った内容の id を今の入力欄に書き戻さない
             // （同じ作業項目 id の別の日の入力欄に、送った日の record_id が入ってしまうため）
             if (isStillSubmitTarget()) {
-                setTasks(prev => prev.map(t => {
-                    if (!savedTaskIds.has(t.id)) return t;
-                    return {
-                        ...t,
-                        deleted_record_ids: [],
-                        // 送った進捗が DB の値になった
-                        ...(sentProgress.has(t.id) ? { saved_progress: sentProgress.get(t.id) } : {}),
-                        time_slots: t.time_slots.map(s => {
-                            const key = slotKey(t.id, s.slot_id);
-                            // 送信が通ったので、キャッシュから読んだ行の印は外す
-                            const { from_cache: _fromCache, ...rest } = s;
-                            if (insertedIdByKey.has(key)) return { ...rest, record_id: insertedIdByKey.get(key) };
-                            if (clearedSlotKeys.has(key)) return { ...rest, record_id: null };
-                            return rest;
-                        }),
-                    };
-                }));
+                // 送った進捗を DB の値にし、新しい id を書き戻す。キャッシュから読んだ行の印は外す
+                setTasks(prev => applySaveResultToTasks(prev, { savedTaskIds, insertedIdByKey, clearedSlotKeys, sentProgress }));
             }
 
             // 協力業者は DB 側で id が振られるため取り直す（仮 id のままだと次の送信で二重に追加される）
@@ -1923,11 +1651,10 @@ const WorkerApp = () => {
                 // （下書きは自動保存が送信後の内容で作り直す）
                 setHasUnsavedChanges(approvalSyncFailed || breakSaveFailed);
             }
+            // 日報は会社に届いた。送信ボタンの上に「送信済み HH:MM」を出す（未送信が残るときは「未送信」が優先される）
+            setSentStamp({ key: submitTargetKey(submitTarget.workerId, submitTarget.projectId, targetDate), at: new Date().toISOString() });
 
-            const breakSummary = effectiveBreakDurations.map((duration, index) => {
-                const labels = ['10時', '昼', '15時'];
-                return `${labels[index]}${duration}分`;
-            }).join('・');
+            const breakSummary = formatBreakSummary(effectiveBreakDurations);
             // 描画時の totalDailyHours は送信開始時点の値なので、保存した内容と最新の他現場実績から計算し直す
             const savedDailyHours = tasksWithCalculation.reduce((sum, tc) => sum + (tc.total_hours || 0), 0)
                 + departureCalc.travelHours
@@ -2067,6 +1794,13 @@ const WorkerApp = () => {
     }
 
     const seasonLabel = seasonConfig.label;
+    // 送信状態（送信中／未送信／送信済み HH:MM）。送信済みは、いま表示している作業員・現場・日付のものだけ出す
+    const submitStatus = getSubmitStatus({
+        isSaving,
+        hasUnsavedChanges,
+        sentStamp,
+        currentKey: submitTargetKey(loggedInWorker.id, selectedProjectId, selectedDate),
+    });
     const scheduledStartStr = `${Math.floor(seasonConfig.scheduledStart / 60)}:${String(seasonConfig.scheduledStart % 60).padStart(2, '0')}`;
     const scheduledEndStr = `${Math.floor(seasonConfig.scheduledEnd / 60)}:${String(seasonConfig.scheduledEnd % 60).padStart(2, '0')}`;
 
@@ -2152,9 +1886,10 @@ const WorkerApp = () => {
                     {notifiableDraftQueue.length > 0 && (
                         <div
                             className="flex items-center gap-1 bg-orange-500 px-2 py-1 rounded-lg text-xs font-bold shrink-0"
-                            title={`未送信の下書き ${notifiableDraftQueue.length}件`}
+                            title={undeliveredReportsLabel(notifiableDraftQueue.length)}
+                            aria-label={undeliveredReportsLabel(notifiableDraftQueue.length)}
                         >
-                            <AlertCircle size={14} /> {notifiableDraftQueue.length}
+                            <AlertCircle size={14} aria-hidden="true" /> {notifiableDraftQueue.length}
                         </div>
                     )}
                     {isPersonalWorker && (
@@ -2171,6 +1906,8 @@ const WorkerApp = () => {
                     <button onClick={handleLogout} aria-label="ログアウト" title="ログアウト" className="flex items-center justify-center gap-1 bg-blue-700 hover:bg-blue-800 disabled:opacity-60 w-10 h-10 sm:w-auto sm:h-auto sm:px-3 sm:py-1.5 rounded-lg text-sm font-bold transition shrink-0"><LogOut size={18} /><span className="hidden sm:inline">ログアウト</span></button>
                 </div>
             </header>
+            {/* 電波が無いときの帯（ヘッダーと一緒に画面上部に固定する） */}
+            {!isOnline && <OfflineBanner />}
             {/* 担当者: 入力する作業員の切り替え（本人以外なら代理入力の帯として目立たせる） */}
             {isStaff && (
                 <div className={`text-sm font-bold px-3 py-1.5 flex items-center justify-center gap-2 ${isProxyMode ? 'bg-amber-400 text-amber-950' : 'bg-slate-200 text-slate-700'}`}>
@@ -2264,9 +2001,9 @@ const WorkerApp = () => {
                     </div>
                 )}
                 {notifiableDraftQueue.length > 0 && (
-                    <div className="bg-orange-50 border border-orange-200 rounded-xl p-3 mb-4 shadow-sm">
+                    <div className="bg-orange-50 border border-orange-200 rounded-xl p-3 mb-4 shadow-sm" role="region" aria-label="会社に届いていない日報">
                         <div className="flex items-center gap-2 text-orange-700 font-bold mb-2 text-sm">
-                            <AlertCircle size={18} /> 未送信のデータが{notifiableDraftQueue.length}件あります
+                            <AlertCircle size={18} aria-hidden="true" /> {undeliveredReportsLabel(notifiableDraftQueue.length)}
                         </div>
                         <div className="space-y-2">
                             {notifiableDraftQueue.map((draft) => {
@@ -2283,7 +2020,7 @@ const WorkerApp = () => {
                                         </p>
                                         <div className="flex gap-2">
                                             <button onClick={() => handleRestoreDraft(draft)} disabled={isSaving} className="flex-1 bg-orange-500 hover:bg-orange-600 text-white font-bold py-2 rounded-lg text-xs transition shadow-sm">
-                                                下書きを復元する
+                                                開いて送る
                                             </button>
                                             <button onClick={() => handleDiscardDraft(draft)} className="px-3 bg-white text-orange-500 border border-orange-200 hover:bg-orange-100 font-bold py-2 rounded-lg text-xs transition">
                                                 破棄
@@ -2737,6 +2474,18 @@ const WorkerApp = () => {
                                     <label className="block text-xs font-bold text-slate-400 flex items-center gap-1">
                                         <Clock size={12} /> 作業時間
                                     </label>
+                                    {(() => {
+                                        const target = presetTargetSlot(t);
+                                        return (
+                                            <TimePresetButtons
+                                                seasonConfig={seasonConfig}
+                                                previousEnd={previousEndFor(t)}
+                                                currentStart={target?.start_time}
+                                                currentEnd={target?.end_time}
+                                                onApply={(start, end) => applyTimePreset(t, start, end)}
+                                            />
+                                        );
+                                    })()}
 
                                     {t.time_slots.map((slot, slotIdx) => {
                                         const sc = t.slotCalcs[slotIdx];
@@ -2921,10 +2670,11 @@ const WorkerApp = () => {
                 <div className="fixed bottom-0 left-0 right-0 p-4 bg-gradient-to-t from-slate-100 via-slate-100/90 to-transparent pointer-events-none z-40">
                     <div className="max-w-lg mx-auto flex flex-col gap-2 pointer-events-auto">
                         {saveMessage && <div className="bg-green-600 text-white text-sm font-bold p-3 rounded-xl text-center shadow-lg">{saveMessage}</div>}
+                        <SubmitStatusBadge status={submitStatus} />
                         <button onClick={handleSubmit} disabled={isSaving}
                             className="w-full bg-blue-600 text-white py-4 rounded-xl shadow-xl shadow-blue-600/20 active:bg-blue-700 transition flex flex-col justify-center items-center gap-1 disabled:opacity-70">
                             <div className="flex items-center gap-2 font-black text-lg">
-                                {isSaving ? <Loader2 className="animate-spin" /> : <Save />} 実績を送信
+                                {isSaving ? <Loader2 className="animate-spin" aria-hidden="true" /> : <Save aria-hidden="true" />} {isSaving ? '送信中…' : '実績を送信'}
                             </div>
                             <div className="text-blue-200 text-sm font-bold flex items-center gap-1 flex-wrap justify-center">
                                 この現場: <span className="text-white text-lg">{totalInputHours.toFixed(1)}</span> h
