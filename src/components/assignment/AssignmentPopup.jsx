@@ -130,7 +130,7 @@ const AssignmentPopup = React.forwardRef(({
                                                 {itemName}
                                             </span>
                                             {a.projectId && (
-                                                <button
+                                                <button aria-label="現場の詳細設定を開く"
                                                     onClick={(e) => {
                                                         e.stopPropagation();
                                                         if (setActiveProjectId && setActiveTab) {
@@ -164,7 +164,7 @@ const AssignmentPopup = React.forwardRef(({
                                                     />名
                                                 </label>
                                             )}
-                                            <button
+                                            <button aria-label="配置を解除"
                                                 onClick={(e) => {
                                                     e.stopPropagation();
                                                     removeAssignment(a.id);

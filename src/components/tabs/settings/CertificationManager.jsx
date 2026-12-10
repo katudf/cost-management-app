@@ -334,7 +334,7 @@ const CertificationManager = ({ workers = [], isLoading, setIsLoading, fetchAllD
                                                     <td className="p-4 text-sm text-slate-500 font-mono">{firstCert.expiryDate ? firstCert.expiryDate.replace(/-/g, '/') : '-'}</td>
                                                     <td className="p-4 text-center">
                                                         <div className="flex items-center justify-center gap-2">
-                                                            <button
+                                                            <button aria-label="資格を編集" title="資格を編集"
                                                                 onClick={() => setCertForm({ id: firstCert.id, workerId: firstCert.workerId || group.workerId, name: firstCert.name, registrationNumber: firstCert.registrationNumber || '', acquisitionDate: firstCert.acquisitionDate || '', expiryDate: firstCert.expiryDate || '' })}
                                                                 disabled={isSaving}
                                                                 className="bg-white border border-slate-200 text-blue-600 hover:text-blue-700 hover:border-blue-300 p-2 rounded-lg transition shadow-sm disabled:opacity-50"
@@ -366,7 +366,7 @@ const CertificationManager = ({ workers = [], isLoading, setIsLoading, fetchAllD
                                                         <td className="p-4 text-sm text-slate-500 font-mono">{cert.expiryDate ? cert.expiryDate.replace(/-/g, '/') : '-'}</td>
                                                         <td className="p-4 text-center">
                                                             <div className="flex items-center justify-center gap-2">
-                                                                <button
+                                                                <button aria-label="資格を編集" title="資格を編集"
                                                                     onClick={() => setCertForm({ id: cert.id, workerId: cert.workerId || group.workerId, name: cert.name, registrationNumber: cert.registrationNumber || '', acquisitionDate: cert.acquisitionDate || '', expiryDate: cert.expiryDate || '' })}
                                                                     disabled={isSaving}
                                                                     className="bg-white border border-slate-200 text-blue-600 hover:text-blue-700 hover:border-blue-300 p-2 rounded-lg transition shadow-sm disabled:opacity-50"
@@ -431,7 +431,7 @@ const CertificationManager = ({ workers = [], isLoading, setIsLoading, fetchAllD
                                                     <td className="p-4 text-sm text-slate-500 font-mono">{firstHolder.expiryDate ? firstHolder.expiryDate.replace(/-/g, '/') : '-'}</td>
                                                     <td className="p-4 text-center">
                                                         <div className="flex items-center justify-center gap-2">
-                                                            <button
+                                                            <button aria-label="資格を編集" title="資格を編集"
                                                                 onClick={() => setCertForm({ id: firstHolder.id, workerId: firstHolder.workerId, name: group.name, registrationNumber: firstHolder.registrationNumber || '', acquisitionDate: firstHolder.acquisitionDate || '', expiryDate: firstHolder.expiryDate || '' })}
                                                                 disabled={isSaving}
                                                                 className="bg-white border border-slate-200 text-blue-600 hover:text-blue-700 hover:border-blue-300 p-2 rounded-lg transition shadow-sm disabled:opacity-50"

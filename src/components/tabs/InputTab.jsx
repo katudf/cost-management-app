@@ -215,9 +215,9 @@ const InputTab = ({
                         <Download size={14} /> 人工表を出力
                     </button>
                     <div className="flex items-center gap-2 bg-white border border-slate-200 rounded-lg p-1 shadow-sm">
-                        <button onClick={() => shiftMonth(-1)} className="p-1.5 hover:bg-slate-50 rounded text-slate-500"><ChevronLeft size={18} /></button>
+                        <button aria-label="前の月" title="前の月" onClick={() => shiftMonth(-1)} className="p-1.5 hover:bg-slate-50 rounded text-slate-500"><ChevronLeft size={18} /></button>
                         <span className="text-sm font-black px-2 text-slate-700">{currentMonth.replace('-', '年')}月</span>
-                        <button onClick={() => shiftMonth(1)} className="p-1.5 hover:bg-slate-50 rounded text-slate-500"><ChevronRight size={18} /></button>
+                        <button aria-label="次の月" title="次の月" onClick={() => shiftMonth(1)} className="p-1.5 hover:bg-slate-50 rounded text-slate-500"><ChevronRight size={18} /></button>
                         <button onClick={() => {
                              const d = new Date();
                              setCurrentMonth(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`);
@@ -388,7 +388,7 @@ const InputTab = ({
                                             <th key={d.day} className={`w-[48px] p-1.5 text-center border-r border-slate-100 font-bold group/th ${isRed ? 'bg-red-50 text-red-600' : isBlue ? 'bg-blue-50 text-blue-600' : 'text-slate-600'}`}>
                                                 <div className="text-[9px] mb-0.5">{d.dayOfWeek}</div>
                                                 <div className="text-[12px]">{d.day}</div>
-                                                <button 
+                                                <button aria-label="前日のメンバーをコピー"
                                                     onClick={() => copyFromPreviousDay(d.dateStr)}
                                                     className="absolute bottom-1 right-1 opacity-0 group-hover/th:opacity-100 text-blue-500 hover:text-blue-700 transition"
                                                     title="前日のメンバーをコピー"
@@ -438,7 +438,7 @@ const InputTab = ({
                                                                         }}
                                                                         className={`flex-1 min-w-0 h-full text-center bg-transparent font-bold text-[13px] outline-none focus:ring-1 focus:ring-blue-400 border-none px-0 ${isOvertime ? 'text-red-700' : 'text-blue-700'}`}
                                                                     />
-                                                                    <button 
+                                                                    <button aria-label="リストで詳細を見る"
                                                                         onClick={jumpToList}
                                                                         className="w-3.5 h-full flex-shrink-0 opacity-0 group-hover:opacity-100 bg-black/5 hover:bg-black/10 transition-opacity flex items-center justify-center text-slate-400"
                                                                         title="リストで詳細を見る"
@@ -457,7 +457,7 @@ const InputTab = ({
                                                                 </div>
                                                             )
                                                         ) : (
-                                                            <button 
+                                                            <button aria-label="8時間の日報を追加" title="8時間の日報を追加"
                                                                 onClick={() => {
                                                                     addRecord({ initialValues: { date: d.dateStr, worker: workerName, hours: 8 } });
                                                                 }}

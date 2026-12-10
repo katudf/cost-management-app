@@ -78,7 +78,7 @@ const ToastItem = ({ toast, onRemove }) => {
                     </button>
                 )}
             </div>
-            <button 
+            <button aria-label="通知を閉じる" title="通知を閉じる"
                 onClick={() => {
                     setIsVisible(false);
                     setTimeout(() => onRemove(toast.id), 300);

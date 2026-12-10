@@ -1,6 +1,6 @@
 // src/estimate-editor/CustomerCombobox.jsx
 // 顧客選択コンボボックス（名称フィルター + 新規顧客追加）。
-// 移植元: src/components/estimate/EstimateHeader.jsx の CustomerCombobox（Phase 7 で旧側は削除予定）。
+// 移植元: 旧 src/components/estimate/EstimateHeader.jsx の CustomerCombobox（旧側は 2026-12-10 に削除）。
 import React, { useState, useRef, useEffect, useMemo, useId } from 'react';
 import { ChevronDown, Search, Plus, X, Check } from 'lucide-react';
 

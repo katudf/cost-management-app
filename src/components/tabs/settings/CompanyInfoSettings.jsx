@@ -155,7 +155,7 @@ const CompanyInfoSettings = ({ isLoading, setIsLoading }) => {
                                                 {stampPreviews.company && (
                                                     <img src={stampPreviews.company} alt="社印" className="w-full h-full object-contain mix-blend-multiply" />
                                                 )}
-                                                <button 
+                                                <button aria-label="社印を削除" title="社印を削除"
                                                     onClick={() => setCompanyInfo({ ...companyInfo, stamp_company_url: '' })}
                                                     className="absolute -top-2 -right-2 bg-white rounded-full p-1 text-red-500 shadow-sm border border-red-100 hover:bg-red-50 transition opacity-0 group-hover:opacity-100"
                                                 >
@@ -188,7 +188,7 @@ const CompanyInfoSettings = ({ isLoading, setIsLoading }) => {
                                                 {stampPreviews.representative && (
                                                     <img src={stampPreviews.representative} alt="代表印" className="w-full h-full object-contain mix-blend-multiply" />
                                                 )}
-                                                <button 
+                                                <button aria-label="代表印を削除" title="代表印を削除"
                                                     onClick={() => setCompanyInfo({ ...companyInfo, stamp_representative_url: '' })}
                                                     className="absolute -top-2 -right-2 bg-white rounded-full p-1 text-red-500 shadow-sm border border-red-100 hover:bg-red-50 transition opacity-0 group-hover:opacity-100"
                                                 >

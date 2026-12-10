@@ -45,7 +45,7 @@ src/
 ├── components/
 │   ├── tabs/                  # AdminApp の各タブ（+ tabs/settings/）
 │   ├── auth/                  # LoginScreen, ResetPasswordScreen
-│   ├── estimate/              # 見積フォームの分割コンポーネント
+│   ├── estimate/              # 見積のモーダル（承認・提出・失注理由・顧客の照合・明細の取込）
 │   ├── dashboard/             # ダッシュボードの表示切替
 │   ├── assignment/            # 配置表の行・ポップアップ
 │   └── ConfirmProvider.jsx    # useConfirm()（confirm/prompt）

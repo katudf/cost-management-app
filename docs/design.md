@@ -338,9 +338,8 @@ App.jsx  ─ ErrorBoundary → AuthProvider → 各アプリ
 │   ├── AssignmentChartTab
 │   │   └── assignment/ (ProjectBarRow, WorkerRow, AssignmentPopup,
 │   │                    EditColorPopup, EditHolidayPopup)
-│   ├── EstimateList → EstimateForm → EstimatePDF
-│   │   └── estimate/ (EstimateHeader, EstimateItemTable, EstimateSidebar,
-│   │                  EstimateApprovalModal, EstimateSubmitModal,
+│   ├── EstimateList → estimate-editor/EstimateEditor → EstimatePDF
+│   │   └── estimate/ (EstimateApprovalModal, EstimateSubmitModal,
 │   │                  EstimateLostReasonModal, CustomerResolveModal,
 │   │                  ImportItemsModal)
 │   ├── PurchaseLedgerTab
@@ -430,7 +429,7 @@ AdminApp.jsx
 | `lib/approvalNotices.js` | 承認のお知らせ（未確認の取得・確認済みの記録） |
 | `lib/workAllowanceApprovals.js` | 作業手当申請の取得・承認 |
 | `utils/offlineCache.js` | オフライン時の入力データ退避（localStorage） |
-| `utils/estimateDraft.js` | 見積フォームの下書き自動保存 |
+| `estimate-editor/estimateDraftV2.js` | 見積エディタの下書き自動保存 |
 
 ### データフロー（日報入力の例）
 

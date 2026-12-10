@@ -76,8 +76,8 @@
 | P0-1 | ✅（2026-12-08）本番の状態を照会し、`docs/specs/RELEASES.md`（マイグレーション名／本番適用日／画面公開日／残作業）を作る | T-2, B-1 | S | 各 spec と `docs/README.md` の状態欄が台帳と一致している |
 | P0-2 | 残りの片付け（2026-12-08 の照会でマイグレーションは全件適用済みと確定。残りは `specs/RELEASES.md` §2・§3）：**下請け C（画面の切り替え→数日後にポリシー撤去）を最優先**、既存の協力業者記録 5 件の紐づけ、`feat/daily-report-f2` のマージ、`fix/admin-record-approval-sync` の版番号の振り直しとマージ、古いブランチの整理 | B-1 | S〜M | 台帳の残作業が0件、または理由付きの保留になっている |
 | P0-3 | CI（GitHub Actions）：vitest・`vite build`・バンドルサイズの上限確認。jsx-a11y は警告として載せる。anon probe は nightly で回し、関数の一覧はマイグレーションから自動で抜き出す | T-3, U-9 | S〜M | PR ごとに CI が回る |
-| P0-4 | 未使用コードの削除（`components/estimate/` の3部品 1,707行、`utils/estimateDraft.js`、`ExcelSheet.jsx`、`src/layout_react.json`） | T-6, U-11 | S | build とテストが通る |
-| P0-5 | アイコンボタン15件にラベルを付ける（`InputTab.jsx` 193/195/366/416/435、`CertificationManager.jsx` 337/369/434、`HolidayCalendar.jsx` 197/204、`CompanyInfoSettings.jsx` 158/191、`AssignmentPopup.jsx` 133/167、`Toast.jsx` 81） | U-9 | S | jsx-a11y の該当警告が0件 |
+| P0-4 | ✅（2026-12-10）未使用コードの削除（`components/estimate/` の3部品 1,707行、`utils/estimateDraft.js`、`ExcelSheet.jsx`）。※ `src/layout_react.json` は `utils/excelExportUtils.js` の Excel 出力とそのテストが使っているため残す | T-6, U-11 | S | build とテストが通る |
+| P0-5 | ✅（2026-12-10）アイコンボタン15件にラベルを付ける（`InputTab.jsx` 193/195/366/416/435、`CertificationManager.jsx` 337/369/434、`HolidayCalendar.jsx` 197/204、`CompanyInfoSettings.jsx` 158/191、`AssignmentPopup.jsx` 133/167、`Toast.jsx` 81） | U-9 | S | jsx-a11y の該当警告が0件 |
 | P0-6 | ドキュメントの食い違いの一括修正（付録A） | F-12, B-12 | S | |
 
 ### フェーズ1：日報の取りこぼしを無くす（2027-01〜02）
@@ -166,7 +166,7 @@
 | CLAUDE.md・design.md:50,76,160 | 在庫管理・工程表閲覧は「認証なし」 | 在庫はログイン必須で RLS もスタッフ限定（`InventoryApp.jsx:215`）。工程表はログインか共有キー（`ScheduleViewApp.jsx:150`） |
 | CLAUDE.md | 在庫管理は「資材の在庫・入出庫」 | 入出庫の履歴は無く、数量を直接書き換えるだけ（`useInventory.js:103-107`） |
 | CLAUDE.md・design.md:702 | `src/types/index.ts`（共通型定義） | 存在しない（`src/types/` は `supabase.ts` のみ） |
-| CLAUDE.md | `components/estimate/`＝見積フォームの分割コンポーネント | 3部品（1,707行）はどこからも import されていない |
+| CLAUDE.md | `components/estimate/`＝見積フォームの分割コンポーネント | 3部品（1,707行）はどこからも import されていない（2026-12-10 に削除し、CLAUDE.md も直した） |
 | CLAUDE.md の Supabase 呼び出し規約 | 経由先は hooks・lib の承認モジュール・supabaseEstimates.js | `src/features/`（paint・lineworks・scheduleShare）も Supabase を呼んでいる |
 | design.md §4・§5・§9、estimate-workflow.md | `EstimateForm.jsx`、`ImportModal.jsx` | 存在しない。見積は `estimate-editor/EstimateEditor.jsx` |
 | design.md §2 | タブ構成（入力・マスタ・購買台帳がトップのタブ） | 入力・マスタは工事詳細のサブタブ、仕入帳はデータベースタブの中。塗料DBの記載が無い |
@@ -174,7 +174,7 @@
 | design.md のマイグレーション名 | 20260707000000 / 20260716000000 / 20260721000000 | 実ファイルは 20260707060352 / 20260715232753 / 20260721031313 |
 | design.md §8 | utils は副作用禁止 | `stampStorage.js`・`aiOptimizeUtils.js` は Supabase を呼び、`offlineCache.js` は localStorage に書く |
 | design.md §8 | テスト対象は `src/**/*.test.ts` | 大半は .test.js / .test.jsx |
-| design.md の共通部品 | IconButton は aria-label を強制する | IconButton を使っているのは1か所だけ。ラベルの無いアイコンボタンが15件ある |
+| design.md の共通部品 | IconButton は aria-label を強制する | IconButton を使っているのは1か所だけ。ラベルの無いアイコンボタンが15件あった（2026-12-10 に P0-5 で解消） |
 | AGENTS.md | テストのベースラインは「2ファイル/26テスト」 | テストファイルは約60本 |
 | docs/README.md | subcontractors は「未実装」、worker-login・lineworks は「本番未反映」 | 各 spec では実装済み、または本番反映済み。`daily-report-db-hardening.md` は一覧に無い |
 | early-overtime-travel.md:4・subcontractors.md:3 | 本番未反映 | 本番から生成した型に、該当する表と列がある（P0-1 で確定させる） |
