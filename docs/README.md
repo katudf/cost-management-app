@@ -8,6 +8,7 @@
 |------|------|-------------|
 | [`design.md`](design.md) | システム設計書。全体構成・DB設計・データフロー・コーディング規約・クリティカルパス | ✅ コード変更に追従させる |
 | [`specs/`](specs/) | 機能単位の詳細仕様 | ✅ 該当機能の変更時に更新 |
+| [`roadmap.md`](roadmap.md) | UX/UI改善・機能追加のロードマップ（2026-12-08 作成） | ✅ フェーズ完了時に更新 |
 | [`manuals/`](manuals/) | エンドユーザー向け操作マニュアル | ✅ UI変更時に更新 |
 | [`archive/`](archive/) | 過去の実装作業ログ | ❌ 参照のみ。現行仕様の根拠にしない |
 | `test_data/` | 動作確認用データ（`scripts/upload_purchase_ledger.js` が参照） | — |
@@ -19,12 +20,14 @@
 | [`security-permissions.md`](specs/security-permissions.md) | 認証・ロール・RLSポリシー設計（最も新しい仕様書） |
 | [`estimate-workflow.md`](specs/estimate-workflow.md) | 見積書の承認ワークフローと既知課題 |
 | [`login-id.md`](specs/login-id.md) | 独自ログインIDへの切り替え設計（フェーズ1公開済み） |
-| [`worker-login.md`](specs/worker-login.md) | 作業員の個人ログイン（共有アカウント＋名前選択の廃止）設計（フェーズA実装済み・本番未反映） |
-| [`subcontractors.md`](specs/subcontractors.md) | 下請け会社の正式管理（会社マスタ・常用/請負契約・原価・配置表）設計（設計合意済み・未実装） |
+| [`worker-login.md`](specs/worker-login.md) | 作業員の個人ログイン（共有アカウント＋名前選択の廃止）設計（フェーズA本番反映済み・フェーズBの3・4が残り） |
+| [`subcontractors.md`](specs/subcontractors.md) | 下請け会社の正式管理（会社マスタ・常用/請負契約・原価・配置表）設計（A・B・C本番適用済み。既存記録の紐づけが残り） |
 | [`worker-daily-report-refactor.md`](specs/worker-daily-report-refactor.md) | 作業員日報画面（WorkerApp.jsx）のリファクタリング設計と、先に直す不具合・UI改善候補・DB側の課題（フェーズ0.5の不具合修正済み・分割は未着手） |
-| [`early-overtime-travel.md`](specs/early-overtime-travel.md) | 早出の扱い（遠方現場の出発時間・現場環境の作業開始可能時刻・条件外の早出の承認・新しい日報様式）設計（実装済み・本番未反映） |
+| [`early-overtime-travel.md`](specs/early-overtime-travel.md) | 早出の扱い（遠方現場の出発時間・現場環境の作業開始可能時刻・条件外の早出の承認・新しい日報様式）設計（本番反映済み・2026-12-01 から適用） |
 | [`site-manager-overtime-approval.md`](specs/site-manager-overtime-approval.md) | 現場管理者による残業承認の分離（工事基本設定に現場管理者4枠、管理側と作業員側で承認者を分ける）設計（実装済み・DB は本番適用済み・画面は本番公開済み） |
-| [`lineworks-approval-notifications.md`](specs/lineworks-approval-notifications.md) | 承認の LINE WORKS 通知（残業・作業手当・見積の承認をアプリの外で知らせる）設計（実装済み・本番未反映） |
+| [`lineworks-approval-notifications.md`](specs/lineworks-approval-notifications.md) | 承認の LINE WORKS 通知（残業・作業手当・見積の承認をアプリの外で知らせる）設計（本番反映済み・2026-12-07） |
+| [`daily-report-db-hardening.md`](specs/daily-report-db-hardening.md) | 日報まわりの DB 権限・整合性の改善（M1〜M4・F2 本番反映済み） |
+| [`RELEASES.md`](specs/RELEASES.md) | **本番反映の台帳**（各機能の本番適用状況の正本） |
 | [`database.md`](specs/database.md) | テーブル定義（DDL）。最終的な正は `supabase/migrations/` |
 
 ## manuals/

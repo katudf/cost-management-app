@@ -1,6 +1,6 @@
 # 下請け会社の正式管理 設計書
 
-> ステータス: **A・B・人工は本番適用済み。マイグレーションC と既存記録 5 件の紐づけが残り**（2026-12-08 確認。詳細は `RELEASES.md` §2）。実装は 2026-11-12。実装の記録は §13。サブエージェントのレビュー（2026-11-12）を受け、配置表を軽量案（§2 #13）に変更し、§6 の権限の事実誤認を訂正した。レビュー指摘への対応はすべて決定済みで、§9 にまとめている。
+> ステータス: **A・B・人工・C は本番適用済み（C は 2026-12-10）。既存記録 5 件の紐づけが残り**（詳細は `RELEASES.md` §2）。実装は 2026-11-12。実装の記録は §13。サブエージェントのレビュー（2026-11-12）を受け、配置表を軽量案（§2 #13）に変更し、§6 の権限の事実誤認を訂正した。レビュー指摘への対応はすべて決定済みで、§9 にまとめている。
 
 ## 1. 背景と目的
 
@@ -298,7 +298,7 @@
 
 1. **マイグレーションA・人工・B を本番に適用する前の確認**（§11.8）。`SubcontractorRecords.unit_price` の実値、`Workers.display_order` の UNIQUE の有無、2 社の Workers 行への FK 以外の参照。Bの先頭のガードは、2 社の `Workers` 行が見つからなければ中断する。
 2. **マイグレーションC（遅延）。** 旧クライアントが消えたのを確認してから、`subcontractor_records_select_worker` を撤去し、職長画面（`useDailyReport.js`）と週報（`useWeeklyReportData.js`）を `subcontractor_records_directory` ビューの読み取りに切り替える。それまで、worker は単価を読める。
-   - 2026-12-08: 画面の切り替えを実装した（`useDailyReport.js` の `SUBCONTRACTOR_RECORDS_VIEW`、`useWeeklyReportData.js`）。ポリシーの撤去は `20261208000500_subcontractors_phase_c_drop_worker_select.sql` に用意した。**本番には未適用**で、画面を出して数日たってから適用する。ビューは postgres 所有で `security_invoker` が無いことを本番で確認済み。撤去後も、worker はビューから読める。
+   - 2026-12-08: 画面の切り替えを実装した（`useDailyReport.js` の `SUBCONTRACTOR_RECORDS_VIEW`、`useWeeklyReportData.js`）。ポリシーの撤去は `20261208000500_subcontractors_phase_c_drop_worker_select.sql` に用意した。2026-12-10 に本番へ適用した（確認の内容は `RELEASES.md` §2.1）。ビューは postgres 所有で `security_invoker` が無いことを本番で確認済み。撤去後も、worker はビューから読める。
 3. 画面は**ビルドとテストまで確認済みで、実際の Supabase につないだ動作確認（会社の追加→配置表→日報→契約→原価）は未実施。**
 4. ~~`src/types/supabase.ts` は未再生成~~ → 2026-12-07 以降、本番から再生成済み。
 5. マニュアル（`docs/manuals/`）の更新。
