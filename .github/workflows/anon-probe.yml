@@ -1,0 +1,49 @@
+# 毎晩、本番の Supabase に anon キーで接続し、未認証で呼べてはいけない RPC・読めてはいけない表に
+# 届かないことを確かめる（scripts/security-anon-probe.mjs、docs/roadmap.md P0-3）。
+# 呼んだだけでデータが変わる RPC（見積の削除・承認など）は呼ばない。それらは CI の check:anon-revokes が
+# マイグレーションの REVOKE で確かめる。
+#
+# 使う前に、GitHub のリポジトリ設定 → Secrets and variables → Actions に次の2つを登録する:
+#   VITE_SUPABASE_URL      … Supabase の Project URL
+#   VITE_SUPABASE_ANON_KEY … Supabase の anon key（画面に組み込まれている公開用のキー）
+# 未登録の間は、このワークフローは何もせずに終わる。
+name: anon probe (nightly)
+
+on:
+  schedule:
+    - cron: '0 18 * * *' # 毎日 03:00（日本時間）
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
+      VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
+    steps:
+      - name: Secrets の登録を確かめる
+        id: secrets
+        run: |
+          if [ -z "$VITE_SUPABASE_URL" ] || [ -z "$VITE_SUPABASE_ANON_KEY" ]; then
+            echo "Secrets（VITE_SUPABASE_URL / VITE_SUPABASE_ANON_KEY）が未登録のため、確認を飛ばします。"
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@v4
+        if: steps.secrets.outputs.ready == 'true'
+
+      - uses: actions/setup-node@v4
+        if: steps.secrets.outputs.ready == 'true'
+        with:
+          node-version: 22
+
+      # 依存パッケージは使わない（node の標準機能だけで動く）
+      - name: anon キーで到達できないことを確かめる
+        if: steps.secrets.outputs.ready == 'true'
+        run: node scripts/security-anon-probe.mjs

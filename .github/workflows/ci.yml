@@ -1,0 +1,49 @@
+# PR と main への push ごとに、テスト・ビルド・バンドルサイズ・SECURITY DEFINER 関数の一覧を確かめる
+# （docs/roadmap.md P0-3）。外部（Supabase）には接続しない。
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      - name: ユニットテスト（Vitest）
+        run: npm test
+
+      - name: ビルド
+        run: npm run build
+
+      - name: バンドルサイズの上限
+        run: npm run check:bundle
+
+      - name: SECURITY DEFINER 関数が確認済みの一覧にあるか
+        run: npm run check:definer
+
+      # 副作用のある RPC は本番で呼んで確かめられないので、マイグレーションの REVOKE で確かめる
+      - name: anon から呼べてはいけない RPC の REVOKE
+        run: npm run check:anon-revokes
+
+      # アクセシビリティは今は警告だけ（失敗にしない）。件数はこのステップのログで見る
+      - name: アクセシビリティ（jsx-a11y、警告のみ）
+        run: npm run lint:a11y

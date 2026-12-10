@@ -16,7 +16,7 @@
  *   npm run test:security
  *   （.env の VITE_SUPABASE_URL / VITE_SUPABASE_ANON_KEY を読む）
  *
- * 新しくRPCやテーブルを追加したら、必ずこの一覧にも追記すること。
+ * 新しくRPCやテーブルを追加したら、必ずこの一覧にも追記すること（RPC は scripts/anon-forbidden-rpcs.json）。
  */
 
 import { readFileSync } from 'node:fs';
@@ -64,23 +64,12 @@ const headers = {
 //   引数は「権限チェックを通過したかどうか」を見分けるためだけのダミー。
 //   権限エラー(42501)以外が返ったら、そこまで到達している＝NG。
 // ---------------------------------------------------------
-const FORBIDDEN_RPCS = [
-  { name: 'purge_expired_estimates', body: {}, why: '期限切れ見積書の物理削除（破壊的）' },
-  { name: 'restore_estimate', body: { p_estimate_id: 1 }, why: '削除済み見積書の復元' },
-  { name: 'approve_estimate', body: { p_estimate_id: 1 }, why: '見積書の承認' },
-  { name: 'return_estimate', body: { p_estimate_id: 1, p_reason: 'probe' }, why: '見積書の差し戻し' },
-  { name: 'is_admin', body: {}, why: 'ロール判定ヘルパー' },
-  { name: 'is_staff', body: {}, why: 'ロール判定ヘルパー' },
-  { name: 'is_approver_staff', body: {}, why: 'ロール判定ヘルパー' },
-  { name: 'current_staff_role', body: {}, why: 'ロール判定ヘルパー' },
-  { name: 'protect_estimate_approval_columns', body: {}, why: 'トリガー関数' },
-  { name: 'protect_office_staff_privileged_columns', body: {}, why: 'トリガー関数' },
-  // 20260910231843_fix_function_search_path_and_anon_exec で anon/PUBLIC から EXECUTE を剥奪。
-  //   いずれも SECURITY INVOKER + RLS が唯一の防波堤だったもの。authenticated は残す。
-  { name: 'save_estimate_items_v2', body: { p_estimate_id: 1, p_sheets: [], p_items: [] }, why: '見積明細の一括保存' },
-  { name: 'overwrite_paste', body: { paste_data: [] }, why: '配置表の貼り付け上書き（サーバ側デッドコード）' },
-  { name: 'get_next_estimate_seq', body: { date_prefix: '20260911' }, why: '見積番号の採番' },
-];
+const FORBIDDEN_RPCS = JSON.parse(readFileSync(resolve(__dirname, 'anon-forbidden-rpcs.json'), 'utf8')).rpcs;
+// 副作用のある RPC は既定では呼ばない。権限を外し忘れていた場合、確かめるつもりで呼んだだけで
+// 本番のデータが変わる（purge_expired_estimates なら削除済み見積が消える）ため。
+// これらはマイグレーションの REVOKE を scripts/check-anon-revokes.mjs（CI で毎回）で確かめる。
+// どうしても本番で呼んで確かめたいときだけ PROBE_SIDE_EFFECT_RPCS=1 を付けて実行する。
+const PROBE_SIDE_EFFECT_RPCS = env.PROBE_SIDE_EFFECT_RPCS === '1';
 
 // ---------------------------------------------------------
 // anon から読めてはいけないテーブル／ビュー
@@ -132,7 +121,13 @@ let passed = 0;
 
 console.log('=== anon キーによる到達性チェック ===\n');
 console.log('--- RPC ---');
-for (const { name, body, why } of FORBIDDEN_RPCS) {
+let skipped = 0;
+for (const { name, body, why, sideEffect } of FORBIDDEN_RPCS) {
+  if (sideEffect && !PROBE_SIDE_EFFECT_RPCS) {
+    skipped++;
+    console.log(`  SKIP ${name}  （副作用あり。マイグレーションの REVOKE で確認）`);
+    continue;
+  }
   const { status, json, text } = await probe(`${URL_BASE}/rest/v1/rpc/${name}`, {
     method: 'POST', headers, body: JSON.stringify(body),
   });
@@ -164,7 +159,7 @@ for (const { name, why } of FORBIDDEN_READS) {
   }
 }
 
-console.log(`\n=== 結果: ${passed}件合格 / ${failures.length}件失敗 ===`);
+console.log(`\n=== 結果: ${passed}件合格 / ${failures.length}件失敗 / ${skipped}件は呼ばずに省略 ===`);
 
 if (failures.length > 0) {
   console.error('\n未認証で到達できてしまう箇所があります:');
