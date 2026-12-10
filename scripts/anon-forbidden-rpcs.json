@@ -1,18 +1,113 @@
 {
   "description": "anon（未認証）から呼べてはいけない RPC。scripts/security-anon-probe.mjs（本番へ接続して確かめる）と scripts/check-anon-revokes.mjs（マイグレーションだけを見て確かめる）が使う。body は権限チェックを通ったかを見分けるためのダミーの引数。sideEffect が true のものは、権限を外し忘れていると呼んだだけでデータが変わる（消える）ので、本番への確認では呼ばず、マイグレーションの REVOKE で確かめる。",
   "rpcs": [
-    { "name": "purge_expired_estimates", "body": {}, "why": "期限切れ見積書の物理削除（破壊的）", "sideEffect": true },
-    { "name": "restore_estimate", "body": { "p_estimate_id": 1 }, "why": "削除済み見積書の復元", "sideEffect": true },
-    { "name": "approve_estimate", "body": { "p_estimate_id": 1 }, "why": "見積書の承認", "sideEffect": true },
-    { "name": "return_estimate", "body": { "p_estimate_id": 1, "p_reason": "probe" }, "why": "見積書の差し戻し", "sideEffect": true },
-    { "name": "is_admin", "body": {}, "why": "ロール判定ヘルパー" },
-    { "name": "is_staff", "body": {}, "why": "ロール判定ヘルパー" },
-    { "name": "is_approver_staff", "body": {}, "why": "ロール判定ヘルパー" },
-    { "name": "current_staff_role", "body": {}, "why": "ロール判定ヘルパー" },
-    { "name": "protect_estimate_approval_columns", "body": {}, "why": "トリガー関数" },
-    { "name": "protect_office_staff_privileged_columns", "body": {}, "why": "トリガー関数" },
-    { "name": "save_estimate_items_v2", "body": { "p_estimate_id": 1, "p_sheets": [], "p_items": [] }, "why": "見積明細の一括保存（空で上書き）", "sideEffect": true },
-    { "name": "overwrite_paste", "body": { "paste_data": [] }, "why": "配置表の貼り付け上書き（サーバ側デッドコード）", "sideEffect": true },
-    { "name": "get_next_estimate_seq", "body": { "date_prefix": "20260911" }, "why": "見積番号の採番", "sideEffect": true }
+    {
+      "name": "purge_expired_estimates",
+      "body": {},
+      "why": "期限切れ見積書の物理削除（破壊的）",
+      "sideEffect": true
+    },
+    {
+      "name": "restore_estimate",
+      "body": {
+        "p_estimate_id": 1
+      },
+      "why": "削除済み見積書の復元",
+      "sideEffect": true
+    },
+    {
+      "name": "approve_estimate",
+      "body": {
+        "p_estimate_id": 1
+      },
+      "why": "見積書の承認",
+      "sideEffect": true
+    },
+    {
+      "name": "return_estimate",
+      "body": {
+        "p_estimate_id": 1,
+        "p_reason": "probe"
+      },
+      "why": "見積書の差し戻し",
+      "sideEffect": true
+    },
+    {
+      "name": "is_admin",
+      "body": {},
+      "why": "ロール判定ヘルパー"
+    },
+    {
+      "name": "is_staff",
+      "body": {},
+      "why": "ロール判定ヘルパー"
+    },
+    {
+      "name": "is_approver_staff",
+      "body": {},
+      "why": "ロール判定ヘルパー"
+    },
+    {
+      "name": "current_staff_role",
+      "body": {},
+      "why": "ロール判定ヘルパー"
+    },
+    {
+      "name": "protect_estimate_approval_columns",
+      "body": {},
+      "why": "トリガー関数"
+    },
+    {
+      "name": "protect_office_staff_privileged_columns",
+      "body": {},
+      "why": "トリガー関数"
+    },
+    {
+      "name": "save_estimate_items_v2",
+      "body": {
+        "p_estimate_id": 1,
+        "p_sheets": [],
+        "p_items": []
+      },
+      "why": "見積明細の一括保存（空で上書き）",
+      "sideEffect": true
+    },
+    {
+      "name": "overwrite_paste",
+      "body": {
+        "paste_data": []
+      },
+      "why": "配置表の貼り付け上書き（サーバ側デッドコード）",
+      "sideEffect": true
+    },
+    {
+      "name": "get_next_estimate_seq",
+      "body": {
+        "date_prefix": "20260911"
+      },
+      "why": "見積番号の採番",
+      "sideEffect": true
+    },
+    {
+      "name": "log_password_change",
+      "body": {
+        "p_kind": "self"
+      },
+      "why": "パスワード変更の履歴記録",
+      "sideEffect": true
+    },
+    {
+      "name": "mark_password_change_logs_read",
+      "body": {
+        "p_until": "2000-01-01T00:00:00Z"
+      },
+      "why": "パスワード変更履歴の既読",
+      "sideEffect": true
+    },
+    {
+      "name": "count_unread_password_change_logs",
+      "body": {},
+      "why": "パスワード変更履歴の未読件数"
+    }
   ]
 }

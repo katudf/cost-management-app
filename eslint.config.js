@@ -18,6 +18,7 @@ export default [
         ignores: ['dist/**', 'dev-dist/**', 'node_modules/**', 'scratch/**', '.claude/**', 'supabase/**'],
     },
     {
+        // .ts は JSX を含まない utils だけで、.tsx は無いので対象外（.tsx を作るときは typescript-eslint のパーサーを入れて足す）
         files: ['src/**/*.{js,jsx}'],
         plugins: { 'jsx-a11y': jsxA11y, 'react-hooks': reactHooksStub },
         languageOptions: {

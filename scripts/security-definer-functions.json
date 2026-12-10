@@ -5,10 +5,7 @@
   "anon_executable": {
     "get_public_schedule": "工程表の共有キーで未ログインのまま見るための関数（意図どおり）",
     "_task_records_refresh_departure": "トリガー関数。RPC から直接は呼べない",
-    "_task_records_set_early_overtime": "トリガー関数。RPC から直接は呼べない",
-    "log_password_change": "本体の先頭で auth.uid() が無ければ例外。REVOKE FROM public だけで anon の直接付与が残っている（多重防御として外すのが望ましい）",
-    "mark_password_change_logs_read": "本体の先頭で auth.uid() が無ければ例外。同上",
-    "count_unread_password_change_logs": "システム管理者以外は 0 を返す。同上"
+    "_task_records_set_early_overtime": "トリガー関数。RPC から直接は呼べない"
   },
   "functions": [
     "_active_worker_id_by_name",
@@ -120,5 +117,6 @@
     "unlink_worker_login",
     "worker_ban_state",
     "worker_id_for_auth_user"
-  ]
+  ],
+  "anon_executable_note": "パスワード変更履歴の3関数は 2026-12-10 に 20261210010000 で anon から外した"
 }

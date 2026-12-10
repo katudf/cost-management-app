@@ -17,27 +17,55 @@ import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const MIGRATIONS = join(ROOT, 'supabase', 'migrations');
+// MIGRATIONS_DIR はこのスクリプトの動作確認用（既定はリポジトリのマイグレーション）
+const MIGRATIONS = process.env.MIGRATIONS_DIR || join(ROOT, 'supabase', 'migrations');
 const REVIEWED_FILE = join(ROOT, 'scripts', 'security-definer-functions.json');
 
 // マイグレーションを古い順に読み、最後に定義された内容で SECURITY DEFINER かどうかを決める
 const functions = new Map();
+// 行コメント・ブロックコメントを除く（コメント中の CREATE / DROP を拾わないため）。
+// ドル引用（$$...$$）の中はそのまま残す（本体の中の -- は文字列のこともあるが、判定には使わない）
+const stripComments = (sql) => sql.replace(/\/\*[\s\S]*?\*\//g, ' ').replace(/--[^\n]*/g, '');
+// 関数名: public.fn / "public"."fn" / fn / "fn"。public 以外のスキーマは対象外（API から呼べないため）
+const NAME = String.raw`(?:(?:"?public"?)\.)?"?([a-z0-9_]+)"?(?!\s*\.)`;
+
 for (const file of readdirSync(MIGRATIONS).filter((f) => f.endsWith('.sql')).sort()) {
-    const sql = readFileSync(join(MIGRATIONS, file), 'utf8');
+    const sql = stripComments(readFileSync(join(MIGRATIONS, file), 'utf8'));
     // CREATE と DROP を出てきた順に処理する（同じファイルで DROP → CREATE し直す場合があるため）
-    const re = /create\s+(?:or\s+replace\s+)?function\s+(?:public\.)?"?([a-z0-9_]+)"?|drop\s+function\s+(?:if\s+exists\s+)?(?:public\.)?"?([a-z0-9_]+)/gi;
+    const re = new RegExp(String.raw`create\s+(?:or\s+replace\s+)?function\s+${NAME}\s*\(|drop\s+function\s+(?:if\s+exists\s+)?([^;]+);`, 'gi');
     let m;
     while ((m = re.exec(sql))) {
-        if (m[2]) { functions.delete(m[2]); continue; }
-        // 文の終わりまで（本体 $tag$...$tag$ の後ろに SECURITY DEFINER を書く場合もある）を見る
+        if (m[2] !== undefined) {
+            // DROP FUNCTION a(int), public.b(text) … のように複数書けるので、全部の名前を消す
+            const nameRe = new RegExp(String.raw`${NAME}\s*(?:\(|,|$)`, 'gi');
+            let d;
+            while ((d = nameRe.exec(m[2]))) {
+                if (!['cascade', 'restrict'].includes(d[1].toLowerCase())) functions.delete(d[1]);
+            }
+            continue;
+        }
+        // 文の終わりまで（本体の後ろに SECURITY DEFINER を書く場合もある）を見る。
+        // 本体は $tag$...$tag$ か '...'（引用符）。本体の中身は判定に使わない
         const rest = sql.slice(m.index);
-        const open = rest.match(/\$([a-z_]*)\$/i);
-        let stmt = rest;
+        const open = rest.match(/\$([a-z_]*)\$|\bas\s+'/i);
+        let stmt = rest.slice(0, rest.indexOf(';') >= 0 ? rest.indexOf(';') : undefined);
         if (open) {
-            const tag = open[0];
-            const bodyStart = open.index + tag.length;
-            const bodyEnd = rest.indexOf(tag, bodyStart);
-            const afterBody = bodyEnd >= 0 ? bodyEnd + tag.length : bodyStart;
+            let afterBody;
+            if (open[0].startsWith('$')) {
+                const bodyEnd = rest.indexOf(open[0], open.index + open[0].length);
+                afterBody = bodyEnd >= 0 ? bodyEnd + open[0].length : open.index + open[0].length;
+            } else {
+                // 引用符の本体: '' は本体の中の引用符なので読み飛ばし、対になっていない ' で終わる
+                let i = open.index + open[0].length;
+                while (i < rest.length) {
+                    if (rest[i] === "'") {
+                        if (rest[i + 1] === "'") { i += 2; continue; }
+                        break;
+                    }
+                    i++;
+                }
+                afterBody = i + 1;
+            }
             const semi = rest.indexOf(';', afterBody);
             stmt = rest.slice(0, open.index) + rest.slice(afterBody, semi >= 0 ? semi : undefined);
         }
