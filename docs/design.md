@@ -95,6 +95,8 @@ AdminApp
 ├── 作業員 (WorkersTab)
 │   ├── 作業員マスタ
 │   └── 資格情報
+├── 協力業者 (SubcontractorsTab)
+│   └── 下請け会社マスタ（SubcontractorMasterSection。現場ごとの契約は InputTab の SubcontractContractsPanel）
 ├── 配置表 (AssignmentChartTab)
 │   ├── ガントチャート形式アサイン管理
 │   └── 現場名の右に「人工」列（消化人工/目標人工。日付見出しを押すとその日時点に切替。目標はセルをクリックして入力。下記「人工の表示」参照。Excel出力にも載る）
@@ -331,6 +333,7 @@ App.jsx  ─ ErrorBoundary → AuthProvider → 各アプリ
 │   ├── InputTab
 │   ├── MasterTab
 │   ├── WorkersTab       → WorkerEditModal / WorkerDetailsModal
+│   ├── SubcontractorsTab → SubcontractorMasterSection
 │   ├── DailyReportTab   （作業員提出日報の一覧）
 │   ├── AssignmentChartTab
 │   │   └── assignment/ (ProjectBarRow, WorkerRow, AssignmentPopup,

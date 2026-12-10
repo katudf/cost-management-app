@@ -527,10 +527,11 @@ export function useProjects({ projects, setProjects, activeProjectId, setActiveP
         if (error) {
             console.error(error);
             showToast('協力業者の追加に失敗しました: ' + error.message, 'error');
-            return;
+            return null;
         }
 
-        updateLayer(p => ({ subcontractors: [data[0], ...(p.subcontractors || [])] }));
+        updateLayer(p => ({ subcontractors: [...(p.subcontractors || []), data[0]] }));
+        return data[0];
     };
 
     const removeSubcontractorRecord = async (recordId) => {
@@ -544,7 +545,7 @@ export function useProjects({ projects, setProjects, activeProjectId, setActiveP
         updateLayer(p => ({
             subcontractors: (p.subcontractors || []).map(r => r.id === recordId ? { ...r, [field]: value } : r)
         }));
-        await confirmSaved(
+        return confirmSaved(
             supabase.from('SubcontractorRecords').update({ [field]: value }).eq('id', recordId),
             '協力業者の保存',
             () => updateLayer(p => ({

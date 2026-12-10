@@ -15,7 +15,7 @@ import ResetPasswordScreen from './components/auth/ResetPasswordScreen';
 import NoPermissionScreen from './components/auth/NoPermissionScreen';
 import HomeLanding from './components/HomeLanding';
 import logoUrl from './img/kimura-logo.svg';
-import { Clipboard, BarChart3, Settings, Home, TrendingDown, TrendingUp, DollarSign, FolderGit2, PlusCircle, Loader2, User, Users, FileText, Calendar, Search, GripVertical, LogOut, Bell, Database, Upload, HelpCircle } from 'lucide-react';
+import { Clipboard, BarChart3, Settings, Home, TrendingDown, TrendingUp, DollarSign, FolderGit2, PlusCircle, Loader2, User, Users, FileText, Calendar, Search, GripVertical, LogOut, Bell, Database, Upload, HelpCircle, Building2 } from 'lucide-react';
 import { buildWeekDays, buildWeekPrefix, fetchWeeklyReportData, getBreakSettingsWarning } from './hooks/useWeeklyReportData';
 import { DEFAULT_MASTER_DATA, PROJECT_STATUS, PROJECT_STATUS_LIST, PROJECT_STATUS_COLOR, ITEM_TYPE, DASHBOARD_VIEW_MODE, DASHBOARD_VIEW_MODE_LIST, ESTIMATE_STATUS, isSystemAdminRole, isAdminRole, canUseAdminApp } from './utils/constants';
 import { calculateAge, mondayStrOf } from './utils/dateUtils';
@@ -32,6 +32,7 @@ import ProjectCompactView from './components/dashboard/ProjectCompactView';
 import InputTab from './components/tabs/InputTab';
 import MasterTab from './components/tabs/MasterTab';
 import WorkersTab from './components/tabs/WorkersTab';
+import SubcontractorsTab from './components/tabs/SubcontractorsTab';
 import DailyReportTab from './components/tabs/DailyReportTab';
 import SystemSettingsTab from './components/tabs/SystemSettingsTab';
 import DatabaseTab from './components/tabs/DatabaseTab';
@@ -52,7 +53,7 @@ const ImportExcelButton = ({ onClick, className, iconSize = 18 }) => (
 );
 
 /** ?tab= で直接開けるタブ */
-const ADMIN_TAB_KEYS = ['dashboard', 'assignment', 'daily_report', 'estimate', 'workers', 'paint_db', 'settings'];
+const ADMIN_TAB_KEYS = ['dashboard', 'assignment', 'daily_report', 'estimate', 'workers', 'subcontractors', 'paint_db', 'settings'];
 
 const App = () => {
     const { showToast } = useToast();
@@ -275,7 +276,10 @@ const App = () => {
 
     const workerOps = useWorkers({ workers, setWorkers, showToast });
     const projectOps = useProjects({ projects, setProjects, activeProjectId, setActiveProjectId, showToast, workers, setActiveTab });
-    const subcontractorOps = useSubcontractors({ setProjects, showToast, onWorkersChanged: refreshWorkers });
+    const subcontractorOps = useSubcontractors({
+        setProjects, showToast, onWorkersChanged: refreshWorkers,
+        enabled: !isAuthLoading && hasAdminAccess,
+    });
     // 下請け会社の配置行（Workers.subcontractor_id あり）は、配置表・工程表だけが使う。
     // 職長の選択・日報・名簿・LINE WORKS などの社員向けの一覧には出さない（docs/specs/subcontractors.md §11.5）
     const employeeWorkers = useMemo(() => workers.filter(w => !w.subcontractor_id), [workers]);
@@ -606,6 +610,7 @@ const App = () => {
                                     { key: 'daily_report', label: '日報', Icon: FileText },
                                     { key: 'estimate', label: '見積', Icon: Clipboard },
                                     { key: 'workers', label: '従業員', Icon: Users },
+                                    { key: 'subcontractors', label: '協力業者', Icon: Building2 },
                                     { key: 'paint_db', label: 'データベース', Icon: Database },
                                     { key: 'settings', label: '設定', Icon: Settings },
                                 ].map(({ key, label, Icon }) => (
@@ -980,7 +985,6 @@ const App = () => {
                         <WorkersTab
                             isLoading={isLoading}
                             workers={employeeWorkers}
-                            subcontractorOps={subcontractorOps}
                             addWorker={workerOps.addWorker}
                             handleWorkerReorder={workerOps.handleWorkerReorder}
                             openEditWorkerModal={workerOps.openEditWorkerModal}
@@ -990,6 +994,13 @@ const App = () => {
                             markWorkerLoginLinked={workerOps.markWorkerLoginLinked}
                             toggleWorkerAssignmentVisibility={workerOps.toggleWorkerAssignmentVisibility}
                             showToast={showToast}
+                        />
+                    )}
+
+                    {activeTab === 'subcontractors' && (
+                        <SubcontractorsTab
+                            isLoading={isLoading}
+                            subcontractorOps={subcontractorOps}
                         />
                     )}
 

@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Building2, Plus } from 'lucide-react';
+import { Plus } from 'lucide-react';
 import { useToast } from '../Toast';
 
 const inputClass = 'border border-slate-300 rounded p-1.5 text-sm outline-none focus:border-orange-400 bg-white';
@@ -27,10 +27,7 @@ const SubcontractorMasterSection = ({ subcontractorOps }) => {
     };
 
     return (
-        <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-5 mt-8">
-            <h3 className="text-base font-bold text-slate-800 flex items-center gap-2 mb-1">
-                <Building2 size={18} className="text-orange-500" /> 下請け会社
-            </h3>
+        <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-5">
             <p className="text-xs text-slate-500 mb-4 leading-relaxed">
                 登録した会社は、配置表・工程表に表示され、日報の協力業者入力で選べます。標準単価は、常用契約が自動で作られるときの単価になります。
             </p>
@@ -87,7 +84,7 @@ const SubcontractorMasterSection = ({ subcontractorOps }) => {
                     </div>
                 ))}
                 {subcontractors.length === 0 && (
-                    <div className="text-center py-6 text-slate-400 font-bold text-sm">下請け会社が登録されていません</div>
+                    <div className="text-center py-6 text-slate-400 font-bold text-sm">協力業者が登録されていません</div>
                 )}
             </div>
 

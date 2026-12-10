@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { HELP_CONTENT } from './helpContent';
 
 // AdminApp.jsx のナビにあるタブキー + 工事詳細(master)
-const TAB_KEYS = ['dashboard', 'master', 'assignment', 'daily_report', 'estimate', 'workers', 'paint_db', 'settings'];
+const TAB_KEYS = ['dashboard', 'master', 'assignment', 'daily_report', 'estimate', 'workers', 'subcontractors', 'paint_db', 'settings'];
 
 describe('HELP_CONTENT', () => {
     it.each(TAB_KEYS)('%s タブにタイトル・概要・操作がある', (key) => {
@@ -22,7 +22,9 @@ const UI_LABELS = [
     ['estimate', '単価の一括調整', 'src/estimate-editor/SettingsPanel.jsx'],
     ['assignment', '予定人数', 'src/components/assignment/AssignmentPopup.jsx'],
     ['dashboard', '協力業者の契約', 'src/components/tabs/SubcontractContractsPanel.jsx'],
-    ['workers', '下請け会社', 'src/components/tabs/SubcontractorMasterSection.jsx'],
+    ['subcontractors', '会社を追加', 'src/components/tabs/SubcontractorMasterSection.jsx'],
+    ['subcontractors', '取引中', 'src/components/tabs/SubcontractorMasterSection.jsx'],
+    ['subcontractors', '協力業者の契約', 'src/components/tabs/SubcontractContractsPanel.jsx'],
 ];
 
 describe('HELP_CONTENT と画面の文言', () => {

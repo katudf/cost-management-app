@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useRef } from 'react';
 import { Edit3, Plus, Trash2, Filter, Grid, List as ListIcon, ChevronLeft, ChevronRight, AlertTriangle, Download } from 'lucide-react';
 import { useToast } from '../../components/Toast';
 import { useConfirm } from '../../components/ConfirmProvider';
@@ -6,6 +6,7 @@ import { WORKER_TYPE } from '../../utils/constants';
 import { useCompanyHolidays } from '../../hooks/useCompanyHolidays';
 import { isActualHoliday } from '../../utils/holidayUtils';
 import SubcontractContractsPanel from './SubcontractContractsPanel';
+import { keepSubcontractorRecordOrder } from '../../utils/subcontractorRecordOrder';
 import ActualsExportDialog from './ActualsExportDialog';
 import { downloadActualsMatrixPDF } from '../../ActualsMatrixPDF';
 
@@ -30,6 +31,30 @@ const InputTab = ({
     const refreshSubcontracts = subcontractorOps?.refreshProjectSubcontracts;
 
     // 記録の追加・会社の変更では、DB のトリガーが暫定契約の作成と単価のコピーを行う。契約と記録を取り直して画面に反映する
+    // 協力業者の表の順番。現場を開いたときに日付の昇順で並べ、そのあとは順番を保つ
+    // （日付を書き換えても行は動かさない。「業者1件追加」の行は最下行に足す。utils/subcontractorRecordOrder.js）
+    const subRecordOrderRef = useRef({ projectId: null, ids: null });
+    const orderedSubcontractorRecords = useMemo(() => {
+        const prev = subRecordOrderRef.current;
+        const { records, ids } = keepSubcontractorRecordOrder(
+            activeProject.subcontractors,
+            prev.projectId === activeProject.id ? prev.ids : null,
+        );
+        subRecordOrderRef.current = { projectId: activeProject.id, ids };
+        return records;
+    }, [activeProject.id, activeProject.subcontractors]);
+    // 協力業者の欄を離れたときに保存する。空・不正な値は元に戻し、同じ値なら保存しない。
+    // 保存に失敗したら欄の表示も元に戻す（保存のたびにトリガーが単価を入れ直すため、途中の値は送らない）
+    const commitSubcontractorField = async (input, record, field, value, { allowEmpty = false } = {}) => {
+        const previous = record[field];
+        const restore = () => { input.value = previous ?? ''; };
+        if (value === null || (!allowEmpty && value === '')) { restore(); return; }
+        if (value === previous || (previous == null && value === '')) return;
+        const ok = await updateSubcontractorRecordField(record.id, field, value);
+        if (ok === false) { restore(); return; }
+        // 日付を変えると、DB のトリガーがその日に合う契約の単価を入れ直すので、記録を読み直す
+        if (field === 'date') await refreshSubcontracts?.(activeProject.id);
+    };
     const handleAddSubcontractorRecord = async () => {
         await addSubcontractorRecord();
         await refreshSubcontracts?.(activeProject.id);
@@ -483,14 +508,17 @@ const InputTab = ({
                         </tr>
                     </thead>
                     <tbody>
-                        {(activeProject.subcontractors || []).map((r) => (
+                        {orderedSubcontractorRecords.map((r) => (
                             <tr key={r.id} className="border-b last:border-0 hover:bg-orange-50/30 transition">
                                 <td className="p-2">
+                                    {/* 入力の途中の値を保存しないよう、欄を離れたときに保存する（日付・人数・入力者とも） */}
                                     <input
+                                        key={`${r.id}-date-${r.date}`}
                                         type="date"
-                                        value={r.date}
+                                        defaultValue={r.date || ''}
+                                        aria-label="日付"
                                         className="border border-orange-200 rounded p-1 w-full text-xs font-bold outline-none focus:border-orange-400"
-                                        onChange={(e) => updateSubcontractorRecordField(r.id, 'date', e.target.value)}
+                                        onBlur={(e) => commitSubcontractorField(e.target, r, 'date', e.target.value || null)}
                                     />
                                 </td>
                                 <td className="p-2">
@@ -514,18 +542,25 @@ const InputTab = ({
                                         type="number"
                                         min="0.1"
                                         step="0.1"
-                                        value={r.worker_count}
+                                        key={`${r.id}-count-${r.worker_count}`}
+                                        defaultValue={r.worker_count ?? ''}
+                                        aria-label="人数"
                                         className="border border-orange-200 rounded p-1 w-full text-right font-black text-xs text-orange-600 outline-none focus:border-orange-400"
-                                        onChange={(e) => updateSubcontractorRecordField(r.id, 'worker_count', Number(e.target.value))}
+                                        onBlur={(e) => {
+                                            const n = e.target.value === '' ? NaN : Number(e.target.value);
+                                            commitSubcontractorField(e.target, r, 'worker_count', Number.isFinite(n) && n > 0 ? n : null);
+                                        }}
                                     />
                                 </td>
                                 <td className="p-2">
                                     <input
                                         type="text"
-                                        value={r.worker_name || ""}
+                                        key={`${r.id}-name-${r.worker_name || ''}`}
+                                        defaultValue={r.worker_name || ''}
                                         placeholder="職長名など"
+                                        aria-label="入力者"
                                         className="border border-orange-200 rounded p-1 w-full text-xs outline-none focus:border-orange-400"
-                                        onChange={(e) => updateSubcontractorRecordField(r.id, 'worker_name', e.target.value)}
+                                        onBlur={(e) => commitSubcontractorField(e.target, r, 'worker_name', e.target.value, { allowEmpty: true })}
                                     />
                                 </td>
                                 <td className="p-2 text-center">

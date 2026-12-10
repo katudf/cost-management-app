@@ -11,8 +11,12 @@ const isMissingTable = (error) => error?.code === '42P01' || error?.code === 'PG
  *
  * 契約・記録は現場の状態（projects）に載っているので、変更後はその現場の分だけ取り直す。
  * 暫定契約の自動作成・単価コピーは DB のトリガーが行うため、記録の追加・更新のあとも取り直しが必要。
+ *
+ * @param {object} params
+ * @param {boolean} [params.enabled=true] ログイン済み・権限ありになってから true にする。
+ *   未認証のまま取得すると RLS で空になり、ログイン直後に一覧が空のまま残るため。
  */
-export function useSubcontractors({ setProjects, showToast, onWorkersChanged }) {
+export function useSubcontractors({ setProjects, showToast, onWorkersChanged, enabled = true }) {
     const [subcontractors, setSubcontractors] = useState([]);
     const [isSubcontractorsLoading, setIsSubcontractorsLoading] = useState(false);
 
@@ -31,7 +35,9 @@ export function useSubcontractors({ setProjects, showToast, onWorkersChanged }) 
         }
     }, [showToast]);
 
-    useEffect(() => { fetchSubcontractors(); }, [fetchSubcontractors]);
+    useEffect(() => {
+        if (enabled) fetchSubcontractors();
+    }, [fetchSubcontractors, enabled]);
 
     // 会社マスタを変えると、同期トリガーが Workers 行（配置表用）も作る・更新する。作業員の一覧も取り直す。
     const addSubcontractor = useCallback(async ({ name, standardUnitPrice = 0 }) => {

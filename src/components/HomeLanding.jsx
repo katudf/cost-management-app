@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { HardHat, Calendar, Clipboard, FileText, Users, Database, Package, Settings, LogOut } from 'lucide-react';
+import { HardHat, Calendar, Clipboard, FileText, Users, Building2, Database, Package, Settings, LogOut } from 'lucide-react';
 import { useCompanyInfo } from '../hooks/useSystemSettings';
 import WeatherPanel from './WeatherPanel';
 import logoUrl from '../img/kimura-logo.svg';
@@ -13,6 +13,7 @@ const TILES = [
     { key: 'estimate', label: '見積', Icon: Clipboard },
     { key: 'daily_report', label: '日報管理', Icon: FileText },
     { key: 'workers', label: '従業員管理', Icon: Users },
+    { key: 'subcontractors', label: '協力業者', Icon: Building2 },
     { key: 'paint_db', label: 'データベース', Icon: Database },
     { key: 'inventory', label: '在庫管理', Icon: Package, href: '/inventory.html' },
     { key: 'settings', label: '設定', Icon: Settings, muted: true },
