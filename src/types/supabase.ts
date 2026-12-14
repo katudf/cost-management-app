@@ -1087,6 +1087,269 @@ export type Database = {
           },
         ]
       }
+      paid_leave_adjustments: {
+        Row: {
+          created_at: string
+          created_by: string | null
+          delta_days: number
+          grant_id: number
+          id: number
+          reason: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          created_by?: string | null
+          delta_days: number
+          grant_id: number
+          id?: never
+          reason: string
+        }
+        Update: {
+          created_at?: string
+          created_by?: string | null
+          delta_days?: number
+          grant_id?: number
+          id?: never
+          reason?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "paid_leave_adjustments_grant_id_fkey"
+            columns: ["grant_id"]
+            isOneToOne: false
+            referencedRelation: "paid_leave_grants"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      paid_leave_grants: {
+        Row: {
+          basis: Json | null
+          created_at: string
+          created_by: string | null
+          days: number
+          expires_on: string
+          grant_date: string
+          id: number
+          note: string | null
+          pre_system_taken_days: number
+          source: string
+          status: string
+          worker_id: number
+        }
+        ComputedFields: never
+        Insert: {
+          basis?: Json | null
+          created_at?: string
+          created_by?: string | null
+          days: number
+          expires_on: string
+          grant_date: string
+          id?: never
+          note?: string | null
+          pre_system_taken_days?: number
+          source: string
+          status: string
+          worker_id: number
+        }
+        Update: {
+          basis?: Json | null
+          created_at?: string
+          created_by?: string | null
+          days?: number
+          expires_on?: string
+          grant_date?: string
+          id?: never
+          note?: string | null
+          pre_system_taken_days?: number
+          source?: string
+          status?: string
+          worker_id?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "paid_leave_grants_worker_id_fkey"
+            columns: ["worker_id"]
+            isOneToOne: false
+            referencedRelation: "Workers"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "paid_leave_grants_worker_id_fkey"
+            columns: ["worker_id"]
+            isOneToOne: false
+            referencedRelation: "workers_directory"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      paid_leave_request_steps: {
+        Row: {
+          approver_worker_id: number | null
+          comment: string | null
+          decided_at: string | null
+          decided_by: string | null
+          decided_by_worker_id: number | null
+          decision: string | null
+          request_id: number
+          step: number
+        }
+        ComputedFields: never
+        Insert: {
+          approver_worker_id?: number | null
+          comment?: string | null
+          decided_at?: string | null
+          decided_by?: string | null
+          decided_by_worker_id?: number | null
+          decision?: string | null
+          request_id: number
+          step: number
+        }
+        Update: {
+          approver_worker_id?: number | null
+          comment?: string | null
+          decided_at?: string | null
+          decided_by?: string | null
+          decided_by_worker_id?: number | null
+          decision?: string | null
+          request_id?: number
+          step?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "paid_leave_request_steps_approver_worker_id_fkey"
+            columns: ["approver_worker_id"]
+            isOneToOne: false
+            referencedRelation: "Workers"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "paid_leave_request_steps_approver_worker_id_fkey"
+            columns: ["approver_worker_id"]
+            isOneToOne: false
+            referencedRelation: "workers_directory"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "paid_leave_request_steps_request_id_fkey"
+            columns: ["request_id"]
+            isOneToOne: false
+            referencedRelation: "paid_leave_requests"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      paid_leave_requests: {
+        Row: {
+          assignment_id: number | null
+          cancel_reason: string | null
+          cancelled_by: string | null
+          created_at: string
+          current_step: number | null
+          days: number
+          decided_at: string | null
+          ended_by_removal: boolean
+          id: number
+          insufficient_balance: boolean
+          leave_date: string
+          part: string
+          reason: string | null
+          requested_by: string | null
+          source: string
+          status: string
+          worker_id: number
+        }
+        ComputedFields: never
+        Insert: {
+          assignment_id?: number | null
+          cancel_reason?: string | null
+          cancelled_by?: string | null
+          created_at?: string
+          current_step?: number | null
+          days: number
+          decided_at?: string | null
+          ended_by_removal?: boolean
+          id?: never
+          insufficient_balance?: boolean
+          leave_date: string
+          part: string
+          reason?: string | null
+          requested_by?: string | null
+          source: string
+          status: string
+          worker_id: number
+        }
+        Update: {
+          assignment_id?: number | null
+          cancel_reason?: string | null
+          cancelled_by?: string | null
+          created_at?: string
+          current_step?: number | null
+          days?: number
+          decided_at?: string | null
+          ended_by_removal?: boolean
+          id?: never
+          insufficient_balance?: boolean
+          leave_date?: string
+          part?: string
+          reason?: string | null
+          requested_by?: string | null
+          source?: string
+          status?: string
+          worker_id?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "paid_leave_requests_worker_id_fkey"
+            columns: ["worker_id"]
+            isOneToOne: false
+            referencedRelation: "Workers"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "paid_leave_requests_worker_id_fkey"
+            columns: ["worker_id"]
+            isOneToOne: false
+            referencedRelation: "workers_directory"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      paid_leave_usages: {
+        Row: {
+          days: number
+          grant_id: number
+          request_id: number
+        }
+        ComputedFields: never
+        Insert: {
+          days: number
+          grant_id: number
+          request_id: number
+        }
+        Update: {
+          days?: number
+          grant_id?: number
+          request_id?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "paid_leave_usages_grant_id_fkey"
+            columns: ["grant_id"]
+            isOneToOne: false
+            referencedRelation: "paid_leave_grants"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "paid_leave_usages_request_id_fkey"
+            columns: ["request_id"]
+            isOneToOne: false
+            referencedRelation: "paid_leave_requests"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       paint_abbreviations: {
         Row: {
           code: string
@@ -2041,6 +2304,8 @@ export type Database = {
           lineworks_notify_estimate_request: boolean
           lineworks_notify_estimate_result: boolean
           lineworks_worker_app_url: string | null
+          paid_leave_obligation_alert_months: number
+          paid_leave_requests_start_on: string | null
           stamp_approver_url: string | null
           stamp_company_url: string | null
           stamp_representative_url: string | null
@@ -2070,6 +2335,8 @@ export type Database = {
           lineworks_notify_estimate_request?: boolean
           lineworks_notify_estimate_result?: boolean
           lineworks_worker_app_url?: string | null
+          paid_leave_obligation_alert_months?: number
+          paid_leave_requests_start_on?: string | null
           stamp_approver_url?: string | null
           stamp_company_url?: string | null
           stamp_representative_url?: string | null
@@ -2098,6 +2365,8 @@ export type Database = {
           lineworks_notify_estimate_request?: boolean
           lineworks_notify_estimate_result?: boolean
           lineworks_worker_app_url?: string | null
+          paid_leave_obligation_alert_months?: number
+          paid_leave_requests_start_on?: string | null
           stamp_approver_url?: string | null
           stamp_company_url?: string | null
           stamp_representative_url?: string | null
@@ -2776,6 +3045,10 @@ export type Database = {
     }
     Functions: {
       _active_worker_id_by_name: { Args: { p_name: string }; Returns: number }
+      _allocate_paid_leave_usage: {
+        Args: { p_request_id: number }
+        Returns: undefined
+      }
       _approver_name: { Args: { p_declared_name: string }; Returns: string }
       _assert_staff_linkable: {
         Args: { p_caller: string; p_lock?: boolean; p_staff_id: number }
@@ -2849,6 +3122,22 @@ export type Database = {
         }
         Returns: Record<string, unknown>
       }
+      _create_paid_leave_request: {
+        Args: {
+          p_assignment_id: number
+          p_date: string
+          p_insufficient: boolean
+          p_part: string
+          p_reason: string
+          p_source: string
+          p_worker_id: number
+        }
+        Returns: number
+      }
+      _delete_paid_leave_assignment: {
+        Args: { p_assignment_id: number }
+        Returns: undefined
+      }
       _early_rule_active: { Args: { p_date: string }; Returns: boolean }
       _early_rule_start_date: {
         Args: Record<PropertyKey, never>
@@ -2874,7 +3163,15 @@ export type Database = {
         Returns: undefined
       }
       _fmt_hours: { Args: { p: number }; Returns: string }
+      _insert_paid_leave_assignment: {
+        Args: { p_date: string; p_part: string; p_worker_id: number }
+        Returns: number
+      }
       _is_non_working_day: { Args: { p_date: string }; Returns: boolean }
+      _is_paid_leave_approver: {
+        Args: { p_request_id: number }
+        Returns: boolean
+      }
       _kick_lineworks_dispatch: {
         Args: Record<PropertyKey, never>
         Returns: undefined
@@ -2894,6 +3191,33 @@ export type Database = {
         Returns: string
       }
       _nonnull_all_distinct: { Args: { p_ids: number[] }; Returns: boolean }
+      _paid_leave_available: {
+        Args: {
+          p_date: string
+          p_exclude_request?: number
+          p_worker_id: number
+        }
+        Returns: number
+      }
+      _paid_leave_grant_remaining: {
+        Args: { p_exclude_request?: number; p_grant_id: number }
+        Returns: number
+      }
+      _paid_leave_on_assignment_added: {
+        Args: {
+          p_assignment_id: number
+          p_date: string
+          p_part: string
+          p_worker_id: number
+        }
+        Returns: undefined
+      }
+      _paid_leave_on_assignment_removed: {
+        Args: { p_assignment_id: number }
+        Returns: undefined
+      }
+      _paid_leave_part: { Args: { p_title: string }; Returns: string }
+      _paid_leave_title: { Args: { p_part: string }; Returns: string }
       _project_label: { Args: { p_project_id: number }; Returns: string }
       _put_worker_departure: {
         Args: {
@@ -2956,6 +3280,7 @@ export type Database = {
         Returns: undefined
       }
       _time_minutes: { Args: { p_time: string }; Returns: number }
+      _today_jst: { Args: Record<PropertyKey, never>; Returns: string }
       _try_parse_date: { Args: { p: string }; Returns: string }
       _unapproved_early_total: {
         Args: { p_date: string; p_project_id: number; p_worker_name: string }
@@ -2978,6 +3303,10 @@ export type Database = {
           p_worker_name: string
         }
         Returns: undefined
+      }
+      add_paid_leave_adjustment: {
+        Args: { p_delta: number; p_grant_id: number; p_reason: string }
+        Returns: number
       }
       add_project_task: {
         Args: {
@@ -3163,6 +3492,10 @@ export type Database = {
           isSetofReturn: false
         }
       }
+      cancel_paid_leave: {
+        Args: { p_reason?: string; p_request_id: number }
+        Returns: undefined
+      }
       claim_notification_outbox: {
         Args: { p_limit?: number }
         Returns: {
@@ -3191,6 +3524,10 @@ export type Database = {
         Args: { p_contract_id: string; p_unit_price: number }
         Returns: number
       }
+      count_assignment_paid_leave_days: {
+        Args: { p_from: string; p_to: string; p_worker_id: number }
+        Returns: number
+      }
       count_unread_password_change_logs: {
         Args: Record<PropertyKey, never>
         Returns: number
@@ -3199,6 +3536,10 @@ export type Database = {
       current_staff_role: { Args: Record<PropertyKey, never>; Returns: string }
       current_worker_id: { Args: Record<PropertyKey, never>; Returns: number }
       current_worker_name: { Args: Record<PropertyKey, never>; Returns: string }
+      decide_paid_leave: {
+        Args: { p_comment?: string; p_decision: string; p_request_id: number }
+        Returns: string
+      }
       delete_project: { Args: { p_project_id: number }; Returns: undefined }
       delete_staff_with_login: {
         Args: { p_caller: string; p_staff_id: number }
@@ -3240,6 +3581,55 @@ export type Database = {
           legacy_email: string
           login_id: string
           staff_id: number
+        }[]
+      }
+      get_paid_leave_approval_queue: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          available_days: number
+          created_at: string
+          days: number
+          insufficient_balance: boolean
+          leave_date: string
+          part: string
+          proxy: boolean
+          reason: string
+          request_id: number
+          source: string
+          step: number
+          step_count: number
+          worker_id: number
+          worker_name: string
+        }[]
+      }
+      get_paid_leave_available: {
+        Args: { p_date: string; p_worker_id?: number }
+        Returns: number
+      }
+      get_paid_leave_balances: {
+        Args: { p_on?: string; p_worker_id?: number }
+        Returns: {
+          adjusted_days: number
+          expires_on: string
+          grant_date: string
+          grant_id: number
+          granted_days: number
+          remaining_days: number
+          state: string
+          used_days: number
+          worker_id: number
+        }[]
+      }
+      get_paid_leave_obligations: {
+        Args: { p_on?: string }
+        Returns: {
+          deadline: string
+          grant_date: string
+          grant_id: number
+          granted_days: number
+          shortfall_days: number
+          taken_days: number
+          worker_id: number
         }[]
       }
       get_project_delete_impact: {
@@ -3414,6 +3804,10 @@ export type Database = {
         Args: { p_moved_id: number; p_ordered_ids: number[]; p_status: string }
         Returns: undefined
       }
+      request_paid_leave: {
+        Args: { p_date: string; p_part: string; p_reason?: string }
+        Returns: number
+      }
       resolve_approval_chain: {
         Args: { p_worker_id: number }
         Returns: {
@@ -3443,6 +3837,20 @@ export type Database = {
           p_submit?: boolean
         }
         Returns: Json
+      }
+      save_paid_leave_grant: {
+        Args: {
+          p_basis?: Json
+          p_days: number
+          p_expires_on?: string
+          p_grant_date: string
+          p_note?: string
+          p_pre_system_taken_days?: number
+          p_source: string
+          p_status?: string
+          p_worker_id: number
+        }
+        Returns: number
       }
       save_worker_day_leave: {
         Args: {
@@ -3485,6 +3893,10 @@ export type Database = {
       unlink_worker_login: {
         Args: { p_caller: string; p_worker_id: number }
         Returns: string
+      }
+      withdraw_paid_leave: {
+        Args: { p_request_id: number }
+        Returns: undefined
       }
       worker_ban_state: {
         Args: { p_caller: string; p_worker_id: number }
