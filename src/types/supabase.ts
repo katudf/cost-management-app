@@ -3228,6 +3228,10 @@ export type Database = {
         }
         Returns: number
       }
+      _reallocate_paid_leave_requests: {
+        Args: { p_request_ids: number[] }
+        Returns: undefined
+      }
       _refresh_worker_departure: {
         Args: { p_date: string; p_worker: string }
         Returns: undefined
@@ -3539,6 +3543,14 @@ export type Database = {
       decide_paid_leave: {
         Args: { p_comment?: string; p_decision: string; p_request_id: number }
         Returns: string
+      }
+      delete_paid_leave_adjustment: {
+        Args: { p_adjustment_id: number }
+        Returns: undefined
+      }
+      delete_paid_leave_grant: {
+        Args: { p_grant_id: number }
+        Returns: undefined
       }
       delete_project: { Args: { p_project_id: number }; Returns: undefined }
       delete_staff_with_login: {
