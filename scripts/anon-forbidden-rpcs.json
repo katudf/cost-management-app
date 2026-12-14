@@ -120,6 +120,46 @@
         "p_worker_id": 0
       },
       "why": "承認者のたどり方（組織表）"
+    },
+    {
+      "name": "save_paid_leave_grant",
+      "body": {
+        "p_worker_id": 0,
+        "p_grant_date": "2000-01-01",
+        "p_days": 0,
+        "p_source": "manual"
+      },
+      "why": "有給の付与",
+      "sideEffect": true
+    },
+    {
+      "name": "add_paid_leave_adjustment",
+      "body": {
+        "p_grant_id": 0,
+        "p_delta": 0,
+        "p_reason": ""
+      },
+      "why": "有給の修正",
+      "sideEffect": true
+    },
+    {
+      "name": "get_paid_leave_balances",
+      "body": {},
+      "why": "有給の残日数"
+    },
+    {
+      "name": "get_paid_leave_obligations",
+      "body": {},
+      "why": "年 5 日の取得状況"
+    },
+    {
+      "name": "count_assignment_paid_leave_days",
+      "body": {
+        "p_worker_id": 0,
+        "p_from": "2000-01-01",
+        "p_to": "2000-01-01"
+      },
+      "why": "配置表の有給の日数"
     }
   ]
 }

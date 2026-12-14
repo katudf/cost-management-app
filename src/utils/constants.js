@@ -75,6 +75,23 @@ export const EMPLOYMENT_TYPE_LIST = [
     EMPLOYMENT_TYPE.OFFICER,
 ];
 
+// === 有給の付与（docs/specs/paid-leave.md §3.1・3.6。DB の CHECK・get_paid_leave_balances と揃える）===
+export const PAID_LEAVE_GRANT_STATUS = {
+    CONFIRMED: 'confirmed', // 確定
+    EXCLUDED: 'excluded',   // 付与の案を外した
+};
+export const PAID_LEAVE_GRANT_SOURCE = {
+    AUTO: 'auto',           // 自動の案から確定
+    MANUAL: 'manual',       // 手で追加
+    MIGRATION: 'migration', // 使い始めの残日数
+};
+export const PAID_LEAVE_BALANCE_STATE = {
+    ACTIVE: 'active',     // 使える
+    FUTURE: 'future',     // 付与日がまだ
+    EXPIRED: 'expired',   // 時効で消えた
+    RESIGNED: 'resigned', // 退職で消えた
+};
+
 // === 見積ステータス ===
 export const ESTIMATE_STATUS = {
     DRAFT: 'draft',

@@ -1,7 +1,7 @@
 # 有給管理（付与・残日数・申請・2 段階承認・管理簿） 設計書
 
 - 作成日: 2026-12-14
-- 状態: 設計。§1.1・§1.2 の論点は 2026-12-14 にユーザーと決定済み。未実装
+- 状態: §1.1・§1.2 の論点は 2026-12-14 にユーザーと決定済み。第 1 段階（付与と残日数）を実装（2026-12-14、ブランチ `feat/paid-leave`。§10）。本番には未適用・未マージ
 - 前提: `docs/specs/employee-master.md`（社員マスタ・雇用区分）と `docs/specs/organization-chart.md`（部署・部署長・承認者のたどり方）が先に入っていること
 - きっかけ: 有給の「取った記録」は日報から配置表に入るが、付与・残日数・時効・年 5 日の取得義務・申請と承認を扱う仕組みがない
 - 根拠: リポジトリのマイグレーション（2026-12-14 時点の最新 `20261210090000_cert_expiry_lineworks_digest.sql`）と画面のコード
@@ -304,3 +304,31 @@
 ## 9. 見つけたドキュメントとコードの食い違い
 
 - 調べた範囲では見つからなかった
+
+## 10. 実装の記録
+
+### 第 1 段階（付与と残日数。2026-12-14）
+
+マイグレーション `20261215000000_paid_leave_grants.sql`、DB のテスト `scripts/test-paid-leave-db.py`（6 項目）。
+
+- 表: `paid_leave_grants`・`paid_leave_adjustments`、設定 `system_settings.paid_leave_obligation_alert_months`（既定 3）。RLS は読むのが本人と事務・管理者、書くのは RPC だけ
+- RPC: `save_paid_leave_grant`（付与の確定・外す・手で追加・移行）、`add_paid_leave_adjustment`（手での修正）、
+  `get_paid_leave_balances`（付与分ごとの残り。状態は active / future / expired / resigned）、`get_paid_leave_obligations`（年 5 日）、
+  `count_assignment_paid_leave_days`（移行の案）
+- 画面: 管理者画面に「有給」タブ（`src/components/tabs/PaidLeaveTab.jsx`）。一覧（雇用区分・部署で絞り込み）・付与の案・移行・社員の詳細（付与分ごとの残り、修正の履歴、手での修正、付与を手で追加）
+- 純粋関数 `src/utils/paidLeaveUtils.js`（付与日数の表・付与日・付与の案・残日数のまとめ）、データアクセス `src/hooks/usePaidLeave.js`
+
+設計から変えた点・決めた点:
+
+1. 付与日数の表は画面（`paidLeaveUtils.js`）だけに持つ。DB は案を計算しないため、確定したときの根拠を `basis`（雇用区分・週の所定・勤続月数・案の日数）に残す（§3.8 の「DB の両方に持つ」は不要にした）
+2. 付与の案は「記録した最後の付与日より後」に来る付与日を出す。外した付与も記録として数える。付与の記録が 1 つもない人には、最新の付与日 1 つだけを出す（それより前は移行で入れる）
+3. 案の日数を直して確定するときは理由を必須にし、`note` に残す（`source` は `auto` のまま。案の日数は `basis.proposed_days`）
+4. 同じ社員・同じ付与日の記録は 1 つだけ。付与の記録は直さず、手での修正で増減する
+5. `count_assignment_paid_leave_days` は社員ごと（付与の期間が人で違うため）
+6. 年 5 日の対象は、修正を足す前の付与日数が 10 日以上の付与
+7. 退職した人の付与分は、退職日より前に期限が来ていたら「時効」、退職日に有効だったら「退職で消えた」にする
+8. 退職日が決まっている人には、退職日以後の付与日の案を出さない
+9. 年 5 日は付与の期間が重なる人もいるので、一覧には期間ごとに（期限の早い順に）出す
+10. 付与の状態・種類・残日数の状態は `constants.js` の `PAID_LEAVE_GRANT_STATUS` / `PAID_LEAVE_GRANT_SOURCE` / `PAID_LEAVE_BALANCE_STATE`
+
+第 1 段階だけでは、取った有給（申請・日報）は残日数から引かれない（`used_days` は 0）。第 2 段階で `paid_leave_usages` から数える。

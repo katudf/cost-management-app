@@ -17,7 +17,7 @@ import HomeLanding from './components/HomeLanding';
 import { collectCertExpiryAlerts, summarizeCertExpiryAlerts, CERT_EXPIRY_WARNING_DAYS } from './utils/certificationExpiry';
 import { useJapanToday } from './hooks/useJapanToday';
 import logoUrl from './img/kimura-logo.svg';
-import { Clipboard, BarChart3, Settings, Home, TrendingDown, TrendingUp, DollarSign, FolderGit2, PlusCircle, Loader2, User, Users, FileText, Calendar, Search, GripVertical, LogOut, Bell, Clock, Database, Upload, HelpCircle, Building2 } from 'lucide-react';
+import { Clipboard, BarChart3, Settings, Home, TrendingDown, TrendingUp, DollarSign, FolderGit2, PlusCircle, Loader2, User, Users, FileText, Calendar, Search, GripVertical, LogOut, Bell, Clock, Database, Upload, HelpCircle, Building2, CalendarCheck } from 'lucide-react';
 import { buildWeekDays, buildWeekPrefix, fetchWeeklyReportData, getBreakSettingsWarning } from './hooks/useWeeklyReportData';
 import { DEFAULT_MASTER_DATA, PROJECT_STATUS, PROJECT_STATUS_LIST, PROJECT_STATUS_COLOR, ITEM_TYPE, DASHBOARD_VIEW_MODE, DASHBOARD_VIEW_MODE_LIST, isSystemAdminRole, isAdminRole, canUseAdminApp } from './utils/constants';
 import { calculateAge, mondayStrOf } from './utils/dateUtils';
@@ -38,6 +38,7 @@ import DashboardViewSwitcher from './components/dashboard/DashboardViewSwitcher'
 import ProjectListView from './components/dashboard/ProjectListView';
 import ProjectCompactView from './components/dashboard/ProjectCompactView';
 import InputTab from './components/tabs/InputTab';
+import PaidLeaveTab from './components/tabs/PaidLeaveTab';
 import MasterTab from './components/tabs/MasterTab';
 // 開いたときだけ読み込むタブ（docs/roadmap.md P1-1）。ホーム・工事詳細のタブは最初から読み込む
 const WorkersTab = lazyWithReload(() => import('./components/tabs/WorkersTab'));
@@ -61,7 +62,7 @@ const ImportExcelButton = ({ onClick, className, iconSize = 18 }) => (
 );
 
 /** ?tab= で直接開けるタブ */
-const ADMIN_TAB_KEYS = ['dashboard', 'assignment', 'daily_report', 'estimate', 'workers', 'subcontractors', 'paint_db', 'settings'];
+const ADMIN_TAB_KEYS = ['dashboard', 'assignment', 'daily_report', 'estimate', 'workers', 'paid_leave', 'subcontractors', 'paint_db', 'settings'];
 
 const App = () => {
     const { showToast } = useToast();
@@ -668,6 +669,7 @@ const App = () => {
                                     { key: 'daily_report', label: '日報', Icon: FileText },
                                     { key: 'estimate', label: '見積', Icon: Clipboard },
                                     { key: 'workers', label: '従業員', Icon: Users },
+                                    { key: 'paid_leave', label: '有給', Icon: CalendarCheck },
                                     { key: 'subcontractors', label: '協力業者', Icon: Building2 },
                                     { key: 'paint_db', label: 'データベース', Icon: Database },
                                     { key: 'settings', label: '設定', Icon: Settings },
@@ -1071,6 +1073,10 @@ const App = () => {
                             toggleWorkerAssignmentVisibility={workerOps.toggleWorkerAssignmentVisibility}
                             showToast={showToast}
                         />
+                    )}
+
+                    {activeTab === 'paid_leave' && (
+                        <PaidLeaveTab workers={employeeWorkers} />
                     )}
 
                     {activeTab === 'subcontractors' && (
