@@ -160,6 +160,59 @@
         "p_to": "2000-01-01"
       },
       "why": "配置表の有給の日数"
+    },
+    {
+      "name": "request_paid_leave",
+      "body": {
+        "p_date": "2000-01-01",
+        "p_part": "full"
+      },
+      "why": "有給の申請",
+      "sideEffect": true
+    },
+    {
+      "name": "decide_paid_leave",
+      "body": {
+        "p_request_id": 0,
+        "p_decision": "approved"
+      },
+      "why": "有給の承認",
+      "sideEffect": true
+    },
+    {
+      "name": "withdraw_paid_leave",
+      "body": {
+        "p_request_id": 0
+      },
+      "why": "有給の取り下げ",
+      "sideEffect": true
+    },
+    {
+      "name": "cancel_paid_leave",
+      "body": {
+        "p_request_id": 0
+      },
+      "why": "有給の取り消し",
+      "sideEffect": true
+    },
+    {
+      "name": "get_paid_leave_approval_queue",
+      "body": {},
+      "why": "有給の承認待ち"
+    },
+    {
+      "name": "get_paid_leave_available",
+      "body": {
+        "p_date": "2000-01-01"
+      },
+      "why": "有給の使える残り"
+    },
+    {
+      "name": "_is_paid_leave_approver",
+      "body": {
+        "p_request_id": 0
+      },
+      "why": "有給の承認者の判定"
     }
   ]
 }

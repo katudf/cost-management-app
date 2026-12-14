@@ -1,7 +1,7 @@
 # 有給管理（付与・残日数・申請・2 段階承認・管理簿） 設計書
 
 - 作成日: 2026-12-14
-- 状態: §1.1・§1.2 の論点は 2026-12-14 にユーザーと決定済み。第 1 段階（付与と残日数）を実装（2026-12-14、ブランチ `feat/paid-leave`。§10）。本番には未適用・未マージ
+- 状態: §1.1・§1.2 の論点は 2026-12-14 にユーザーと決定済み。第 1 段階（付与と残日数）・第 2 段階（申請と承認）を実装（2026-12-14、ブランチ `feat/paid-leave`。§10）。本番には未適用・未マージ
 - 前提: `docs/specs/employee-master.md`（社員マスタ・雇用区分）と `docs/specs/organization-chart.md`（部署・部署長・承認者のたどり方）が先に入っていること
 - きっかけ: 有給の「取った記録」は日報から配置表に入るが、付与・残日数・時効・年 5 日の取得義務・申請と承認を扱う仕組みがない
 - 根拠: リポジトリのマイグレーション（2026-12-14 時点の最新 `20261210090000_cert_expiry_lineworks_digest.sql`）と画面のコード
@@ -332,3 +332,34 @@
 10. 付与の状態・種類・残日数の状態は `constants.js` の `PAID_LEAVE_GRANT_STATUS` / `PAID_LEAVE_GRANT_SOURCE` / `PAID_LEAVE_BALANCE_STATE`
 
 第 1 段階だけでは、取った有給（申請・日報）は残日数から引かれない（`used_days` は 0）。第 2 段階で `paid_leave_usages` から数える。
+
+### 第 2 段階（申請と承認。2026-12-14）
+
+マイグレーション `20261215010000_paid_leave_requests.sql`、DB のテスト `scripts/test-paid-leave-requests-db.py`（10 項目）。
+
+- 表: `paid_leave_requests`・`paid_leave_request_steps`・`paid_leave_usages`。RLS は、事務・管理者は全件、ほかは自分の申請と自分が承認者に入っている申請だけ。書くのは RPC と同期トリガーだけ
+- RPC: `request_paid_leave`・`decide_paid_leave`・`withdraw_paid_leave`・`cancel_paid_leave`、承認待ちの一覧 `get_paid_leave_approval_queue`、使える残り `get_paid_leave_available`
+- 配置表との同期: `Assignments` の AFTER INSERT / DELETE / UPDATE OF title, date, workerId, projectId トリガー（`sync_paid_leave_from_assignment`）。
+  `save_worker_day_leave` は、種別と振替元が同じ行を残すように直した（同じ内容の再保存で申請が増えない）
+- `get_paid_leave_balances` は消化を引き、`get_paid_leave_obligations` は承認済みの申請を数えるように直した
+- 画面: 「自分の有給」（`src/components/paidLeave/MyPaidLeave.jsx`。作業員画面のヘッダーの「有給」、管理者画面のヘッダーの「自分の有給」から開く）、
+  管理者画面「有給」タブに「申請」（承認者なしの承認待ちを代わりに決める・取り消し）、日報の「この日の休み」に使える残りと申請の状態
+
+設計から変えた点・決めた点:
+
+1. `paid_leave_requests.assignment_id` は外部キーにしない（行を消したとき、同期トリガーより先に SET NULL が走って結びつきが分からなくなるため）
+2. 承認者が退職した段も、事務・管理者が代わりに決められる（承認者なしと同じ扱い。そのままだと誰も決められないため）
+3. 自分の申請は自分では決められない（事務・管理者が自分の申請を代わりに承認することも止める）
+4. 事前の申請は今日以後の日だけ。過ぎた日は日報から入れる
+5. 承認したときに残りが足りなければ、足りない分を最後の付与分に載せる（その付与分の残りがマイナスになり、足りないことが見える）。有効な付与分がなければ消化は記録しない
+6. 申請の source は「入れた人が本人（`current_employee_id()`）なら `daily_report`、ほかの人なら `admin`」で決める（担当者兼作業員が日報から入れた自分の有給は `daily_report`）
+7. 同じ日・同じ時間帯の申請があるときに配置表の行が入ったら、新しく作らずその申請に結びつける
+8. 本人が日報から承認済みの有給を消せるのは取得日より前だけ（取得日以後は止める）。配置表・日報から消した承認済みの有給は `cancelled`（理由「配置表・日報から消した」）
+9. 行を消して取り下げ・取り消しになった申請（`ended_by_removal`）は、同じ人・同じ日・同じ時間帯の行が入り直したら元の状態（承認待ち・承認済み）に戻す。
+   配置表の「元に戻す」・切り取り→貼り付けは行を新しい ID で入れ直すため。`withdraw_paid_leave`・`cancel_paid_leave` で明示的に終えた申請は戻さない
+10. `system_settings.paid_leave_requests_start_on`（マイグレーションを流した日）より前の日の有給の行は申請にしない。
+   システムより前の記録を配置表で動かしても申請が生まれないように。それより前の消化は移行の残日数に含める
+11. 終日と半日が重なる申請は作らない。配置表・日報から入れた行と時間帯が重なる承認待ちの事前の申請（行なし）は取り下げて置き換え、
+   承認済み・行のある申請と重なるときは行を入れるのを止める
+
+通知（LINE WORKS）・配置表と工程表の「有給（申請中）」の表示・ホームの通知は第 3 段階。

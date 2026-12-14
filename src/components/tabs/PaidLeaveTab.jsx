@@ -1,22 +1,27 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
-import { CalendarCheck, ListChecks, Gift, Import, Loader2, ChevronRight, X, Plus, Calculator, AlertTriangle } from 'lucide-react';
+import { CalendarCheck, ListChecks, Gift, Import, Loader2, ChevronRight, X, Plus, Calculator, AlertTriangle, Inbox } from 'lucide-react';
 import { useToast } from '../Toast';
 import { useConfirm } from '../ConfirmProvider';
 import {
     EMPLOYMENT_TYPE_LABEL, PAID_LEAVE_GRANT_STATUS, PAID_LEAVE_GRANT_SOURCE, PAID_LEAVE_BALANCE_STATE,
+    PAID_LEAVE_REQUEST_STATUS, PAID_LEAVE_REQUEST_STATUS_LABEL, PAID_LEAVE_REQUEST_SOURCE_LABEL, PAID_LEAVE_DECISION,
 } from '../../utils/constants';
 import { isResigned, todayInJapan } from '../../utils/resignation';
 import {
     buildGrantProposals, summarizeBalances, formatDays, defaultExpiresOn, obligationDeadline, groupObligations, isValidLeaveDays,
+    describeApprovalProgress, addDays, isShortForApproval,
 } from '../../utils/paidLeaveUtils';
 import {
     fetchPaidLeaveGrants, fetchPaidLeaveAdjustments, fetchPaidLeaveBalances, fetchPaidLeaveObligations,
     savePaidLeaveGrant, addPaidLeaveAdjustment, countAssignmentPaidLeaveDays,
+    fetchPaidLeaveRequests, fetchPaidLeaveApprovalQueue, decidePaidLeave, cancelPaidLeave,
 } from '../../hooks/usePaidLeave';
+import { LEAVE_PART_LABEL } from '../../utils/leaveUtils';
 import { fetchDepartments } from '../../hooks/useOrganization';
 
 const SUB_TABS = [
     { key: 'list', label: '一覧', Icon: ListChecks },
+    { key: 'requests', label: '申請', Icon: Inbox },
     { key: 'proposals', label: '付与の案', Icon: Gift },
     { key: 'migration', label: '移行', Icon: Import },
 ];
@@ -53,6 +58,8 @@ export default function PaidLeaveTab({ workers }) {
     const [obligations, setObligations] = useState([]);
     const [departments, setDepartments] = useState([]);
     const [isLoading, setIsLoading] = useState(true);
+    // 2 回目からの読み直しでは下の画面を出したままにする（入れ直すと、絞り込みや選択が消えてちらつくため）
+    const [hasLoaded, setHasLoaded] = useState(false);
     const [detailWorkerId, setDetailWorkerId] = useState(null);
     const today = todayInJapan();
 
@@ -73,6 +80,7 @@ export default function PaidLeaveTab({ workers }) {
             showToast('有給の読み込みに失敗しました', 'error');
         } finally {
             setIsLoading(false);
+            setHasLoaded(true);
         }
     }, [showToast]);
 
@@ -108,11 +116,8 @@ export default function PaidLeaveTab({ workers }) {
                     ))}
                 </div>
             </div>
-            <p className="text-xs text-slate-500">
-                有給の申請と承認は次の段階で入ります。それまでは、取った有給は残日数から引かれません。
-            </p>
 
-            {isLoading ? (
+            {isLoading && !hasLoaded ? (
                 <div className="bg-white rounded-xl border border-slate-200 p-8 text-center text-slate-400">
                     <Loader2 className="w-6 h-6 animate-spin mx-auto mb-2" /> 読み込み中...
                 </div>
@@ -127,6 +132,9 @@ export default function PaidLeaveTab({ workers }) {
                             today={today}
                             onOpen={setDetailWorkerId}
                         />
+                    )}
+                    {subTab === 'requests' && (
+                        <RequestsPanel employees={employees} today={today} onChanged={load} />
                     )}
                     {subTab === 'proposals' && (
                         <GrantProposals rows={proposalRows} onSaved={load} />
@@ -669,6 +677,170 @@ const WorkerDetail = ({ worker, grants, adjustments, balances, onClose, onSaved 
                         <p className="text-xs text-slate-400">有効期限は {defaultExpiresOn(manual.grantDate)}（付与日の 2 年後の前日）になります。</p>
                     )}
                 </section>
+            </div>
+        </div>
+    );
+};
+
+const REQUEST_STATUS_STYLE = {
+    [PAID_LEAVE_REQUEST_STATUS.PENDING]: 'bg-amber-100 text-amber-800',
+    [PAID_LEAVE_REQUEST_STATUS.APPROVED]: 'bg-green-100 text-green-800',
+    [PAID_LEAVE_REQUEST_STATUS.REJECTED]: 'bg-red-100 text-red-700',
+    [PAID_LEAVE_REQUEST_STATUS.WITHDRAWN]: 'bg-slate-100 text-slate-500',
+    [PAID_LEAVE_REQUEST_STATUS.CANCELLED]: 'bg-slate-100 text-slate-500',
+};
+
+/** 申請: 承認者なしの承認待ち（代わりに決める）・承認待ち・すべて（承認済みの取り消し） */
+const RequestsPanel = ({ employees, today, onChanged }) => {
+    const { showToast } = useToast();
+    const { confirm, prompt } = useConfirm();
+    const [requests, setRequests] = useState([]);
+    const [queue, setQueue] = useState([]);
+    const [statusFilter, setStatusFilter] = useState(PAID_LEAVE_REQUEST_STATUS.PENDING);
+    const [isLoading, setIsLoading] = useState(true);
+    const [hasLoaded, setHasLoaded] = useState(false);
+    const [busy, setBusy] = useState(false);
+    const names = useMemo(() => new Map(employees.map(w => [w.id, w.name])), [employees]);
+
+    const load = useCallback(async () => {
+        setIsLoading(true);
+        try {
+            const [r, q] = await Promise.all([
+                fetchPaidLeaveRequests({ from: addDays(today, -400) }),
+                fetchPaidLeaveApprovalQueue(),
+            ]);
+            setRequests(r);
+            setQueue(q.filter(item => item.proxy));
+        } catch (error) {
+            console.error('有給の申請の読み込みエラー:', error);
+            showToast('有給の申請を読み込めませんでした', 'error');
+        } finally {
+            setIsLoading(false);
+            setHasLoaded(true);
+        }
+    }, [today, showToast]);
+
+    useEffect(() => { load(); }, [load]);
+
+    const act = async (action, message) => {
+        setBusy(true);
+        try {
+            await action();
+            showToast(message, 'success');
+            // 申請の一覧と、タブの残日数・年 5 日を読み直す（どちらも画面は出したまま）
+            await Promise.all([load(), onChanged()]);
+        } catch (error) {
+            console.error('有給の申請の操作エラー:', error);
+            showToast(error.message || '操作に失敗しました', 'error');
+        } finally {
+            setBusy(false);
+        }
+    };
+
+    const handleDecide = async (item, decision) => {
+        let comment = null;
+        if (decision === PAID_LEAVE_DECISION.REJECTED) {
+            comment = await prompt({
+                title: '有給の却下',
+                message: `${item.worker_name} さんの ${item.leave_date}（${LEAVE_PART_LABEL[item.part]}）を却下します。理由を入れてください。`,
+                placeholder: '却下の理由',
+                confirmText: '却下する',
+            });
+            if (comment === null) return;
+            if (!comment.trim()) {
+                showToast('却下の理由を入れてください', 'error');
+                return;
+            }
+        } else if (isShortForApproval(item)) {
+            const ok = await confirm({
+                title: '残日数が足りません',
+                message: `${item.worker_name} さんは使える残りが ${formatDays(item.available_days)} 日です。それでも承認しますか？`,
+                confirmText: '承認する',
+            });
+            if (!ok) return;
+        }
+        act(() => decidePaidLeave(item.request_id, decision, comment),
+            decision === PAID_LEAVE_DECISION.APPROVED ? '承認しました' : '却下しました');
+    };
+
+    const handleCancel = async (r) => {
+        const reason = await prompt({
+            title: '有給の取り消し',
+            message: `${names.get(r.worker_id) || ''} さんの ${r.leave_date}（${LEAVE_PART_LABEL[r.part]}）の有給を取り消します。配置表からも消え、残日数に戻ります。理由を入れてください。`,
+            placeholder: '取り消しの理由',
+            confirmText: '取り消す',
+        });
+        if (reason === null) return;
+        if (!reason.trim()) {
+            showToast('取り消しの理由を入れてください', 'error');
+            return;
+        }
+        act(() => cancelPaidLeave(r.id, reason.trim()), '有給を取り消しました');
+    };
+
+    const shown = requests.filter(r => !statusFilter || r.status === statusFilter);
+
+    if (isLoading && !hasLoaded) {
+        return <div className="bg-white rounded-xl border border-slate-200 p-8 text-center text-slate-400"><Loader2 className="w-6 h-6 animate-spin mx-auto" /></div>;
+    }
+
+    return (
+        <div className="space-y-4">
+            {queue.length > 0 && (
+                <div className="bg-amber-50 rounded-xl border border-amber-200 p-4">
+                    <h4 className="font-bold text-amber-900 mb-1">承認者のいない承認待ち（{queue.length}件）</h4>
+                    <p className="text-xs text-amber-800 mb-3">所属がない・部署長が空席や退職の社員の申請です。事務・管理者が代わりに決めます。</p>
+                    <ul className="space-y-2">
+                        {queue.map(item => (
+                            <li key={item.request_id} className="bg-white border border-amber-200 rounded-lg px-3 py-2 flex flex-wrap items-center gap-2 text-sm">
+                                <span className="font-bold text-slate-800">{item.worker_name}</span>
+                                <span className="font-bold text-slate-700">{item.leave_date}（{LEAVE_PART_LABEL[item.part]}）</span>
+                                <span className="text-xs text-slate-500">{PAID_LEAVE_REQUEST_SOURCE_LABEL[item.source]}</span>
+                                <span className={`text-xs font-bold ${isShortForApproval(item) ? 'text-red-600' : 'text-slate-500'}`}>
+                                    使える残り {formatDays(item.available_days)} 日
+                                </span>
+                                <div className="ml-auto flex gap-2">
+                                    <button type="button" disabled={busy} onClick={() => handleDecide(item, PAID_LEAVE_DECISION.APPROVED)}
+                                        className="px-3 py-1.5 rounded-lg text-sm font-bold bg-green-600 text-white disabled:opacity-50">承認</button>
+                                    <button type="button" disabled={busy} onClick={() => handleDecide(item, PAID_LEAVE_DECISION.REJECTED)}
+                                        className="px-3 py-1.5 rounded-lg text-sm font-bold border border-red-300 text-red-600 disabled:opacity-50">却下</button>
+                                </div>
+                            </li>
+                        ))}
+                    </ul>
+                </div>
+            )}
+
+            <div className="bg-white rounded-xl border border-slate-200 shadow-sm">
+                <div className="flex flex-wrap items-center gap-3 p-4 border-b border-slate-100">
+                    <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} aria-label="申請の状態で絞り込む" className={inputClass}>
+                        <option value="">すべての状態</option>
+                        {Object.values(PAID_LEAVE_REQUEST_STATUS).map(s => <option key={s} value={s}>{PAID_LEAVE_REQUEST_STATUS_LABEL[s]}</option>)}
+                    </select>
+                    <span className="text-xs text-slate-400">取得日が {addDays(today, -400)} 以後の申請</span>
+                </div>
+                {shown.length === 0 ? (
+                    <p className="px-4 py-8 text-center text-slate-400 font-bold">該当する申請はありません</p>
+                ) : (
+                    <ul className="divide-y divide-slate-100">
+                        {shown.map(r => (
+                            <li key={r.id} className="px-4 py-2.5 flex flex-wrap items-center gap-2 text-sm">
+                                <span className="font-bold text-slate-800 min-w-[7rem]">{names.get(r.worker_id) || `#${r.worker_id}`}</span>
+                                <span className="font-bold text-slate-700">{r.leave_date}（{LEAVE_PART_LABEL[r.part]}）</span>
+                                <span className={`text-[11px] font-bold px-2 py-0.5 rounded-full ${REQUEST_STATUS_STYLE[r.status]}`}>{PAID_LEAVE_REQUEST_STATUS_LABEL[r.status]}</span>
+                                <span className="text-xs text-slate-400">{PAID_LEAVE_REQUEST_SOURCE_LABEL[r.source]}</span>
+                                {r.insufficient_balance && <span className="text-xs font-bold text-red-600">残日数不足で申請</span>}
+                                {r.status === PAID_LEAVE_REQUEST_STATUS.PENDING && <span className="text-xs text-amber-700">{describeApprovalProgress(r, names)}</span>}
+                                {r.status === PAID_LEAVE_REQUEST_STATUS.APPROVED && (
+                                    <button type="button" disabled={busy} onClick={() => handleCancel(r)}
+                                        className="ml-auto px-2 py-1 rounded-md text-xs font-bold border border-red-200 text-red-600 disabled:opacity-50">
+                                        取り消す
+                                    </button>
+                                )}
+                            </li>
+                        ))}
+                    </ul>
+                )}
             </div>
         </div>
     );

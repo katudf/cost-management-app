@@ -2,8 +2,9 @@
  * 有給管理の純粋関数（docs/specs/paid-leave.md §3.6〜3.8）。
  * 日付はすべて 'YYYY-MM-DD' の文字列で扱う（日本時間の暦日）。
  */
-import { EMPLOYMENT_TYPE, PAID_LEAVE_BALANCE_STATE } from './constants';
+import { EMPLOYMENT_TYPE, PAID_LEAVE_BALANCE_STATE, PAID_LEAVE_REQUEST_STATUS } from './constants';
 import { isResigned } from './resignation';
+import { LEAVE_PART } from './leaveUtils';
 
 /** 付与日数の表（労基法 39 条・労基則 24 条の 3）。列は勤続 0.5, 1.5, …, 6.5 年以上 */
 export const GRANT_TABLE = {
@@ -172,3 +173,37 @@ export const formatDays = (days) => {
     const n = Number(days) || 0;
     return Number.isInteger(n) ? String(n) : n.toFixed(1);
 };
+
+/** 時間帯の日数（終日 1・半日 0.5） */
+export const paidLeavePartDays = (part) => (part === LEAVE_PART.FULL ? 1 : 0.5);
+
+/**
+ * 申請の承認の進み具合の文言（例: 「1/2 段目：鈴木 次郎の承認待ち」）
+ * @param {{ status: string, current_step: number|null, steps: Array<{ step: number, approver_worker_id: number|null }> }} request
+ * @param {Map<number, string>} names
+ */
+export const describeApprovalProgress = (request, names) => {
+    if (request.status !== 'pending') return '';
+    const step = (request.steps || []).find(s => s.step === request.current_step);
+    const total = (request.steps || []).length;
+    const who = step?.approver_worker_id ? (names?.get(step.approver_worker_id) || `社員 #${step.approver_worker_id}`) : '事務・管理者';
+    return `${total > 1 ? `${request.current_step}/${total} 段目：` : ''}${who}の承認待ち`;
+};
+
+/** 本人が取り消せるか（承認済みで、取得日が今日より後） */
+export const canSelfCancel = (request, today) => request.status === 'approved' && String(request.leave_date) > today;
+
+/** 承認待ちの申請が残日数不足か（申請したときに足りなかった、または今の使える残りが足りない） */
+export const isShortForApproval = (item) => !!item.insufficient_balance || Number(item.available_days) < Number(item.days);
+
+/** 事前の申請を送れるか（日付あり・処理中でない・使える残りが分かっていれば足りる） */
+export const canSubmitPaidLeaveRequest = ({ date, part, available, busy }) =>
+    !busy && !!date && (available === null || available === undefined || available >= paidLeavePartDays(part));
+
+/**
+ * 日報の欄に出す却下の申請。同じ時間帯（どちらかが終日なら全部）に入れ直した、却下でない申請があるものは出さない
+ * @param {Array<{ status: string, part: string }>} requests その日の申請
+ */
+export const visibleRejectedRequests = (requests) => (requests || []).filter(r => r.status === PAID_LEAVE_REQUEST_STATUS.REJECTED
+    && !requests.some(o => o.status !== PAID_LEAVE_REQUEST_STATUS.REJECTED
+        && (o.part === r.part || o.part === LEAVE_PART.FULL || r.part === LEAVE_PART.FULL)));

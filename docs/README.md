@@ -29,7 +29,7 @@
 | [`daily-report-db-hardening.md`](specs/daily-report-db-hardening.md) | 日報まわりの DB 権限・整合性の改善（M1〜M4・F2 本番反映済み） |
 | [`employee-master.md`](specs/employee-master.md) | 社員マスタの整理（`Workers` を社員マスタにし、`office_staff` を `worker_id` でつなぐ。雇用区分）設計（2026-12-14 実装。DB は本番適用済み・画面は main。担当者の登録の統合は未着手） |
 | [`organization-chart.md`](specs/organization-chart.md) | 組織表（部署の階層・所属・部署長、承認者のたどり方）設計（2026-12-14 実装。DB は本番適用済み・画面は main。前提: employee-master） |
-| [`paid-leave.md`](specs/paid-leave.md) | 有給管理（付与・残日数・申請・2 段階承認・年 5 日の取得義務・管理簿）設計（2026-12-14。第 1 段階を実装・本番未適用・未マージ。前提: organization-chart） |
+| [`paid-leave.md`](specs/paid-leave.md) | 有給管理（付与・残日数・申請・2 段階承認・年 5 日の取得義務・管理簿）設計（2026-12-14。第 1・2 段階を実装・本番未適用・未マージ。前提: organization-chart） |
 | [`RELEASES.md`](specs/RELEASES.md) | **本番反映の台帳**（各機能の本番適用状況の正本） |
 | [`database.md`](specs/database.md) | テーブル定義（DDL）。最終的な正は `supabase/migrations/` |
 

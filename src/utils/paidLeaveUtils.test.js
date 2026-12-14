@@ -2,6 +2,8 @@ import { describe, it, expect } from 'vitest';
 import {
     addMonths, addDays, defaultExpiresOn, obligationDeadline, grantTier, grantDaysFor,
     scheduledGrantDate, buildGrantProposals, summarizeBalances, formatDays, groupObligations, isValidLeaveDays,
+    describeApprovalProgress, canSelfCancel, paidLeavePartDays,
+    isShortForApproval, canSubmitPaidLeaveRequest, visibleRejectedRequests,
 } from './paidLeaveUtils';
 import { EMPLOYMENT_TYPE } from './constants';
 
@@ -132,5 +134,51 @@ describe('summarizeBalances', () => {
     it('日数の表示', () => {
         expect(formatDays(10)).toBe('10');
         expect(formatDays('1.50')).toBe('1.5');
+    });
+});
+
+describe('申請の表示', () => {
+    const names = new Map([[2, '鈴木 次郎'], [5, '五郎']]);
+    const steps = [{ step: 1, approver_worker_id: 2 }, { step: 2, approver_worker_id: 5 }];
+
+    it('承認待ちの段と承認者を出す', () => {
+        expect(describeApprovalProgress({ status: 'pending', current_step: 2, steps }, names)).toBe('2/2 段目：五郎の承認待ち');
+        expect(describeApprovalProgress({ status: 'pending', current_step: 1, steps: [{ step: 1, approver_worker_id: null }] }, names))
+            .toBe('事務・管理者の承認待ち');
+        expect(describeApprovalProgress({ status: 'approved', current_step: null, steps }, names)).toBe('');
+    });
+
+    it('本人が取り消せるのは承認済みで取得日が今日より後', () => {
+        expect(canSelfCancel({ status: 'approved', leave_date: '2026-12-16' }, '2026-12-15')).toBe(true);
+        expect(canSelfCancel({ status: 'approved', leave_date: '2026-12-15' }, '2026-12-15')).toBe(false);
+        expect(canSelfCancel({ status: 'pending', leave_date: '2026-12-20' }, '2026-12-15')).toBe(false);
+    });
+
+    it('時間帯の日数', () => {
+        expect([paidLeavePartDays('full'), paidLeavePartDays('am'), paidLeavePartDays('pm')]).toEqual([1, 0.5, 0.5]);
+    });
+});
+
+describe('申請の判定', () => {
+    it('残日数不足の承認待ち', () => {
+        expect(isShortForApproval({ insufficient_balance: false, available_days: 1, days: 1 })).toBe(false);
+        expect(isShortForApproval({ insufficient_balance: false, available_days: 0.5, days: 1 })).toBe(true);
+        expect(isShortForApproval({ insufficient_balance: true, available_days: 5, days: 1 })).toBe(true);
+    });
+
+    it('事前の申請を送れるのは、日付があり、残りが足りる（まだ分からない）とき', () => {
+        expect(canSubmitPaidLeaveRequest({ date: '', part: 'full', available: 5, busy: false })).toBe(false);
+        expect(canSubmitPaidLeaveRequest({ date: '2026-12-20', part: 'full', available: 5, busy: true })).toBe(false);
+        expect(canSubmitPaidLeaveRequest({ date: '2026-12-20', part: 'full', available: 0.5, busy: false })).toBe(false);
+        expect(canSubmitPaidLeaveRequest({ date: '2026-12-20', part: 'am', available: 0.5, busy: false })).toBe(true);
+        expect(canSubmitPaidLeaveRequest({ date: '2026-12-20', part: 'full', available: null, busy: false })).toBe(true);
+    });
+
+    it('入れ直した時間帯の却下は日報に出さない', () => {
+        const rejectedAm = { id: 1, status: 'rejected', part: 'am' };
+        expect(visibleRejectedRequests([rejectedAm])).toEqual([rejectedAm]);
+        expect(visibleRejectedRequests([rejectedAm, { id: 2, status: 'pending', part: 'am' }])).toEqual([]);
+        expect(visibleRejectedRequests([rejectedAm, { id: 2, status: 'approved', part: 'full' }])).toEqual([]);
+        expect(visibleRejectedRequests([rejectedAm, { id: 2, status: 'pending', part: 'pm' }])).toEqual([rejectedAm]);
     });
 });

@@ -9,6 +9,15 @@ import {
     getLeaveConflictWarnings, formatShortDateWithDow,
 } from '../../utils/leaveUtils';
 import { describeSaveError } from '../../utils/dailyReportSave';
+import { fetchPaidLeaveAvailable, fetchPaidLeaveRequests } from '../../hooks/usePaidLeave';
+import { formatDays, visibleRejectedRequests } from '../../utils/paidLeaveUtils';
+import { PAID_LEAVE_REQUEST_STATUS, PAID_LEAVE_REQUEST_STATUS_LABEL } from '../../utils/constants';
+
+const PAID_STATUS_STYLE = {
+    [PAID_LEAVE_REQUEST_STATUS.PENDING]: 'bg-amber-100 text-amber-800',
+    [PAID_LEAVE_REQUEST_STATUS.APPROVED]: 'bg-green-100 text-green-800',
+    [PAID_LEAVE_REQUEST_STATUS.REJECTED]: 'bg-red-100 text-red-700',
+};
 
 const MODES = [
     { value: 'none', label: 'なし' },
@@ -23,6 +32,8 @@ const remainingLabel = (remaining) => (remaining >= 1 ? '残り1日' : '残り�
  * - 保存はこの欄のボタンで行い、日報の送信とは別（オンライン時だけ）。
  * - 振休は振替元（休業日に日報がある日）を候補から選ぶ。1 つの振替元は合計 1 日分まで。
  * - 休みと作業実績が食い違うときは警告だけ出す（保存は止めない）。
+ * - 有給は保存すると承認待ちの申請になる（docs/specs/paid-leave.md §4.3）。使える残りと、申請の状態を出す。
+ *   残りが足りなくても保存は止めない（承認者に知らせる）。
  *
  * @param {object} props
  * @param {{ id: number, name: string }} props.worker 入力する作業員（代理入力中はその作業員）
@@ -41,6 +52,9 @@ const DayLeaveSection = ({ worker, date, isOnline, records }) => {
     const [isSaving, setIsSaving] = useState(false);
     const [isExpanded, setIsExpanded] = useState(false);
     const [reloadKey, setReloadKey] = useState(0);
+    // 有給の使える残りと、その日の有給の申請（承認待ち・承認済み・却下）
+    const [paidInfo, setPaidInfo] = useState({ key: null, available: null, requests: [] });
+    const [paidInfoVersion, setPaidInfoVersion] = useState(0);
 
     // 読み込み済みの対象（作業員・日付）。保存や候補の取得の応答が、切り替え後の別の日に反映されないようにする
     const [loadedKey, setLoadedKey] = useState(null);
@@ -85,6 +99,22 @@ const DayLeaveSection = ({ worker, date, isOnline, records }) => {
         return () => { active = false; };
     }, [targetKey, isOnline, loadedKey, loadFailed]);
 
+    // 有給の残りと申請の状態（読めなくても休みの入力は止めない）
+    useEffect(() => {
+        if (!targetKey || !isOnline || loadedKey !== targetKey) return undefined;
+        let active = true;
+        Promise.all([
+            fetchPaidLeaveAvailable(date, workerId),
+            fetchPaidLeaveRequests({
+                workerId, from: date, to: date,
+                statuses: [PAID_LEAVE_REQUEST_STATUS.PENDING, PAID_LEAVE_REQUEST_STATUS.APPROVED, PAID_LEAVE_REQUEST_STATUS.REJECTED],
+            }),
+        ]).then(([available, requests]) => {
+            if (active) setPaidInfo({ key: targetKey, available, requests });
+        }).catch(error => console.error('Paid leave info load error:', error));
+        return () => { active = false; };
+    }, [targetKey, isOnline, loadedKey, paidInfoVersion]);
+
     // 振替元の候補は欄を開いているときだけ取る
     useEffect(() => {
         if (!targetKey || !isOnline || !isExpanded || loadedKey !== targetKey || candidatesKey === targetKey) return undefined;
@@ -119,6 +149,16 @@ const DayLeaveSection = ({ worker, date, isOnline, records }) => {
     }, [entries, candidates]);
     const conflictWarnings = useMemo(() => getLeaveConflictWarnings(entries, records), [entries, records]);
 
+    // 有給: これから新しく入れる日数（保存済みと同じ行は申請が増えないので数えない）と、使える残り
+    const paid = paidInfo.key === targetKey ? paidInfo : { available: null, requests: [] };
+    const newPaidDays = entries
+        .filter(e => parseLeaveTitle(e.title)?.kind === LEAVE_KIND.PAID && !savedRows.some(r => r.title === e.title))
+        .reduce((n, e) => n + parseLeaveTitle(e.title).weight, 0);
+    const hasPaidEntry = entries.some(e => parseLeaveTitle(e.title)?.kind === LEAVE_KIND.PAID);
+    const paidShort = paid.available !== null && newPaidDays > 0 && newPaidDays > paid.available;
+    const requestForRow = (row) => paid.requests.find(r => r.assignment_id === row.id && r.status !== PAID_LEAVE_REQUEST_STATUS.REJECTED);
+    const rejectedRequests = visibleRejectedRequests(paid.requests);
+
     const savedSummary = savedRows.length > 0 ? savedRows.map(r => r.title).join('・') : 'なし';
 
     const setMode = (mode) => setForm(prev => ({ ...prev, mode }));
@@ -145,6 +185,8 @@ const DayLeaveSection = ({ worker, date, isOnline, records }) => {
             setForm(leaveRowsToForm(rows));
             // 振替元の残りが変わるので候補を取り直す
             setCandidatesKey(null);
+            // 有給の申請の状態と残りも取り直す
+            setPaidInfoVersion(v => v + 1);
         } catch (error) {
             console.error('Day leave save error:', error);
             showToast(describeSaveError(error, { action: '休みを保存' }), 'error');
@@ -261,6 +303,36 @@ const DayLeaveSection = ({ worker, date, isOnline, records }) => {
                                     {renderSubstituteSelect(part)}
                                 </div>
                             ))}
+
+                            {savedRows.some(r => parseLeaveTitle(r.title)?.kind === LEAVE_KIND.PAID) && (
+                                <div className="flex flex-col gap-1">
+                                    {savedRows.filter(r => parseLeaveTitle(r.title)?.kind === LEAVE_KIND.PAID).map(r => {
+                                        const req = requestForRow(r);
+                                        return (
+                                            <div key={r.id} className="flex items-center gap-2 text-xs font-bold text-slate-600">
+                                                <span>保存済みの{r.title}</span>
+                                                <span className={`px-2 py-0.5 rounded-full ${req ? PAID_STATUS_STYLE[req.status] : 'bg-slate-100 text-slate-500'}`}>
+                                                    {req ? PAID_LEAVE_REQUEST_STATUS_LABEL[req.status] : '申請なし（以前の記録）'}
+                                                </span>
+                                            </div>
+                                        );
+                                    })}
+                                </div>
+                            )}
+                            {rejectedRequests.map(r => {
+                                const reason = (r.steps || []).find(s => s.comment)?.comment;
+                                return (
+                                    <div key={r.id} className="text-[11px] font-bold text-red-600 bg-red-50 border border-red-200 rounded-lg px-3 py-2">
+                                        この日の有給は却下されました{reason ? `（理由：${reason}）` : ''}。
+                                    </div>
+                                );
+                            })}
+                            {hasPaidEntry && paid.available !== null && (
+                                <div className={`text-[11px] font-bold rounded-lg px-3 py-2 border ${paidShort ? 'text-red-700 bg-red-50 border-red-200' : 'text-slate-500 bg-slate-50 border-slate-200'}`}>
+                                    有給の使える残り {formatDays(paid.available)} 日（承認待ちを引いた日数）。
+                                    {paidShort ? '残日数が足りません。保存はできますが、承認者に確認されます。' : '保存すると承認待ちになり、上長が承認します。'}
+                                </div>
+                            )}
 
                             {conflictWarnings.length > 0 && (
                                 <div className="bg-amber-50 border border-amber-200 rounded-lg px-3 py-2 flex flex-col gap-1">

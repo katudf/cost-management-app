@@ -282,7 +282,7 @@ CREATE TABLE public.Workers (
 
 ※ この DDL には `worker_type`・`auth_user_id`・`show_in_assignment`・`subcontractor_id`・`lineworks_user_id` などが載っていない（正は `supabase/migrations/` と `src/types/supabase.ts`）。
 
-有給の付与は `paid_leave_grants`（付与日・日数・有効期限。記録は消さない）、手での修正は `paid_leave_adjustments`。残日数は `get_paid_leave_balances()`、年 5 日は `get_paid_leave_obligations()`（`docs/specs/paid-leave.md`）。
+有給の付与は `paid_leave_grants`（付与日・日数・有効期限。記録は消さない）、手での修正は `paid_leave_adjustments`。申請は `paid_leave_requests`（承認の流れは `paid_leave_request_steps`、消化は `paid_leave_usages`）。`Assignments` の有給の行はトリガー `sync_paid_leave_from_assignment` で申請と同期する。残日数は `get_paid_leave_balances()`、年 5 日は `get_paid_leave_obligations()`（`docs/specs/paid-leave.md`）。
 
 `Workers.department_id`（→ `departments`）は所属部署（1 人 1 部署。`20261214010000_organization_chart.sql`）。部署は `departments`（`parent_id` で階層、`head_worker_id` が部署長、`is_active`）、変更の履歴は `organization_change_logs`。承認者は `resolve_approval_chain(worker_id)`（`docs/specs/organization-chart.md`）。
 

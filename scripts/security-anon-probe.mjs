@@ -85,6 +85,9 @@ const FORBIDDEN_READS = [
   { name: 'organization_change_logs', why: '組織の変更の履歴' },
   { name: 'paid_leave_grants', why: '有給の付与' },
   { name: 'paid_leave_adjustments', why: '有給の修正' },
+  { name: 'paid_leave_requests', why: '有給の申請' },
+  { name: 'paid_leave_request_steps', why: '有給の承認の流れ' },
+  { name: 'paid_leave_usages', why: '有給の消化' },
   // 塗料DB系13テーブル（全数を網羅する。
   //   20260910055855_scope_paint_policies_to_authenticated で
   //   ポリシーの対象ロールを authenticated に限定済み）

@@ -39,6 +39,7 @@ import ProjectListView from './components/dashboard/ProjectListView';
 import ProjectCompactView from './components/dashboard/ProjectCompactView';
 import InputTab from './components/tabs/InputTab';
 import PaidLeaveTab from './components/tabs/PaidLeaveTab';
+import MyPaidLeaveDialog from './components/paidLeave/MyPaidLeaveDialog';
 import MasterTab from './components/tabs/MasterTab';
 // 開いたときだけ読み込むタブ（docs/roadmap.md P1-1）。ホーム・工事詳細のタブは最初から読み込む
 const WorkersTab = lazyWithReload(() => import('./components/tabs/WorkersTab'));
@@ -86,6 +87,7 @@ const App = () => {
         if (activeTab !== 'settings') setSettingsSubTab(null);
     }, [activeTab]);
     const [isHelpOpen, setIsHelpOpen] = useState(false);
+    const [showMyPaidLeave, setShowMyPaidLeave] = useState(false);
     const closeHelp = useCallback(() => setIsHelpOpen(false), []);
     const [estimateEditId, setEstimateEditId] = useState(undefined);
     // undefined = 一覧表示
@@ -696,6 +698,15 @@ const App = () => {
                                     <span className="text-sm font-bold text-slate-500 whitespace-nowrap">{currentStaff.name} </span>
                                 )}
                                 <button
+                                    onClick={() => setShowMyPaidLeave(true)}
+                                    aria-label="自分の有給"
+                                    title="自分の有給（申請・承認）"
+                                    className="flex items-center gap-1.5 px-3 py-2 rounded-lg transition shadow-sm border font-bold text-sm whitespace-nowrap text-slate-600 bg-white border-slate-200 hover:bg-slate-50"
+                                >
+                                    <CalendarCheck size={18} />
+                                    自分の有給
+                                </button>
+                                <button
                                     onClick={() => setIsHelpOpen(v => !v)}
                                     aria-label="このタブのヘルプ"
                                     title="このタブのヘルプ"
@@ -1225,6 +1236,8 @@ const App = () => {
                 />
 
                 <HelpPanel isOpen={isHelpOpen} tabKey={activeTab} onClose={closeHelp} />
+
+                {showMyPaidLeave && <MyPaidLeaveDialog onClose={() => setShowMyPaidLeave(false)} />}
             </div>
         </div>
     );
