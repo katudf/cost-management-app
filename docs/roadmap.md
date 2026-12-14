@@ -125,6 +125,16 @@
 | P3-11 | 承認系の Realtime 共通フック | T-10 | |
 | P3-12 | 会計ソフト向けの CSV（弥生か freee） | B-11 | 顧問税理士の運用を確認する |
 
+### 追加：人事（社員マスタ・組織表・有給管理）（2026-12-14 に設計。時期は未定）
+
+ロードマップ作成後に加わった項目。上から順に作る（下の項目は上の項目を前提にする）。
+
+| # | 項目 | 設計書 | 前提 |
+|---|------|------|------|
+| H-1 | 社員マスタの整理（`Workers` を社員マスタにし、`office_staff.worker_id` でつなぐ。雇用区分） | [`specs/employee-master.md`](specs/employee-master.md) | |
+| H-2 | 組織表（部署の階層・所属・部署長、承認者のたどり方） | [`specs/organization-chart.md`](specs/organization-chart.md) | H-1 |
+| H-3 | 有給管理（付与・残日数・申請・2 段階承認・年 5 日・管理簿） | [`specs/paid-leave.md`](specs/paid-leave.md) | H-2 |
+
 ### 保留（条件がそろったら再検討）
 
 - **F-11 現場写真**：今の写真管理の運用を確かめてから決める。前提は T-12（IndexedDB 化）。
