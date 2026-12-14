@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { HardHat, Calendar, Clipboard, FileText, Users, Building2, Database, Package, Settings, LogOut, Award, ChevronRight } from 'lucide-react';
 import { useCompanyInfo } from '../hooks/useSystemSettings';
 import WeatherPanel from './WeatherPanel';
+import { CERT_EXPIRY_STATUS } from '../utils/certificationExpiry';
 import logoUrl from '../img/kimura-logo.svg';
 
 // トップページのタイル定義。href のないタイルの key は AdminApp の activeTab と対応する。
@@ -26,6 +27,17 @@ const ICON_TONE = {
 
 const WEEKDAYS = ['日', '月', '火', '水', '木', '金', '土'];
 
+// 通知に最初から出す資格の件数。これより多いときは「すべて表示」で開く
+const CERT_ALERT_PREVIEW = 5;
+
+const formatExpiryDate = (ymd) => String(ymd ?? '').replace(/-/g, '/');
+
+const formatDaysLeft = (daysLeft) => {
+    if (daysLeft < 0) return `${-daysLeft} 日超過`;
+    if (daysLeft === 0) return '今日まで';
+    return `あと ${daysLeft} 日`;
+};
+
 const formatNow = (d) => {
     const p = (n) => String(n).padStart(2, '0');
     return `${d.getFullYear()}/${p(d.getMonth() + 1)}/${p(d.getDate())}（${WEEKDAYS[d.getDay()]}）${p(d.getHours())}：${p(d.getMinutes())}`;
@@ -34,13 +46,19 @@ const formatNow = (d) => {
 /**
  * @param {object} props
  * @param {(key: string, options?: { subTab?: string }) => void} props.onNavigate - タブへ移る。subTab は設定タブの中のタブ
- * @param {{ expired:number, soon:number, total:number }} [props.certAlert] - 期限切れ・期限が近い資格の件数（utils/certificationExpiry）
+ * @param {{ expired:number, soon:number, total:number, items?:Array<{workerId:number, workerName:string, certId:number,
+ *   certName:string, expiryDate:string, daysLeft:number, status:'expired'|'soon'}> }} [props.certAlert]
+ *   期限切れ・期限が近い資格の件数と一覧（utils/certificationExpiry の collectCertExpiryAlerts）
  * @param {number} [props.certAlertDays] - 「期限が近い」の日数（表示用）
  */
 const HomeLanding = ({ onNavigate, staffName, onSignOut, systemName = 'CostNavi', certAlert, certAlertDays }) => {
     const { companyInfo } = useCompanyInfo('company_name');
     const companyName = companyInfo?.company_name || '';
     const [now, setNow] = useState(() => new Date());
+    const [showAllCerts, setShowAllCerts] = useState(false);
+    const certItems = certAlert?.items ?? [];
+    const visibleCertItems = showAllCerts ? certItems : certItems.slice(0, CERT_ALERT_PREVIEW);
+    const hiddenCertCount = certItems.length - visibleCertItems.length;
 
     // 分が変わるタイミングに合わせて時刻表示を更新する
     useEffect(() => {
@@ -84,24 +102,61 @@ const HomeLanding = ({ onNavigate, staffName, onSignOut, systemName = 'CostNavi'
                 </header>
 
                 {certAlert?.total > 0 && (
-                    <button
-                        type="button"
-                        onClick={() => onNavigate('settings', { subTab: 'certs' })}
-                        className="w-full mb-6 flex items-center gap-3 px-5 py-4 rounded-xl bg-amber-50 border-2 border-amber-300 text-left transition hover:border-amber-400 hover:bg-amber-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 focus-visible:ring-offset-2"
-                    >
-                        <span className="flex items-center justify-center w-10 h-10 rounded-lg bg-amber-200 text-amber-800 shrink-0">
-                            <Award size={22} />
-                        </span>
-                        <span className="flex-1 min-w-0">
-                            <span className="block text-base md:text-lg font-bold text-amber-900">資格の期限を確認してください</span>
-                            <span className="block text-sm text-amber-800">
-                                {certAlert.expired > 0 && <span className="font-bold text-red-700">期限切れ {certAlert.expired} 件</span>}
-                                {certAlert.expired > 0 && certAlert.soon > 0 && '・'}
-                                {certAlert.soon > 0 && <span className="font-bold">{certAlertDays ? `${certAlertDays} 日以内に期限 ` : '期限が近い '}{certAlert.soon} 件</span>}
+                    <section aria-label="資格の期限" className="mb-6 rounded-xl bg-amber-50 border-2 border-amber-300 overflow-hidden">
+                        <button
+                            type="button"
+                            onClick={() => onNavigate('settings', { subTab: 'certs' })}
+                            className="w-full flex items-center gap-3 px-5 py-4 text-left transition hover:bg-amber-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-amber-500"
+                        >
+                            <span className="flex items-center justify-center w-10 h-10 rounded-lg bg-amber-200 text-amber-800 shrink-0">
+                                <Award size={22} />
                             </span>
-                        </span>
-                        <ChevronRight size={20} className="text-amber-700 shrink-0" />
-                    </button>
+                            <span className="flex-1 min-w-0">
+                                <span className="block text-base md:text-lg font-bold text-amber-900">資格の期限を確認してください</span>
+                                <span className="block text-sm text-amber-800">
+                                    {certAlert.expired > 0 && <span className="font-bold text-red-700">期限切れ {certAlert.expired} 件</span>}
+                                    {certAlert.expired > 0 && certAlert.soon > 0 && '・'}
+                                    {certAlert.soon > 0 && <span className="font-bold">{certAlertDays ? `${certAlertDays} 日以内に期限 ` : '期限が近い '}{certAlert.soon} 件</span>}
+                                </span>
+                            </span>
+                            <span className="hidden sm:inline text-sm font-bold text-amber-800 shrink-0">資格管理へ</span>
+                            <ChevronRight size={20} className="text-amber-700 shrink-0" />
+                        </button>
+                        {certItems.length > 0 && (
+                            <div className="px-5 pb-4">
+                                <ul className="divide-y divide-amber-200 rounded-lg bg-white/80 border border-amber-200">
+                                    {visibleCertItems.map((item, index) => {
+                                        const expired = item.status === CERT_EXPIRY_STATUS.EXPIRED;
+                                        // id のない資格が同じ作業員に複数あっても key が重ならないよう、そのときは並び順を使う
+                                        const key = item.certId != null ? `${item.workerId}-${item.certId}` : `${item.workerId}-i${index}`;
+                                        return (
+                                            <li key={key} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2.5 text-sm">
+                                                <span className={`px-2 py-0.5 rounded text-xs font-bold shrink-0 ${expired ? 'bg-red-100 text-red-700' : 'bg-amber-100 text-amber-800'}`}>
+                                                    {expired ? '期限切れ' : '期限間近'}
+                                                </span>
+                                                <span className="font-bold text-slate-800">{item.workerName}</span>
+                                                <span className="text-slate-700 min-w-0 break-words">{item.certName}</span>
+                                                <span className="ml-auto flex items-center gap-2 tabular-nums text-slate-600">
+                                                    <span>有効期限 {formatExpiryDate(item.expiryDate)}</span>
+                                                    <span className={`font-bold ${expired ? 'text-red-700' : 'text-amber-800'}`}>（{formatDaysLeft(item.daysLeft)}）</span>
+                                                </span>
+                                            </li>
+                                        );
+                                    })}
+                                </ul>
+                                {certItems.length > CERT_ALERT_PREVIEW && (
+                                    <button
+                                        type="button"
+                                        onClick={() => setShowAllCerts(v => !v)}
+                                        aria-expanded={showAllCerts}
+                                        className="mt-2 text-sm font-bold text-amber-800 hover:text-amber-900 underline underline-offset-2"
+                                    >
+                                        {showAllCerts ? '閉じる' : `すべて表示（ほか ${hiddenCertCount} 件）`}
+                                    </button>
+                                )}
+                            </div>
+                        )}
+                    </section>
                 )}
 
                 <nav aria-label="メインメニュー">

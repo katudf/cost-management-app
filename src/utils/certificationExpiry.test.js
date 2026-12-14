@@ -5,6 +5,7 @@ import {
     classifyCertExpiry,
     collectCertExpiryAlerts,
     countCertExpiryAlerts,
+    summarizeCertExpiryAlerts,
 } from './certificationExpiry';
 
 // 日本時間 2026-12-10 12:00
@@ -103,5 +104,14 @@ describe('collectCertExpiryAlerts / countCertExpiryAlerts', () => {
     it('空・undefined なら 0 件', () => {
         expect(countCertExpiryAlerts(undefined, { now })).toEqual({ expired: 0, soon: 0, total: 0 });
         expect(collectCertExpiryAlerts([], { now })).toEqual([]);
+    });
+});
+
+describe('summarizeCertExpiryAlerts', () => {
+    it('一覧から期限切れ・期限が近いの件数を数える', () => {
+        expect(summarizeCertExpiryAlerts([{ status: 'expired' }, { status: 'soon' }, { status: 'soon' }]))
+            .toEqual({ expired: 1, soon: 2, total: 3 });
+        expect(summarizeCertExpiryAlerts([])).toEqual({ expired: 0, soon: 0, total: 0 });
+        expect(summarizeCertExpiryAlerts(undefined)).toEqual({ expired: 0, soon: 0, total: 0 });
     });
 });

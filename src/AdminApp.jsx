@@ -14,7 +14,8 @@ import LoginScreen from './components/auth/LoginScreen';
 import ResetPasswordScreen from './components/auth/ResetPasswordScreen';
 import NoPermissionScreen from './components/auth/NoPermissionScreen';
 import HomeLanding from './components/HomeLanding';
-import { countCertExpiryAlerts, CERT_EXPIRY_WARNING_DAYS } from './utils/certificationExpiry';
+import { collectCertExpiryAlerts, summarizeCertExpiryAlerts, CERT_EXPIRY_WARNING_DAYS } from './utils/certificationExpiry';
+import { useJapanToday } from './hooks/useJapanToday';
 import logoUrl from './img/kimura-logo.svg';
 import { Clipboard, BarChart3, Settings, Home, TrendingDown, TrendingUp, DollarSign, FolderGit2, PlusCircle, Loader2, User, Users, FileText, Calendar, Search, GripVertical, LogOut, Bell, Clock, Database, Upload, HelpCircle, Building2 } from 'lucide-react';
 import { buildWeekDays, buildWeekPrefix, fetchWeeklyReportData, getBreakSettingsWarning } from './hooks/useWeeklyReportData';
@@ -317,7 +318,14 @@ const App = () => {
     // 職長の選択・日報・名簿・LINE WORKS などの社員向けの一覧には出さない（docs/specs/subcontractors.md §11.5）
     const employeeWorkers = useMemo(() => workers.filter(w => !w.subcontractor_id), [workers]);
     // 期限切れ・期限が近い資格の件数（トップページのアラート。docs/roadmap.md P1-9）
-    const certAlert = useMemo(() => countCertExpiryAlerts(employeeWorkers), [employeeWorkers]);
+    // items は通知の中身（どの作業員のどの資格か）を出すための一覧。
+    // 残り日数は日付で変わるので、画面を開いたまま日をまたいだら計算し直す（japanToday を依存に入れる）
+    const japanToday = useJapanToday();
+    const certAlert = useMemo(() => {
+        const items = collectCertExpiryAlerts(employeeWorkers);
+        return { ...summarizeCertExpiryAlerts(items), items };
+        // eslint-disable-next-line react-hooks/exhaustive-deps -- japanToday は日付が変わったら計算し直すための依存
+    }, [employeeWorkers, japanToday]);
     const dashboardStats = useDashboardStats({ projects, activeProject: projectOps.activeProject, hourlyWage });
 
     // 工事基本設定の顧客コンボからの新規顧客登録（登録後の選択は呼び出し側で行う）
