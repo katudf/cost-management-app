@@ -113,6 +113,7 @@ try:
         apply('supabase/migrations/' + mig)
     MIG = 'supabase/migrations/20261215010000_paid_leave_requests.sql'
     apply(MIG)
+    apply('supabase/migrations/20261216000000_paid_leave_delete_manual.sql')
 
     def rerun():
         apply(MIG)
@@ -272,6 +273,38 @@ try:
         expect(admin_sql("SELECT count(*) FROM paid_leave_requests WHERE worker_id = 2 AND leave_date = _today_jst() - 45"), '0', 'legacy skipped')
         run("DELETE FROM \"Assignments\" WHERE \"workerId\" = 2 AND date = _today_jst() - 45", OFFICE)
     check('申請を始めた日より前の有給の行は申請にしない', legacy_checks)
+
+    def delete_checks():
+        # 期限の早い手での付与（1 日）を足し、承認した有給がそこから引かれる → 付与を消すと次に古い付与分から引き直す
+        run("SELECT save_paid_leave_grant(1, _today_jst() - 50, 1, 'manual', 'confirmed', NULL, '誤り', _today_jst() + 200)", OFFICE)
+        gid = admin_sql("SELECT id FROM paid_leave_grants WHERE worker_id = 1 AND grant_date = _today_jst() - 50")
+        rid = run("SELECT request_paid_leave(_today_jst() + 50, 'am')", TANAKA)
+        run(f"SELECT decide_paid_leave({rid}, 'approved')", SUZUKI)
+        run(f"SELECT decide_paid_leave({rid}, 'approved')", GORO)
+        expect(admin_sql(f"SELECT string_agg(grant_id::text, ',') FROM paid_leave_usages WHERE request_id = {rid}"), gid, 'used manual grant')
+        run(f"SELECT add_paid_leave_adjustment({gid}, 1, '足し')", OFFICE)
+        run(f"SELECT delete_paid_leave_grant({gid})", TANAKA, fail='事務・管理者だけ')
+        run(f"SELECT delete_paid_leave_grant({gid})", OFFICE)
+        expect(admin_sql(f"SELECT count(*) FROM paid_leave_grants WHERE id = {gid}"), '0', 'grant gone')
+        expect(admin_sql(f"SELECT g.days::text || '/' || u.days FROM paid_leave_usages u JOIN paid_leave_grants g ON g.id = u.grant_id WHERE u.request_id = {rid}"),
+               '3.0/0.5', 'reallocated to old grant')
+        # 移行の付与は消せない
+        run("SELECT save_paid_leave_grant(5, _today_jst() - 100, 4, 'migration', 'confirmed', NULL, '移行', _today_jst() + 600)", OFFICE)
+        mig = admin_sql("SELECT id FROM paid_leave_grants WHERE worker_id = 5 AND source = 'migration'")
+        run(f"SELECT delete_paid_leave_grant({mig})", OFFICE, fail='手で追加した付与だけ')
+        # 手での修正: 消すと付与日数がマイナスになる修正は消せない
+        new_gid = admin_sql("SELECT id FROM paid_leave_grants WHERE worker_id = 1 AND days = 10")
+        run(f"SELECT add_paid_leave_adjustment({new_gid}, 2, '足す')", OFFICE)
+        run(f"SELECT add_paid_leave_adjustment({new_gid}, -12, '全部引く')", OFFICE)
+        plus = admin_sql(f"SELECT id FROM paid_leave_adjustments WHERE grant_id = {new_gid} AND delta_days = 2")
+        minus = admin_sql(f"SELECT id FROM paid_leave_adjustments WHERE grant_id = {new_gid} AND delta_days = -12")
+        run(f"SELECT delete_paid_leave_adjustment({plus})", OFFICE, fail='マイナスになります')
+        run(f"SELECT delete_paid_leave_adjustment({minus})", TANAKA, fail='事務・管理者だけ')
+        run(f"SELECT delete_paid_leave_adjustment({minus})", OFFICE)
+        run(f"SELECT delete_paid_leave_adjustment({plus})", OFFICE)
+        expect(admin_sql(f"SELECT count(*) FROM paid_leave_adjustments WHERE grant_id = {new_gid}"), '0', 'adjustments gone')
+        run("SELECT delete_paid_leave_grant(1)", role='anon', fail='permission denied')
+    check('手で追加した付与・手での修正を消す（消化は古い付与分から引き直す）', delete_checks)
 
     def rls_checks():
         # 本人・承認者・事務は見える。関係ない人は見えない

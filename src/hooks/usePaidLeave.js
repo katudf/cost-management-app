@@ -69,6 +69,18 @@ export async function addPaidLeaveAdjustment(grantId, deltaDays, reason) {
     return data;
 }
 
+/** 手で追加した付与を、その修正ごと消す（引いていた有給は古い付与分から引き直す） */
+export async function deletePaidLeaveGrant(grantId) {
+    const { error } = await supabase.rpc('delete_paid_leave_grant', { p_grant_id: grantId });
+    if (error) throw error;
+}
+
+/** 手での修正を 1 件消す */
+export async function deletePaidLeaveAdjustment(adjustmentId) {
+    const { error } = await supabase.rpc('delete_paid_leave_adjustment', { p_adjustment_id: adjustmentId });
+    if (error) throw error;
+}
+
 /** 配置表の「現場なし」の有給の日数（移行の案） */
 export async function countAssignmentPaidLeaveDays(workerId, from, to) {
     const { data, error } = await supabase.rpc('count_assignment_paid_leave_days', {

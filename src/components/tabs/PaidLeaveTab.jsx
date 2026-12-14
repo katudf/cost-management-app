@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
-import { CalendarCheck, ListChecks, Gift, Import, Loader2, ChevronRight, X, Plus, Calculator, AlertTriangle, Inbox } from 'lucide-react';
+import { CalendarCheck, ListChecks, Gift, Import, Loader2, ChevronRight, X, Plus, Calculator, AlertTriangle, Inbox, Trash2 } from 'lucide-react';
 import { useToast } from '../Toast';
 import { useConfirm } from '../ConfirmProvider';
 import {
@@ -13,7 +13,7 @@ import {
 } from '../../utils/paidLeaveUtils';
 import {
     fetchPaidLeaveGrants, fetchPaidLeaveAdjustments, fetchPaidLeaveBalances, fetchPaidLeaveObligations,
-    savePaidLeaveGrant, addPaidLeaveAdjustment, countAssignmentPaidLeaveDays,
+    savePaidLeaveGrant, addPaidLeaveAdjustment, countAssignmentPaidLeaveDays, deletePaidLeaveGrant, deletePaidLeaveAdjustment,
     fetchPaidLeaveRequests, fetchPaidLeaveApprovalQueue, decidePaidLeave, cancelPaidLeave,
 } from '../../hooks/usePaidLeave';
 import { LEAVE_PART_LABEL } from '../../utils/leaveUtils';
@@ -531,6 +531,7 @@ const MigrationForm = ({ employees, grants, today, onSaved }) => {
 /** 社員の詳細: 付与分ごとの残り・修正の履歴・手での修正・手で付与を追加 */
 const WorkerDetail = ({ worker, grants, adjustments, balances, onClose, onSaved }) => {
     const { showToast } = useToast();
+    const { confirm } = useConfirm();
     const [adjust, setAdjust] = useState({ grantId: '', delta: '', reason: '' });
     const [manual, setManual] = useState({ grantDate: '', days: '', reason: '' });
     const [isSaving, setIsSaving] = useState(false);
@@ -568,6 +569,29 @@ const WorkerDetail = ({ worker, grants, adjustments, balances, onClose, onSaved 
         }
         run(() => addPaidLeaveAdjustment(Number(adjust.grantId), delta, adjust.reason.trim()), '修正を記録しました',
             () => setAdjust({ grantId: '', delta: '', reason: '' }));
+    };
+
+    const handleDeleteGrant = async (g) => {
+        const adjCount = ownAdjustments.filter(a => a.grant_id === g.id).length;
+        const used = Number(balanceByGrant.get(g.id)?.used_days || 0);
+        const ok = await confirm({
+            title: '手で追加した付与を消す',
+            message: `${g.grant_date} 付与分（${formatDays(g.days)} 日・${g.note || '理由なし'}）を消します。`
+                + (adjCount ? `この付与分の手での修正 ${adjCount} 件も一緒に消えます。` : '')
+                + (used ? `この付与分から引いていた ${formatDays(used)} 日の有給は、ほかの付与分から引き直します。` : '')
+                + '元に戻せません。',
+            confirmText: '消す',
+        });
+        if (ok) run(() => deletePaidLeaveGrant(g.id), '付与を消しました', () => {});
+    };
+
+    const handleDeleteAdjustment = async (a, g) => {
+        const ok = await confirm({
+            title: '手での修正を消す',
+            message: `${g?.grant_date ?? ''} 付与分の ${Number(a.delta_days) > 0 ? '+' : ''}${formatDays(a.delta_days)} 日（${a.reason}）を消します。元に戻せません。`,
+            confirmText: '消す',
+        });
+        if (ok) run(() => deletePaidLeaveAdjustment(a.id), '修正を消しました', () => {});
     };
 
     const handleManual = () => {
@@ -609,6 +633,7 @@ const WorkerDetail = ({ worker, grants, adjustments, balances, onClose, onSaved 
                                     <th className="text-right px-2 py-1.5">修正</th>
                                     <th className="text-right px-2 py-1.5">残り</th>
                                     <th className="text-left px-2 py-1.5">状態</th>
+                                    <th className="px-2 py-1.5"><span className="sr-only">操作</span></th>
                                 </tr>
                             </thead>
                             <tbody className="divide-y divide-slate-100">
@@ -623,6 +648,15 @@ const WorkerDetail = ({ worker, grants, adjustments, balances, onClose, onSaved 
                                             <td className="px-2 py-1.5 text-right font-bold">{b ? formatDays(b.remaining_days) : '-'}</td>
                                             <td className="px-2 py-1.5 text-xs">
                                                 {g.status === PAID_LEAVE_GRANT_STATUS.EXCLUDED ? `外した（${g.note}）` : STATE_LABEL[b?.state] || ''}
+                                            </td>
+                                            <td className="px-2 py-1.5 text-right">
+                                                {g.source === PAID_LEAVE_GRANT_SOURCE.MANUAL && (
+                                                    <button type="button" onClick={() => handleDeleteGrant(g)} disabled={isSaving}
+                                                        aria-label={`${g.grant_date} の手で追加した付与を消す`} title="手で追加した付与を消す"
+                                                        className="p-1 rounded text-slate-400 hover:text-red-600 hover:bg-red-50 disabled:opacity-50">
+                                                        <Trash2 size={14} />
+                                                    </button>
+                                                )}
                                             </td>
                                         </tr>
                                     );
@@ -639,8 +673,13 @@ const WorkerDetail = ({ worker, grants, adjustments, balances, onClose, onSaved 
                             {ownAdjustments.map(a => {
                                 const g = grants.find(x => x.id === a.grant_id);
                                 return (
-                                    <li key={a.id}>
-                                        {String(a.created_at).slice(0, 10)}：{g?.grant_date} 付与分を {Number(a.delta_days) > 0 ? '+' : ''}{formatDays(a.delta_days)} 日（{a.reason}）
+                                    <li key={a.id} className="flex items-center gap-2">
+                                        <span>{String(a.created_at).slice(0, 10)}：{g?.grant_date} 付与分を {Number(a.delta_days) > 0 ? '+' : ''}{formatDays(a.delta_days)} 日（{a.reason}）</span>
+                                        <button type="button" onClick={() => handleDeleteAdjustment(a, g)} disabled={isSaving}
+                                            aria-label={`${g?.grant_date ?? ''} 付与分の修正を消す`} title="この修正を消す"
+                                            className="p-1 rounded text-slate-400 hover:text-red-600 hover:bg-red-50 disabled:opacity-50">
+                                            <Trash2 size={14} />
+                                        </button>
                                     </li>
                                 );
                             })}
