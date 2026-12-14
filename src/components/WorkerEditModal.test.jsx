@@ -1,8 +1,21 @@
 import React from 'react';
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
-import WorkerEditModal from './WorkerEditModal';
 import { EMPLOYMENT_TYPE } from '../utils/constants';
+
+vi.mock('../hooks/useOrganization', () => ({
+    useDepartments: () => ({
+        departments: [
+            { id: 1, name: '工事部', parent_id: null, is_active: true },
+            { id: 2, name: '第1課', parent_id: 1, is_active: true },
+            { id: 3, name: '旧部署', parent_id: null, is_active: false },
+        ],
+        reload: () => Promise.resolve(),
+    }),
+    fetchWorkerDepartmentId: () => Promise.resolve(null),
+}));
+
+const { default: WorkerEditModal } = await import('./WorkerEditModal');
 
 const render = (editingWorker) => renderToStaticMarkup(
     <WorkerEditModal isOpen editingWorker={editingWorker} setEditingWorker={() => {}} onClose={() => {}} onSave={() => {}} />
@@ -36,5 +49,17 @@ describe('WorkerEditModal の雇用の欄', () => {
         expect(checkboxes).toHaveLength(2);
         expect(checkboxes[0]).not.toContain('checked');
         expect(checkboxes[1]).toContain('checked');
+    });
+
+    it('所属部署は木の順に出し、廃止した部署は今の所属のときだけ出す', () => {
+        const html = render({ id: 1, name: '山田', department_id: 2 });
+        expect(html).toContain('所属部署');
+        expect(html).toMatch(/<option value="2" selected="">　第1課<\/option>/);
+        expect(html).not.toContain('旧部署');
+        expect(render({ id: 1, name: '山田', department_id: 3 })).toContain('旧部署（廃止）');
+    });
+
+    it('下請けの作業員には所属部署を出さない', () => {
+        expect(render({ id: 9, name: '下請', subcontractor_id: 1 })).not.toContain('所属部署');
     });
 });

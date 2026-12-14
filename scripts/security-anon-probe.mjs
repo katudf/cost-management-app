@@ -81,6 +81,8 @@ const FORBIDDEN_READS = [
   { name: 'estimate_items', why: '見積明細' },
   { name: 'Customers', why: '顧客情報' },
   { name: 'PurchaseRecords', why: '仕入帳' },
+  { name: 'departments', why: '部署・部署長（組織表）' },
+  { name: 'organization_change_logs', why: '組織の変更の履歴' },
   // 塗料DB系13テーブル（全数を網羅する。
   //   20260910055855_scope_paint_policies_to_authenticated で
   //   ポリシーの対象ロールを authenticated に限定済み）

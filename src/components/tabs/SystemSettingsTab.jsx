@@ -1,11 +1,12 @@
 import React, { useState, useEffect } from 'react';
-import { Settings, Save, CheckCircle2, Award, Activity, UserCheck, Building2, MessageSquare, Share2, KeyRound } from 'lucide-react';
+import { Settings, Save, CheckCircle2, Award, Activity, UserCheck, Building2, MessageSquare, Share2, KeyRound, Network } from 'lucide-react';
 import { useSystemSettings } from '../../hooks/useSystemSettings';
 import { useToast } from '../../components/Toast';
 import { getDailyApiUsage } from '../../utils/aiOptimizeUtils';
 import HolidayCalendar from '../HolidayCalendar';
 import CustomerSettings from './CustomerSettings';
 import StaffSettings from './StaffSettings';
+import OrganizationSettings from './settings/OrganizationSettings';
 import CertificationManager from './settings/CertificationManager';
 import CompanyInfoSettings from './settings/CompanyInfoSettings';
 import LineWorksSettings from './settings/LineWorksSettings';
@@ -16,7 +17,7 @@ import { useAuth } from '../../hooks/useAuth';
 import { isSystemAdminRole } from '../../utils/constants';
 
 /** 設定タブの中のタブ */
-const SUB_TAB_KEYS = ['general', 'calendar', 'certs', 'customers', 'staff', 'company', 'lineworks', 'scheduleShare', 'passwordLogs'];
+const SUB_TAB_KEYS = ['general', 'calendar', 'certs', 'customers', 'staff', 'organization', 'company', 'lineworks', 'scheduleShare', 'passwordLogs'];
 
 const SystemSettingsTab = ({ 
     hourlyWage, 
@@ -95,6 +96,12 @@ const SystemSettingsTab = ({
                     className={`flex items-center gap-2 px-5 py-2.5 rounded-lg text-sm font-bold transition-all ${activeSubTab === 'staff' ? 'bg-blue-600 text-white shadow-md shadow-blue-200' : 'text-slate-500 hover:bg-slate-50 hover:text-slate-700'}`}
                 >
                     <UserCheck size={18} /> 担当者
+                </button>
+                <button
+                    onClick={() => setActiveSubTab('organization')}
+                    className={`flex items-center gap-2 px-5 py-2.5 rounded-lg text-sm font-bold transition-all ${activeSubTab === 'organization' ? 'bg-blue-600 text-white shadow-md shadow-blue-200' : 'text-slate-500 hover:bg-slate-50 hover:text-slate-700'}`}
+                >
+                    <Network size={18} /> 組織
                 </button>
                 <button
                     onClick={() => setActiveSubTab('company')}
@@ -299,6 +306,10 @@ const SystemSettingsTab = ({
 
             {activeSubTab === 'staff' && (
                 <StaffSettings />
+            )}
+
+            {activeSubTab === 'organization' && (
+                <OrganizationSettings />
             )}
 
             {activeSubTab === 'company' && (
