@@ -91,11 +91,19 @@ export const collectCertExpiryAlerts = (workers, { now = new Date(), days = CERT
 };
 
 /**
+ * collectCertExpiryAlerts の一覧から、期限切れ・期限が近いの件数を数える。
+ * @param {ReturnType<typeof collectCertExpiryAlerts>} alerts
+ * @returns {{ expired:number, soon:number, total:number }}
+ */
+export const summarizeCertExpiryAlerts = (alerts) => {
+    const list = alerts ?? [];
+    const expired = list.filter(a => a.status === CERT_EXPIRY_STATUS.EXPIRED).length;
+    return { expired, soon: list.length - expired, total: list.length };
+};
+
+/**
  * 期限切れ・期限が近い資格の件数。
  * @returns {{ expired:number, soon:number, total:number }}
  */
-export const countCertExpiryAlerts = (workers, options) => {
-    const alerts = collectCertExpiryAlerts(workers, options);
-    const expired = alerts.filter(a => a.status === CERT_EXPIRY_STATUS.EXPIRED).length;
-    return { expired, soon: alerts.length - expired, total: alerts.length };
-};
+export const countCertExpiryAlerts = (workers, options) =>
+    summarizeCertExpiryAlerts(collectCertExpiryAlerts(workers, options));
