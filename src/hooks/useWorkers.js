@@ -48,6 +48,10 @@ export function useWorkers({ workers, setWorkers, showToast }) {
         try {
             const workerDataToSave = {
                 ...employment.values,
+                // 所属部署（docs/specs/organization-chart.md）。下請けの作業員は持たない。
+                // 既存の社員は、この画面で選び直したときだけ送る（設定タブの「組織」で移した所属を古い値で戻さない）
+                ...(!editingWorker.subcontractor_id && (!editingWorker.id || editingWorker.department_changed)
+                    ? { department_id: editingWorker.department_id || null } : {}),
                 name: editingWorker.name.trim(),
                 kana: editingWorker.kana || null,
                 birthDate: editingWorker.birthDate || null,

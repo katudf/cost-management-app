@@ -1,7 +1,7 @@
 # 組織表（部署の階層・所属・部署長） 設計書
 
 - 作成日: 2026-12-14
-- 状態: 設計。§1.1 の論点は 2026-12-14 にユーザーと決定済み。未実装
+- 状態: §1.1 の論点は 2026-12-14 にユーザーと決定済み。実装済み（2026-12-14、ブランチ `feat/organization-chart`。§8）。本番には未適用・未マージ
 - 前提: `docs/specs/employee-master.md`（`Workers` を社員マスタにする）が先に入っていること
 - きっかけ: 有給の承認は「それぞれの組織の上長」が行う（例：工事部 課長 → 工事部 部長の 2 段階）。
   今のシステムには部署・上長の情報がない
@@ -137,3 +137,31 @@ RETURNS TABLE (step integer, department_id bigint, approver_worker_id bigint)
 
 - 所属を入れ忘れた社員は承認者なしになり、承認がすべて事務・管理者に集まる。§4.1 の「所属のない社員」の表示で防ぐ
 - 兼務を後から足すときは、`Workers.department_id` を主の所属として残し、副の所属を別の表で持つ
+
+## 8. 実装の記録（2026-12-14）
+
+ブランチ `feat/organization-chart`。マイグレーション `20261214010000_organization_chart.sql`、DB のテスト `scripts/test-organization-chart-db.py`（6 項目）。
+
+### 実装したもの
+
+- §2 の表・列・履歴・`resolve_approval_chain()`・RLS。整合性はトリガー `check_department_integrity`（循環・廃止した部署の下に置く・使われている部署の廃止・下請けの部署長）と
+  `check_worker_department`（廃止した部署への所属）で止める。履歴は `log_department_change` / `log_worker_department_change`
+- 画面: 設定タブに「組織」（`src/components/tabs/settings/OrganizationSettings.jsx`）。部署の木・追加・編集・廃止・削除、所属の移動、所属のない社員、承認の流れの確認
+- 作業員の編集画面に「所属部署」（廃止した部署は今の所属のときだけ出す）
+- データアクセス `src/hooks/useOrganization.js`、純粋関数 `src/utils/organizationUtils.js`（木の並べ方・下の部署・部署のパス）
+
+### 設計から変えた点・足した点
+
+1. `resolve_approval_chain()` は段の数を制限せずに返す。有給の「下から 2 段」は有給の RPC 側で切る
+2. 同じ人が続けて部署長の段は 1 回だけにする（§3 の規則に「前の段と同じ人」を明記した）
+3. 部署の削除は、使われていなければできる（外部キーの RESTRICT で止まる）。使われている部署は廃止にする
+4. `organization_change_logs` に `action`（insert / update / delete）を足した
+5. `resolve_approval_chain()` を呼べるのは本人（`current_employee_id()`）と事務・管理者だけにした（作業員がほかの社員の所属と承認者を調べられないように）。ログインのない接続（DB の中の処理）は通す
+6. 親の付け替えは advisory lock で 1 つずつにし、同時の付け替えで循環しないようにした。親の確認は、部署を作るときと親を変えたときだけ行う
+7. 作業員の編集画面は、開いたときに所属部署を DB から読み直し、選び直したときだけ保存で送る（「組織」で移した所属を古い値で戻さない）
+
+### まだやっていないこと
+
+- 本番への適用と型の再生成。**マイグレーションを先に当ててから画面を出す**（作業員の保存が `department_id` を送るため）
+- 本番で部署・部署長・所属を入れる（管理者・事務）
+- 履歴（`organization_change_logs`）を画面で見る場所。今は DB にだけ残る

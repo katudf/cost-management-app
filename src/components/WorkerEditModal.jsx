@@ -1,12 +1,38 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { User } from 'lucide-react';
 import {
     WORKER_TYPE, WORKER_TYPE_LIST, EMPLOYMENT_TYPE, EMPLOYMENT_TYPE_LABEL, EMPLOYMENT_TYPE_LIST,
 } from '../utils/constants';
 import { defaultPaidLeaveEligible } from '../utils/employeeUtils';
+import { useDepartments, fetchWorkerDepartmentId } from '../hooks/useOrganization';
+import { flattenDepartmentTree } from '../utils/organizationUtils';
 
 const WorkerEditModal = ({ isOpen, editingWorker, setEditingWorker, onClose, onSave }) => {
+    // 所属部署の選択肢（docs/specs/organization-chart.md §4.2）。開いたときに読み直す
+    const { departments, reload: reloadDepartments } = useDepartments();
+    useEffect(() => {
+        if (!isOpen) return;
+        reloadDepartments().catch(error => console.error('部署の取得エラー:', error));
+    }, [isOpen, reloadDepartments]);
+    // 所属は設定タブの「組織」でも変わるので、開いたときに DB の値で置き換える（まだ選び直していなければ）
+    const editingWorkerId = editingWorker?.id;
+    useEffect(() => {
+        if (!isOpen || !editingWorkerId) return;
+        let cancelled = false;
+        fetchWorkerDepartmentId(editingWorkerId)
+            .then(departmentId => {
+                if (cancelled) return;
+                setEditingWorker(prev => (prev && prev.id === editingWorkerId && !prev.department_changed
+                    ? { ...prev, department_id: departmentId } : prev));
+            })
+            .catch(error => console.error('所属部署の取得エラー:', error));
+        return () => { cancelled = true; };
+    }, [isOpen, editingWorkerId, setEditingWorker]);
+
     if (!isOpen || !editingWorker) return null;
+    // 廃止した部署は選ばせない（今その部署に入っている人は、そのまま表示する）
+    const departmentOptions = flattenDepartmentTree(departments)
+        .filter(d => d.is_active || d.id === editingWorker.department_id);
 
     return (
         <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
@@ -145,6 +171,20 @@ const WorkerEditModal = ({ isOpen, editingWorker, setEditingWorker, onClose, onS
                                     placeholder="例: 40"
                                 />
                             </div>
+                        </div>
+                        <div className="mt-3">
+                            <label htmlFor="worker-department" className="block text-xs font-bold text-slate-500 mb-1">所属部署（有給などの承認者が決まります）</label>
+                            <select
+                                id="worker-department"
+                                value={editingWorker.department_id ?? ''}
+                                onChange={(e) => setEditingWorker({ ...editingWorker, department_id: e.target.value ? Number(e.target.value) : null, department_changed: true })}
+                                className="w-full md:w-1/2 border-2 border-slate-200 p-2.5 rounded-lg font-bold text-sm text-slate-700 outline-none focus:border-blue-500"
+                            >
+                                <option value="">所属なし</option>
+                                {departmentOptions.map(d => (
+                                    <option key={d.id} value={d.id}>{'　'.repeat(d.depth)}{d.name}{d.is_active ? '' : '（廃止）'}</option>
+                                ))}
+                            </select>
                         </div>
                         <div className="flex flex-wrap gap-6 mt-3">
                             <label className="inline-flex items-center gap-2 cursor-pointer select-none">
