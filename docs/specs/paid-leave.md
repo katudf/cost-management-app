@@ -224,7 +224,7 @@
 
 ## 4. 画面
 
-### 4.1 管理者画面「有給」タブ（新設。`src/components/tabs/PaidLeaveTab.jsx`）
+### 4.1 管理者画面「従業員」タブの「有給」（新設。`src/components/tabs/PaidLeaveTab.jsx`）
 
 - **一覧**: 社員ごとに、確定した残り・承認待ち・次に失効する日数と日付・年 5 日（取得日数／期限／あと何日）。雇用区分・部署で絞り込み
 - **付与の案**: 付与日が来た（または 30 日以内に来る）社員の案。確定・外す（理由必須）・日数を直して確定（理由必須）。「休職中」の社員には案の横に印を出す（P2）
@@ -315,7 +315,7 @@
 - RPC: `save_paid_leave_grant`（付与の確定・外す・手で追加・移行）、`add_paid_leave_adjustment`（手での修正）、
   `get_paid_leave_balances`（付与分ごとの残り。状態は active / future / expired / resigned）、`get_paid_leave_obligations`（年 5 日）、
   `count_assignment_paid_leave_days`（移行の案）
-- 画面: 管理者画面に「有給」タブ（`src/components/tabs/PaidLeaveTab.jsx`）。一覧（雇用区分・部署で絞り込み）・付与の案・移行・社員の詳細（付与分ごとの残り、修正の履歴、手での修正、付与を手で追加）
+- 画面: 管理者画面の「従業員」タブの中に「有給」（`src/components/tabs/PaidLeaveTab.jsx`）。一覧（雇用区分・部署で絞り込み）・付与の案・移行・社員の詳細（付与分ごとの残り、修正の履歴、手での修正、付与を手で追加）
 - 純粋関数 `src/utils/paidLeaveUtils.js`（付与日数の表・付与日・付与の案・残日数のまとめ）、データアクセス `src/hooks/usePaidLeave.js`
 
 設計から変えた点・決めた点:
@@ -343,7 +343,7 @@
   `save_worker_day_leave` は、種別と振替元が同じ行を残すように直した（同じ内容の再保存で申請が増えない）
 - `get_paid_leave_balances` は消化を引き、`get_paid_leave_obligations` は承認済みの申請を数えるように直した
 - 画面: 「自分の有給」（`src/components/paidLeave/MyPaidLeave.jsx`。作業員画面のヘッダーの「有給」、管理者画面のヘッダーの「自分の有給」から開く）、
-  管理者画面「有給」タブに「申請」（承認者なしの承認待ちを代わりに決める・取り消し）、日報の「この日の休み」に使える残りと申請の状態
+  管理者画面「従業員」›「有給」に「申請」（承認者なしの承認待ちを代わりに決める・取り消し）、日報の「この日の休み」に使える残りと申請の状態
 
 設計から変えた点・決めた点:
 
@@ -368,9 +368,14 @@
 
 マイグレーション `20261216000000_paid_leave_delete_manual.sql`。DB のテストは `scripts/test-paid-leave-requests-db.py`（11 項目）に足した。
 
-- 社員の詳細パネル（有給タブ）で、手で追加した付与（`source = 'manual'`）と、手での修正の履歴の各行にごみ箱のボタンを付けた。事務・管理者だけ
+- 社員の詳細パネル（従業員 › 有給）で、手で追加した付与（`source = 'manual'`）と、手での修正の履歴の各行にごみ箱のボタンを付けた。事務・管理者だけ
 - RPC: `delete_paid_leave_grant`（その付与分の修正も一緒に消す）・`delete_paid_leave_adjustment`（消すと付与日数がマイナスになる修正は消せない）
 - その付与分から引いていた承認済みの有給は、取得日の順にほかの付与分から引き直す（`_reallocate_paid_leave_requests`）
 
 設計から変えた点: §3.1 の「付与の記録は消さない」に対し、手で追加した付与と手での修正は、入れ間違いを直すために消せるようにした（ユーザーの指示）。
 自動の案・移行の付与は消せない（外す・手での修正で直す）。消した記録は残らない。
+
+### 有給を従業員タブの中へ（2026-12-14）
+
+- 管理者画面の上の「有給」タブをなくし、「従業員」タブの中に「名簿」「有給」の切り替えを置いた（`src/components/tabs/EmployeesSection.jsx`。ユーザーの指示）
+- 直接開くリンクは `?tab=workers&sub=paid_leave`。前の `?tab=paid_leave` も同じところを開く

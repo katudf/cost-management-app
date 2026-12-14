@@ -46,7 +46,7 @@ const PROBLEM_LABEL = {
 const inputClass = 'border border-slate-200 rounded-lg px-2 py-1.5 text-sm font-bold text-slate-700 outline-none focus:border-blue-500';
 
 /**
- * 管理者画面「有給」タブ（docs/specs/paid-leave.md §4.1。第 1 段階: 一覧・付与の案・移行・社員の詳細）
+ * 管理者画面「従業員」タブの「有給」（docs/specs/paid-leave.md §4.1。第 1 段階: 一覧・付与の案・移行・社員の詳細）
  * @param {{ workers: Array<object> }} props 自社の社員（下請けを除いた Workers）
  */
 export default function PaidLeaveTab({ workers }) {

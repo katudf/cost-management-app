@@ -39,6 +39,7 @@ import ProjectListView from './components/dashboard/ProjectListView';
 import ProjectCompactView from './components/dashboard/ProjectCompactView';
 import InputTab from './components/tabs/InputTab';
 import PaidLeaveTab from './components/tabs/PaidLeaveTab';
+import EmployeesSection, { EMPLOYEES_SUB_TAB, EMPLOYEES_SUB_TAB_KEYS } from './components/tabs/EmployeesSection';
 import MyPaidLeaveDialog from './components/paidLeave/MyPaidLeaveDialog';
 import MasterTab from './components/tabs/MasterTab';
 // 開いたときだけ読み込むタブ（docs/roadmap.md P1-1）。ホーム・工事詳細のタブは最初から読み込む
@@ -62,8 +63,9 @@ const ImportExcelButton = ({ onClick, className, iconSize = 18 }) => (
     </button>
 );
 
-/** ?tab= で直接開けるタブ */
-const ADMIN_TAB_KEYS = ['dashboard', 'assignment', 'daily_report', 'estimate', 'workers', 'paid_leave', 'subcontractors', 'paint_db', 'settings'];
+/** ?tab= で直接開けるタブ（有給は従業員タブの中。?tab=paid_leave は ?tab=workers&sub=paid_leave と同じ） */
+const ADMIN_TAB_KEYS = ['dashboard', 'assignment', 'daily_report', 'estimate', 'workers', 'subcontractors', 'paint_db', 'settings'];
+const ADMIN_TAB_ALIASES = { paid_leave: { tab: 'workers', sub: EMPLOYEES_SUB_TAB.PAID_LEAVE } };
 
 const App = () => {
     const { showToast } = useToast();
@@ -74,7 +76,14 @@ const App = () => {
     // URL に ?tab=estimate などがあれば、トップページを飛ばしてそのタブを開く（LINE WORKS 通知のリンク用）
     const [initialTab] = useState(() => {
         const tab = new URLSearchParams(window.location.search).get('tab');
+        if (ADMIN_TAB_ALIASES[tab]) return ADMIN_TAB_ALIASES[tab].tab;
         return ADMIN_TAB_KEYS.includes(tab) ? tab : null;
+    });
+    // 従業員タブの中のタブ（名簿・有給）。?tab=workers&sub=paid_leave・?tab=paid_leave から有給を開く
+    const [workersSubTab, setWorkersSubTab] = useState(() => {
+        const params = new URLSearchParams(window.location.search);
+        const sub = ADMIN_TAB_ALIASES[params.get('tab')]?.sub ?? params.get('sub');
+        return initialTab === 'workers' && EMPLOYEES_SUB_TAB_KEYS.includes(sub) ? sub : EMPLOYEES_SUB_TAB.LIST;
     });
     const [activeTab, setActiveTab] = useState(initialTab ?? 'dashboard');
     // ログイン直後はトップページ（タイル画面）を表示し、タイル選択で各タブへ入る。
@@ -671,7 +680,6 @@ const App = () => {
                                     { key: 'daily_report', label: '日報', Icon: FileText },
                                     { key: 'estimate', label: '見積', Icon: Clipboard },
                                     { key: 'workers', label: '従業員', Icon: Users },
-                                    { key: 'paid_leave', label: '有給', Icon: CalendarCheck },
                                     { key: 'subcontractors', label: '協力業者', Icon: Building2 },
                                     { key: 'paint_db', label: 'データベース', Icon: Database },
                                     { key: 'settings', label: '設定', Icon: Settings },
@@ -1071,23 +1079,25 @@ const App = () => {
                     )}
 
                     {activeTab === 'workers' && (
-                        <WorkersTab
-                            isLoading={isLoading}
-                            workers={employeeWorkers}
-                            addWorker={workerOps.addWorker}
-                            handleWorkerReorder={workerOps.handleWorkerReorder}
-                            openEditWorkerModal={workerOps.openEditWorkerModal}
-                            removeWorker={workerOps.removeWorker}
-                            canManageLogins={isAdminRole(currentStaff?.role)}
-                            isSystemAdmin={isSystemAdminRole(currentStaff?.role)}
-                            markWorkerLoginLinked={workerOps.markWorkerLoginLinked}
-                            toggleWorkerAssignmentVisibility={workerOps.toggleWorkerAssignmentVisibility}
-                            showToast={showToast}
-                        />
-                    )}
-
-                    {activeTab === 'paid_leave' && (
-                        <PaidLeaveTab workers={employeeWorkers} />
+                        <EmployeesSection subTab={workersSubTab} onSubTabChange={setWorkersSubTab}>
+                            {workersSubTab === EMPLOYEES_SUB_TAB.PAID_LEAVE ? (
+                                <PaidLeaveTab workers={employeeWorkers} />
+                            ) : (
+                                <WorkersTab
+                                    isLoading={isLoading}
+                                    workers={employeeWorkers}
+                                    addWorker={workerOps.addWorker}
+                                    handleWorkerReorder={workerOps.handleWorkerReorder}
+                                    openEditWorkerModal={workerOps.openEditWorkerModal}
+                                    removeWorker={workerOps.removeWorker}
+                                    canManageLogins={isAdminRole(currentStaff?.role)}
+                                    isSystemAdmin={isSystemAdminRole(currentStaff?.role)}
+                                    markWorkerLoginLinked={workerOps.markWorkerLoginLinked}
+                                    toggleWorkerAssignmentVisibility={workerOps.toggleWorkerAssignmentVisibility}
+                                    showToast={showToast}
+                                />
+                            )}
+                        </EmployeesSection>
                     )}
 
                     {activeTab === 'subcontractors' && (
