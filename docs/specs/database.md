@@ -270,9 +270,19 @@ CREATE TABLE public.Workers (
   address text,
   contactInfo text,
   cpdsNumber text,           -- CPDS番号等
-  stamp_url text             -- 印影画像URL
+  stamp_url text,            -- 印影画像URL
+  -- 社員マスタ（20261214000000_employee_master.sql、docs/specs/employee-master.md）
+  employment_type text,               -- 雇用区分 regular / part_time / officer。下請けの作業員は NULL
+  weekly_work_days numeric(2,1),      -- 週の所定労働日数（パートは必須）
+  weekly_work_hours numeric(4,1),     -- 週の所定労働時間
+  paid_leave_eligible boolean NOT NULL DEFAULT true,  -- 有給の対象か（役員は画面で既定 false）
+  on_leave_of_absence boolean NOT NULL DEFAULT false  -- 休職中（有給の付与の案に印を出すだけ）
 );
 ```
+
+※ この DDL には `worker_type`・`auth_user_id`・`show_in_assignment`・`subcontractor_id`・`lineworks_user_id` などが載っていない（正は `supabase/migrations/` と `src/types/supabase.ts`）。
+
+`office_staff.worker_id`（→ `Workers`、ON DELETE SET NULL、1 社員に 1 行まで）で、担当者がどの社員かをつなぐ。変えられるのは管理者だけ（トリガー `trg_protect_office_staff_worker_id`）。
 
 ### Customers (顧客)
 取引先顧客情報を管理します。

@@ -1,0 +1,40 @@
+import React from 'react';
+import { describe, it, expect } from 'vitest';
+import { renderToStaticMarkup } from 'react-dom/server';
+import WorkerEditModal from './WorkerEditModal';
+import { EMPLOYMENT_TYPE } from '../utils/constants';
+
+const render = (editingWorker) => renderToStaticMarkup(
+    <WorkerEditModal isOpen editingWorker={editingWorker} setEditingWorker={() => {}} onClose={() => {}} onSave={() => {}} />
+);
+
+describe('WorkerEditModal の雇用の欄', () => {
+    it('自社の社員には雇用区分・所定日数/時間・有給の対象・休職中を出す', () => {
+        const html = render({ id: 1, name: '山田 太郎', employment_type: EMPLOYMENT_TYPE.REGULAR, paid_leave_eligible: true });
+        expect(html).toContain('雇用区分');
+        expect(html).toContain('週の所定労働日数');
+        expect(html).toContain('週の所定労働時間');
+        expect(html).toContain('有給の対象');
+        expect(html).toContain('休職中');
+        expect(html).toMatch(/<option value="regular" selected="">正社員<\/option>/);
+    });
+
+    it('パートは週の所定労働日数を必須の印付きで出す', () => {
+        const html = render({ id: 1, name: '佐藤', employment_type: EMPLOYMENT_TYPE.PART_TIME, weekly_work_days: 3 });
+        expect(html).toMatch(/週の所定労働日数<span class="text-red-500"> \*<\/span>/);
+        expect(html).toContain('value="3"');
+    });
+
+    it('下請けの作業員には雇用の欄を出さない', () => {
+        const html = render({ id: 9, name: '下請 八郎', subcontractor_id: 1 });
+        expect(html).not.toContain('雇用区分');
+    });
+
+    it('有給の対象・休職中のチェックを値どおりに出す', () => {
+        const html = render({ id: 1, name: '役員', employment_type: EMPLOYMENT_TYPE.OFFICER, paid_leave_eligible: false, on_leave_of_absence: true });
+        const checkboxes = html.match(/<input type="checkbox"[^>]*>/g);
+        expect(checkboxes).toHaveLength(2);
+        expect(checkboxes[0]).not.toContain('checked');
+        expect(checkboxes[1]).toContain('checked');
+    });
+});

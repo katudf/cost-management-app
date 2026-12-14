@@ -583,6 +583,7 @@ window.addEventListener('beforeunload', (e) => {
   移行期間（フェーズ1）は `@` を含む入力を従来のメールアドレスとして受け付ける。設計は [`specs/login-id.md`](specs/login-id.md)
 - `AuthProvider` (`src/hooks/useAuth.jsx`) がセッションを保持する
 - `office_staff.auth_user_id` で Auth ユーザーと担当者マスタを紐付ける
+- `office_staff.worker_id` で担当者を社員（`Workers`）に紐付ける（管理者だけが変更できる）。ログインしている人の社員 ID は `current_employee_id()`（担当者なら `worker_id`、作業員の個人アカウントなら `current_worker_id()`）。組織表・有給の本人判定に使う（`docs/specs/employee-master.md`）
 - ID発行・ID割り当て（移行用）・パスワードリセット・ID変更・ログインのある担当者の削除は `manage-staff-login` Edge Function。
   admin は office / worker / viewer の行まで、admin / system_admin の行は system_admin だけが操作できる（DB の `assert_can_manage_staff_login` で判定）
 - 管理者の任命・解任（role の admin への変更・admin からの変更）と管理者の行の紐付け変更・削除は system_admin だけ（保護トリガー）

@@ -1,7 +1,7 @@
 # 社員マスタの整理（Workers を社員マスタにする） 設計書
 
 - 作成日: 2026-12-14
-- 状態: 設計。§1.1 の論点は 2026-12-14 にユーザーと決定済み（すべて推奨案）。未実装
+- 状態: §1.1 の論点は 2026-12-14 にユーザーと決定済み（すべて推奨案）。DB と画面の一部を実装（2026-12-14、ブランチ `feat/employee-master`。§9）。本番には未適用・未マージ
 - きっかけ: 有給管理（`docs/specs/paid-leave.md`）と組織表（`docs/specs/organization-chart.md`）を作るにあたり、
   「社員が誰か」を 1 つの表で引けるようにする必要がある。今は人の情報が `Workers` と `office_staff` に分かれ、
   `office_staff` にしかいない人（役員・パート、2026-12-14 時点で 4 人）がいる
@@ -72,7 +72,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS office_staff_worker_id_key ON public.office_st
 
 - 1 人の社員につながる担当者は 1 行まで
 - `role IN ('worker','system_admin')` の行（共有アカウント・管理用アカウント）は人ではないので NULL のまま
-- `worker_id` の変更は事務・管理者だけ（今の `protect_office_staff_privileged_columns` トリガーに `worker_id` を足す）
+- `worker_id` の変更は管理者（admin / system_admin）だけ。別のトリガー `trg_protect_office_staff_worker_id` で止める（§9-1）
 
 ### 3.3 「ログインしている人の社員 ID」
 
@@ -140,3 +140,37 @@ CREATE OR REPLACE FUNCTION public.current_employee_id() RETURNS bigint ...
 ## 8. 見つけたドキュメントとコードの食い違い
 
 - `CLAUDE.md` の主要DBテーブルの表は `office_staff` を「担当者（事務・営業）」としているが、実際には `role` に `worker`（共有アカウント）・`system_admin` もあり、人ではない行を含む
+
+## 9. 実装の記録（2026-12-14）
+
+ブランチ `feat/employee-master`。マイグレーション `20261214000000_employee_master.sql`、DB のテスト `scripts/test-employee-master-db.py`（5 項目）。
+
+### 実装したもの
+
+- §3.1 の列と制約（雇用区分の値・下請けは NULL・パートは所定日数が必須・日数/時間の範囲）、§3.2 の `office_staff.worker_id`、§3.3 の `current_employee_id()`
+- 定数 `EMPLOYMENT_TYPE` / `EMPLOYMENT_TYPE_LABEL` / `EMPLOYMENT_TYPE_LIST`（`constants.js`）、純粋関数 `src/utils/employeeUtils.js`（入力の検証・役員の既定値・担当者につなぐ社員の候補）
+- 作業員の編集画面（`WorkerEditModal.jsx`）に「雇用」の欄。役員を選ぶと「有給の対象」が外れる。下請けの作業員には出さない
+- 従業員の一覧（`WorkersTab.jsx`）に雇用区分の印。未設定の社員は「雇用区分 未設定」と目立たせる
+- 担当者の一覧（`StaffSettings.jsx`）に「社員」の列。管理者が社員を選んでつなぐ。同じログインの作業員・同じ名前の作業員を「候補」として先に出す。未設定は黄色
+
+### 設計から変えた点
+
+1. **担当者と社員のつなぎ替えは管理者だけ**（設計は「事務・管理者」）。`current_employee_id()` はこの列で本人を決め、組織表・有給の承認者の判定に使う。
+   事務が自分の担当者の行を上長の社員につなぐと、上長として承認できてしまうため、`role`・`auth_user_id` と同じ扱いにした
+2. **作業員画面のログインがある社員は、同じログインの担当者にしかつなげない**（設計になかった制約）。別人へのなりすましを防ぐ
+3. ログインしていない接続（DB の直接操作・service_role）はトリガーを通す（本番での移行作業のため）
+4. 担当者兼作業員（同じログインの作業員がいる担当者）は、その作業員にしかつなげない（コードレビューの指摘。`current_employee_id()` と `current_worker_id()` が別の社員を指さないようにする）
+5. 担当者のログインを別のログインに付け替えたら、つないだ社員を外す（初めてログインを発行したときは外さない）。トリガーは `worker_id` と `auth_user_id` の変更で動く
+6. 社員の削除に伴う外部キーの `SET NULL` はトリガーで止めない（事務も社員を削除できるため）
+7. 新しく追加する社員は雇用区分を選ばないと保存できない（黙って正社員にしない）。既存の社員は「未設定」の印で入力を促す
+
+### まだやっていないこと
+
+- §4.1 の「管理者画面を使う」の付け外し（社員の画面から `office_staff` の行を作る・消す）と、§4.2 の「人に結びつく担当者の登録を社員の画面へ移す」。
+  今は担当者の画面（設定タブ）で担当者を作り、「社員」の列でつなぐ。ログインの発行（Edge Function `manage-staff-login`）とロールの権限の規則が絡むので、別の段階にする
+- §3.1 の「自社の社員は雇用区分が必須」の制約（本番で全員を入れ終えてから）
+- 本番への適用と型（`src/types/supabase.ts`）の再生成。**マイグレーションを先に当ててから画面を出す**（画面が新しい列を保存するため）
+
+### 残るリスク
+
+- `Workers.auth_user_id` があとから変わった（作業員のログインを付け替えた）とき、つないだ担当者とのログインの一致は確かめ直さない（担当者側の付け替えは 5 で外す）。つなぎ替えは管理者だけなので、運用で気をつける

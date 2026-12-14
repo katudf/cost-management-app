@@ -25,6 +25,21 @@ export async function fetchMyLoginId() {
     return data || null;
 }
 
+/**
+ * 担当者につなぐ社員の選択肢（docs/specs/employee-master.md §4.2）。
+ * 自社の社員だけ（下請けの作業員は除く）。事務・管理者以外は RLS で 0 件になる。
+ * auth_user_id は「同じログインの作業員」を候補の先頭に出すためだけに使う。
+ */
+export async function fetchEmployeeOptions() {
+    const { data, error } = await supabase
+        .from('Workers')
+        .select('id, name, kana, auth_user_id, resignation_date, subcontractor_id, display_order')
+        .is('subcontractor_id', null)
+        .order('display_order', { ascending: true, nullsFirst: false });
+    if (error) throw error;
+    return (data || []).filter(w => w.name && w.name.trim() !== '');
+}
+
 export function useStaffSettingsData() {
     const [staffList, setStaffList] = useState([]);
     const [isLoading, setIsLoading] = useState(true);
@@ -55,6 +70,16 @@ export function useStaffSettingsData() {
             })));
         } finally {
             setIsLoading(false);
+        }
+    }, []);
+
+    /** 担当者を社員につなぐ（null で外す）。管理者だけ（DB のトリガーが止める） */
+    const linkStaffToEmployee = useCallback(async (staffId, workerId) => {
+        const { data, error } = await supabase
+            .from('office_staff').update({ worker_id: workerId }).eq('id', staffId).select('id, worker_id');
+        if (error) throw error;
+        if (!data || data.length === 0) {
+            throw new Error('更新する権限がないか、対象の担当者が見つかりません。');
         }
     }, []);
 
@@ -114,7 +139,7 @@ export function useStaffSettingsData() {
     );
 
     return {
-        staffList, isLoading, refetch, createStaff, updateStaff, deleteStaff,
+        staffList, isLoading, refetch, createStaff, updateStaff, deleteStaff, linkStaffToEmployee,
         createLogin, assignLoginId, resetPassword, changeLoginId,
     };
 }
