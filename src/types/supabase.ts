@@ -887,6 +887,7 @@ export type Database = {
           lineworks_user_id: string | null
           name: string
           role: string | null
+          worker_id: number | null
         }
         ComputedFields: never
         Insert: {
@@ -897,6 +898,7 @@ export type Database = {
           lineworks_user_id?: string | null
           name: string
           role?: string | null
+          worker_id?: number | null
         }
         Update: {
           auth_user_id?: string | null
@@ -906,8 +908,24 @@ export type Database = {
           lineworks_user_id?: string | null
           name?: string
           role?: string | null
+          worker_id?: number | null
         }
-        Relationships: []
+        Relationships: [
+          {
+            foreignKeyName: "office_staff_worker_id_fkey"
+            columns: ["worker_id"]
+            isOneToOne: false
+            referencedRelation: "Workers"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "office_staff_worker_id_fkey"
+            columns: ["worker_id"]
+            isOneToOne: false
+            referencedRelation: "workers_directory"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       OvertimeApprovals: {
         Row: {
@@ -2286,16 +2304,21 @@ export type Database = {
           cpdsNumber: string | null
           created_at: string
           display_order: number | null
+          employment_type: string | null
           hireDate: string | null
           id: number
           kana: string | null
           lineworks_user_id: string | null
           name: string | null
+          on_leave_of_absence: boolean
           order: number | null
+          paid_leave_eligible: boolean
           resignation_date: string | null
           show_in_assignment: boolean
           stamp_url: string | null
           subcontractor_id: number | null
+          weekly_work_days: number | null
+          weekly_work_hours: number | null
           worker_type: string
         }
         ComputedFields: never
@@ -2307,16 +2330,21 @@ export type Database = {
           cpdsNumber?: string | null
           created_at?: string
           display_order?: number | null
+          employment_type?: string | null
           hireDate?: string | null
           id?: number
           kana?: string | null
           lineworks_user_id?: string | null
           name?: string | null
+          on_leave_of_absence?: boolean
           order?: number | null
+          paid_leave_eligible?: boolean
           resignation_date?: string | null
           show_in_assignment?: boolean
           stamp_url?: string | null
           subcontractor_id?: number | null
+          weekly_work_days?: number | null
+          weekly_work_hours?: number | null
           worker_type?: string
         }
         Update: {
@@ -2327,16 +2355,21 @@ export type Database = {
           cpdsNumber?: string | null
           created_at?: string
           display_order?: number | null
+          employment_type?: string | null
           hireDate?: string | null
           id?: number
           kana?: string | null
           lineworks_user_id?: string | null
           name?: string | null
+          on_leave_of_absence?: boolean
           order?: number | null
+          paid_leave_eligible?: boolean
           resignation_date?: string | null
           show_in_assignment?: boolean
           stamp_url?: string | null
           subcontractor_id?: number | null
+          weekly_work_days?: number | null
+          weekly_work_hours?: number | null
           worker_type?: string
         }
         Relationships: [
@@ -2651,6 +2684,7 @@ export type Database = {
           lineworks_user_id: string | null
           name: string
           role: string | null
+          worker_id: number | null
         }
         SetofOptions: {
           from: "*"
@@ -2669,16 +2703,21 @@ export type Database = {
           cpdsNumber: string | null
           created_at: string
           display_order: number | null
+          employment_type: string | null
           hireDate: string | null
           id: number
           kana: string | null
           lineworks_user_id: string | null
           name: string | null
+          on_leave_of_absence: boolean
           order: number | null
+          paid_leave_eligible: boolean
           resignation_date: string | null
           show_in_assignment: boolean
           stamp_url: string | null
           subcontractor_id: number | null
+          weekly_work_days: number | null
+          weekly_work_hours: number | null
           worker_type: string
         }
         SetofOptions: {
@@ -2901,16 +2940,21 @@ export type Database = {
           cpdsNumber: string | null
           created_at: string
           display_order: number | null
+          employment_type: string | null
           hireDate: string | null
           id: number
           kana: string | null
           lineworks_user_id: string | null
           name: string | null
+          on_leave_of_absence: boolean
           order: number | null
+          paid_leave_eligible: boolean
           resignation_date: string | null
           show_in_assignment: boolean
           stamp_url: string | null
           subcontractor_id: number | null
+          weekly_work_days: number | null
+          weekly_work_hours: number | null
           worker_type: string
         }
         SetofOptions: {
@@ -2930,6 +2974,7 @@ export type Database = {
           lineworks_user_id: string | null
           name: string
           role: string | null
+          worker_id: number | null
         }
         SetofOptions: {
           from: "*"
@@ -2948,16 +2993,21 @@ export type Database = {
           cpdsNumber: string | null
           created_at: string
           display_order: number | null
+          employment_type: string | null
           hireDate: string | null
           id: number
           kana: string | null
           lineworks_user_id: string | null
           name: string | null
+          on_leave_of_absence: boolean
           order: number | null
+          paid_leave_eligible: boolean
           resignation_date: string | null
           show_in_assignment: boolean
           stamp_url: string | null
           subcontractor_id: number | null
+          weekly_work_days: number | null
+          weekly_work_hours: number | null
           worker_type: string
         }
         SetofOptions: {
@@ -2982,16 +3032,21 @@ export type Database = {
           cpdsNumber: string | null
           created_at: string
           display_order: number | null
+          employment_type: string | null
           hireDate: string | null
           id: number
           kana: string | null
           lineworks_user_id: string | null
           name: string | null
+          on_leave_of_absence: boolean
           order: number | null
+          paid_leave_eligible: boolean
           resignation_date: string | null
           show_in_assignment: boolean
           stamp_url: string | null
           subcontractor_id: number | null
+          weekly_work_days: number | null
+          weekly_work_hours: number | null
           worker_type: string
         }
         SetofOptions: {
@@ -3033,6 +3088,7 @@ export type Database = {
         Args: Record<PropertyKey, never>
         Returns: number
       }
+      current_employee_id: { Args: Record<PropertyKey, never>; Returns: number }
       current_staff_role: { Args: Record<PropertyKey, never>; Returns: string }
       current_worker_id: { Args: Record<PropertyKey, never>; Returns: number }
       current_worker_name: { Args: Record<PropertyKey, never>; Returns: string }
