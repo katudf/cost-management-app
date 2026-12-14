@@ -75,6 +75,50 @@ export const EMPLOYMENT_TYPE_LIST = [
     EMPLOYMENT_TYPE.OFFICER,
 ];
 
+// === 有給の付与（docs/specs/paid-leave.md §3.1・3.6。DB の CHECK・get_paid_leave_balances と揃える）===
+export const PAID_LEAVE_GRANT_STATUS = {
+    CONFIRMED: 'confirmed', // 確定
+    EXCLUDED: 'excluded',   // 付与の案を外した
+};
+export const PAID_LEAVE_GRANT_SOURCE = {
+    AUTO: 'auto',           // 自動の案から確定
+    MANUAL: 'manual',       // 手で追加
+    MIGRATION: 'migration', // 使い始めの残日数
+};
+export const PAID_LEAVE_BALANCE_STATE = {
+    ACTIVE: 'active',     // 使える
+    FUTURE: 'future',     // 付与日がまだ
+    EXPIRED: 'expired',   // 時効で消えた
+    RESIGNED: 'resigned', // 退職で消えた
+};
+
+// === 有給の申請（docs/specs/paid-leave.md §3.2。DB の CHECK と揃える）===
+export const PAID_LEAVE_REQUEST_STATUS = {
+    PENDING: 'pending',     // 承認待ち
+    APPROVED: 'approved',   // 承認済み
+    REJECTED: 'rejected',   // 却下
+    WITHDRAWN: 'withdrawn', // 承認前に取り下げ
+    CANCELLED: 'cancelled', // 承認後に取り消し
+};
+export const PAID_LEAVE_REQUEST_STATUS_LABEL = {
+    [PAID_LEAVE_REQUEST_STATUS.PENDING]: '承認待ち',
+    [PAID_LEAVE_REQUEST_STATUS.APPROVED]: '承認済み',
+    [PAID_LEAVE_REQUEST_STATUS.REJECTED]: '却下',
+    [PAID_LEAVE_REQUEST_STATUS.WITHDRAWN]: '取り下げ',
+    [PAID_LEAVE_REQUEST_STATUS.CANCELLED]: '取り消し',
+};
+export const PAID_LEAVE_REQUEST_SOURCE = {
+    ADVANCE: 'advance',           // 事前の申請
+    DAILY_REPORT: 'daily_report', // 本人が日報から
+    ADMIN: 'admin',               // 事務・管理者が配置表から本人の代わりに
+};
+export const PAID_LEAVE_REQUEST_SOURCE_LABEL = {
+    [PAID_LEAVE_REQUEST_SOURCE.ADVANCE]: '事前の申請',
+    [PAID_LEAVE_REQUEST_SOURCE.DAILY_REPORT]: '日報から',
+    [PAID_LEAVE_REQUEST_SOURCE.ADMIN]: '配置表から（代理）',
+};
+export const PAID_LEAVE_DECISION = { APPROVED: 'approved', REJECTED: 'rejected' };
+
 // === 見積ステータス ===
 export const ESTIMATE_STATUS = {
     DRAFT: 'draft',

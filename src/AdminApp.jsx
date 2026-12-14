@@ -17,7 +17,7 @@ import HomeLanding from './components/HomeLanding';
 import { collectCertExpiryAlerts, summarizeCertExpiryAlerts, CERT_EXPIRY_WARNING_DAYS } from './utils/certificationExpiry';
 import { useJapanToday } from './hooks/useJapanToday';
 import logoUrl from './img/kimura-logo.svg';
-import { Clipboard, BarChart3, Settings, Home, TrendingDown, TrendingUp, DollarSign, FolderGit2, PlusCircle, Loader2, User, Users, FileText, Calendar, Search, GripVertical, LogOut, Bell, Clock, Database, Upload, HelpCircle, Building2 } from 'lucide-react';
+import { Clipboard, BarChart3, Settings, Home, TrendingDown, TrendingUp, DollarSign, FolderGit2, PlusCircle, Loader2, User, Users, FileText, Calendar, Search, GripVertical, LogOut, Bell, Clock, Database, Upload, HelpCircle, Building2, CalendarCheck } from 'lucide-react';
 import { buildWeekDays, buildWeekPrefix, fetchWeeklyReportData, getBreakSettingsWarning } from './hooks/useWeeklyReportData';
 import { DEFAULT_MASTER_DATA, PROJECT_STATUS, PROJECT_STATUS_LIST, PROJECT_STATUS_COLOR, ITEM_TYPE, DASHBOARD_VIEW_MODE, DASHBOARD_VIEW_MODE_LIST, isSystemAdminRole, isAdminRole, canUseAdminApp } from './utils/constants';
 import { calculateAge, mondayStrOf } from './utils/dateUtils';
@@ -38,6 +38,9 @@ import DashboardViewSwitcher from './components/dashboard/DashboardViewSwitcher'
 import ProjectListView from './components/dashboard/ProjectListView';
 import ProjectCompactView from './components/dashboard/ProjectCompactView';
 import InputTab from './components/tabs/InputTab';
+import PaidLeaveTab from './components/tabs/PaidLeaveTab';
+import EmployeesSection, { EMPLOYEES_SUB_TAB, EMPLOYEES_SUB_TAB_KEYS } from './components/tabs/EmployeesSection';
+import MyPaidLeaveDialog from './components/paidLeave/MyPaidLeaveDialog';
 import MasterTab from './components/tabs/MasterTab';
 // 開いたときだけ読み込むタブ（docs/roadmap.md P1-1）。ホーム・工事詳細のタブは最初から読み込む
 const WorkersTab = lazyWithReload(() => import('./components/tabs/WorkersTab'));
@@ -60,8 +63,9 @@ const ImportExcelButton = ({ onClick, className, iconSize = 18 }) => (
     </button>
 );
 
-/** ?tab= で直接開けるタブ */
+/** ?tab= で直接開けるタブ（有給は従業員タブの中。?tab=paid_leave は ?tab=workers&sub=paid_leave と同じ） */
 const ADMIN_TAB_KEYS = ['dashboard', 'assignment', 'daily_report', 'estimate', 'workers', 'subcontractors', 'paint_db', 'settings'];
+const ADMIN_TAB_ALIASES = { paid_leave: { tab: 'workers', sub: EMPLOYEES_SUB_TAB.PAID_LEAVE } };
 
 const App = () => {
     const { showToast } = useToast();
@@ -72,7 +76,14 @@ const App = () => {
     // URL に ?tab=estimate などがあれば、トップページを飛ばしてそのタブを開く（LINE WORKS 通知のリンク用）
     const [initialTab] = useState(() => {
         const tab = new URLSearchParams(window.location.search).get('tab');
+        if (ADMIN_TAB_ALIASES[tab]) return ADMIN_TAB_ALIASES[tab].tab;
         return ADMIN_TAB_KEYS.includes(tab) ? tab : null;
+    });
+    // 従業員タブの中のタブ（名簿・有給）。?tab=workers&sub=paid_leave・?tab=paid_leave から有給を開く
+    const [workersSubTab, setWorkersSubTab] = useState(() => {
+        const params = new URLSearchParams(window.location.search);
+        const sub = ADMIN_TAB_ALIASES[params.get('tab')]?.sub ?? params.get('sub');
+        return initialTab === 'workers' && EMPLOYEES_SUB_TAB_KEYS.includes(sub) ? sub : EMPLOYEES_SUB_TAB.LIST;
     });
     const [activeTab, setActiveTab] = useState(initialTab ?? 'dashboard');
     // ログイン直後はトップページ（タイル画面）を表示し、タイル選択で各タブへ入る。
@@ -85,6 +96,7 @@ const App = () => {
         if (activeTab !== 'settings') setSettingsSubTab(null);
     }, [activeTab]);
     const [isHelpOpen, setIsHelpOpen] = useState(false);
+    const [showMyPaidLeave, setShowMyPaidLeave] = useState(false);
     const closeHelp = useCallback(() => setIsHelpOpen(false), []);
     const [estimateEditId, setEstimateEditId] = useState(undefined);
     // undefined = 一覧表示
@@ -694,6 +706,15 @@ const App = () => {
                                     <span className="text-sm font-bold text-slate-500 whitespace-nowrap">{currentStaff.name} </span>
                                 )}
                                 <button
+                                    onClick={() => setShowMyPaidLeave(true)}
+                                    aria-label="自分の有給"
+                                    title="自分の有給（申請・承認）"
+                                    className="flex items-center gap-1.5 px-3 py-2 rounded-lg transition shadow-sm border font-bold text-sm whitespace-nowrap text-slate-600 bg-white border-slate-200 hover:bg-slate-50"
+                                >
+                                    <CalendarCheck size={18} />
+                                    自分の有給
+                                </button>
+                                <button
                                     onClick={() => setIsHelpOpen(v => !v)}
                                     aria-label="このタブのヘルプ"
                                     title="このタブのヘルプ"
@@ -1058,19 +1079,25 @@ const App = () => {
                     )}
 
                     {activeTab === 'workers' && (
-                        <WorkersTab
-                            isLoading={isLoading}
-                            workers={employeeWorkers}
-                            addWorker={workerOps.addWorker}
-                            handleWorkerReorder={workerOps.handleWorkerReorder}
-                            openEditWorkerModal={workerOps.openEditWorkerModal}
-                            removeWorker={workerOps.removeWorker}
-                            canManageLogins={isAdminRole(currentStaff?.role)}
-                            isSystemAdmin={isSystemAdminRole(currentStaff?.role)}
-                            markWorkerLoginLinked={workerOps.markWorkerLoginLinked}
-                            toggleWorkerAssignmentVisibility={workerOps.toggleWorkerAssignmentVisibility}
-                            showToast={showToast}
-                        />
+                        <EmployeesSection subTab={workersSubTab} onSubTabChange={setWorkersSubTab}>
+                            {workersSubTab === EMPLOYEES_SUB_TAB.PAID_LEAVE ? (
+                                <PaidLeaveTab workers={employeeWorkers} />
+                            ) : (
+                                <WorkersTab
+                                    isLoading={isLoading}
+                                    workers={employeeWorkers}
+                                    addWorker={workerOps.addWorker}
+                                    handleWorkerReorder={workerOps.handleWorkerReorder}
+                                    openEditWorkerModal={workerOps.openEditWorkerModal}
+                                    removeWorker={workerOps.removeWorker}
+                                    canManageLogins={isAdminRole(currentStaff?.role)}
+                                    isSystemAdmin={isSystemAdminRole(currentStaff?.role)}
+                                    markWorkerLoginLinked={workerOps.markWorkerLoginLinked}
+                                    toggleWorkerAssignmentVisibility={workerOps.toggleWorkerAssignmentVisibility}
+                                    showToast={showToast}
+                                />
+                            )}
+                        </EmployeesSection>
                     )}
 
                     {activeTab === 'subcontractors' && (
@@ -1219,6 +1246,8 @@ const App = () => {
                 />
 
                 <HelpPanel isOpen={isHelpOpen} tabKey={activeTab} onClose={closeHelp} />
+
+                {showMyPaidLeave && <MyPaidLeaveDialog onClose={() => setShowMyPaidLeave(false)} />}
             </div>
         </div>
     );

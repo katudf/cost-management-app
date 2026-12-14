@@ -1,7 +1,7 @@
 # 有給管理（付与・残日数・申請・2 段階承認・管理簿） 設計書
 
 - 作成日: 2026-12-14
-- 状態: 設計。§1.1・§1.2 の論点は 2026-12-14 にユーザーと決定済み。未実装
+- 状態: §1.1・§1.2 の論点は 2026-12-14 にユーザーと決定済み。第 1 段階（付与と残日数）・第 2 段階（申請と承認）を実装（2026-12-14、ブランチ `feat/paid-leave`。§10）。本番適用済み（2026-12-14）・未マージ
 - 前提: `docs/specs/employee-master.md`（社員マスタ・雇用区分）と `docs/specs/organization-chart.md`（部署・部署長・承認者のたどり方）が先に入っていること
 - きっかけ: 有給の「取った記録」は日報から配置表に入るが、付与・残日数・時効・年 5 日の取得義務・申請と承認を扱う仕組みがない
 - 根拠: リポジトリのマイグレーション（2026-12-14 時点の最新 `20261210090000_cert_expiry_lineworks_digest.sql`）と画面のコード
@@ -224,7 +224,7 @@
 
 ## 4. 画面
 
-### 4.1 管理者画面「有給」タブ（新設。`src/components/tabs/PaidLeaveTab.jsx`）
+### 4.1 管理者画面「従業員」タブの「有給」（新設。`src/components/tabs/PaidLeaveTab.jsx`）
 
 - **一覧**: 社員ごとに、確定した残り・承認待ち・次に失効する日数と日付・年 5 日（取得日数／期限／あと何日）。雇用区分・部署で絞り込み
 - **付与の案**: 付与日が来た（または 30 日以内に来る）社員の案。確定・外す（理由必須）・日数を直して確定（理由必須）。「休職中」の社員には案の横に印を出す（P2）
@@ -304,3 +304,78 @@
 ## 9. 見つけたドキュメントとコードの食い違い
 
 - 調べた範囲では見つからなかった
+
+## 10. 実装の記録
+
+### 第 1 段階（付与と残日数。2026-12-14）
+
+マイグレーション `20261215000000_paid_leave_grants.sql`、DB のテスト `scripts/test-paid-leave-db.py`（6 項目）。
+
+- 表: `paid_leave_grants`・`paid_leave_adjustments`、設定 `system_settings.paid_leave_obligation_alert_months`（既定 3）。RLS は読むのが本人と事務・管理者、書くのは RPC だけ
+- RPC: `save_paid_leave_grant`（付与の確定・外す・手で追加・移行）、`add_paid_leave_adjustment`（手での修正）、
+  `get_paid_leave_balances`（付与分ごとの残り。状態は active / future / expired / resigned）、`get_paid_leave_obligations`（年 5 日）、
+  `count_assignment_paid_leave_days`（移行の案）
+- 画面: 管理者画面の「従業員」タブの中に「有給」（`src/components/tabs/PaidLeaveTab.jsx`）。一覧（雇用区分・部署で絞り込み）・付与の案・移行・社員の詳細（付与分ごとの残り、修正の履歴、手での修正、付与を手で追加）
+- 純粋関数 `src/utils/paidLeaveUtils.js`（付与日数の表・付与日・付与の案・残日数のまとめ）、データアクセス `src/hooks/usePaidLeave.js`
+
+設計から変えた点・決めた点:
+
+1. 付与日数の表は画面（`paidLeaveUtils.js`）だけに持つ。DB は案を計算しないため、確定したときの根拠を `basis`（雇用区分・週の所定・勤続月数・案の日数）に残す（§3.8 の「DB の両方に持つ」は不要にした）
+2. 付与の案は「記録した最後の付与日より後」に来る付与日を出す。外した付与も記録として数える。付与の記録が 1 つもない人には、最新の付与日 1 つだけを出す（それより前は移行で入れる）
+3. 案の日数を直して確定するときは理由を必須にし、`note` に残す（`source` は `auto` のまま。案の日数は `basis.proposed_days`）
+4. 同じ社員・同じ付与日の記録は 1 つだけ。付与の記録は直さず、手での修正で増減する
+5. `count_assignment_paid_leave_days` は社員ごと（付与の期間が人で違うため）
+6. 年 5 日の対象は、修正を足す前の付与日数が 10 日以上の付与
+7. 退職した人の付与分は、退職日より前に期限が来ていたら「時効」、退職日に有効だったら「退職で消えた」にする
+8. 退職日が決まっている人には、退職日以後の付与日の案を出さない
+9. 年 5 日は付与の期間が重なる人もいるので、一覧には期間ごとに（期限の早い順に）出す
+10. 付与の状態・種類・残日数の状態は `constants.js` の `PAID_LEAVE_GRANT_STATUS` / `PAID_LEAVE_GRANT_SOURCE` / `PAID_LEAVE_BALANCE_STATE`
+
+第 1 段階だけでは、取った有給（申請・日報）は残日数から引かれない（`used_days` は 0）。第 2 段階で `paid_leave_usages` から数える。
+
+### 第 2 段階（申請と承認。2026-12-14）
+
+マイグレーション `20261215010000_paid_leave_requests.sql`、DB のテスト `scripts/test-paid-leave-requests-db.py`（10 項目）。
+
+- 表: `paid_leave_requests`・`paid_leave_request_steps`・`paid_leave_usages`。RLS は、事務・管理者は全件、ほかは自分の申請と自分が承認者に入っている申請だけ。書くのは RPC と同期トリガーだけ
+- RPC: `request_paid_leave`・`decide_paid_leave`・`withdraw_paid_leave`・`cancel_paid_leave`、承認待ちの一覧 `get_paid_leave_approval_queue`、使える残り `get_paid_leave_available`
+- 配置表との同期: `Assignments` の AFTER INSERT / DELETE / UPDATE OF title, date, workerId, projectId トリガー（`sync_paid_leave_from_assignment`）。
+  `save_worker_day_leave` は、種別と振替元が同じ行を残すように直した（同じ内容の再保存で申請が増えない）
+- `get_paid_leave_balances` は消化を引き、`get_paid_leave_obligations` は承認済みの申請を数えるように直した
+- 画面: 「自分の有給」（`src/components/paidLeave/MyPaidLeave.jsx`。作業員画面のヘッダーの「有給」、管理者画面のヘッダーの「自分の有給」から開く）、
+  管理者画面「従業員」›「有給」に「申請」（承認者なしの承認待ちを代わりに決める・取り消し）、日報の「この日の休み」に使える残りと申請の状態
+
+設計から変えた点・決めた点:
+
+1. `paid_leave_requests.assignment_id` は外部キーにしない（行を消したとき、同期トリガーより先に SET NULL が走って結びつきが分からなくなるため）
+2. 承認者が退職した段も、事務・管理者が代わりに決められる（承認者なしと同じ扱い。そのままだと誰も決められないため）
+3. 自分の申請は自分では決められない（事務・管理者が自分の申請を代わりに承認することも止める）
+4. 事前の申請は今日以後の日だけ。過ぎた日は日報から入れる
+5. 承認したときに残りが足りなければ、足りない分を最後の付与分に載せる（その付与分の残りがマイナスになり、足りないことが見える）。有効な付与分がなければ消化は記録しない
+6. 申請の source は「入れた人が本人（`current_employee_id()`）なら `daily_report`、ほかの人なら `admin`」で決める（担当者兼作業員が日報から入れた自分の有給は `daily_report`）
+7. 同じ日・同じ時間帯の申請があるときに配置表の行が入ったら、新しく作らずその申請に結びつける
+8. 本人が日報から承認済みの有給を消せるのは取得日より前だけ（取得日以後は止める）。配置表・日報から消した承認済みの有給は `cancelled`（理由「配置表・日報から消した」）
+9. 行を消して取り下げ・取り消しになった申請（`ended_by_removal`）は、同じ人・同じ日・同じ時間帯の行が入り直したら元の状態（承認待ち・承認済み）に戻す。
+   配置表の「元に戻す」・切り取り→貼り付けは行を新しい ID で入れ直すため。`withdraw_paid_leave`・`cancel_paid_leave` で明示的に終えた申請は戻さない
+10. `system_settings.paid_leave_requests_start_on`（マイグレーションを流した日）より前の日の有給の行は申請にしない。
+   システムより前の記録を配置表で動かしても申請が生まれないように。それより前の消化は移行の残日数に含める
+11. 終日と半日が重なる申請は作らない。配置表・日報から入れた行と時間帯が重なる承認待ちの事前の申請（行なし）は取り下げて置き換え、
+   承認済み・行のある申請と重なるときは行を入れるのを止める
+
+通知（LINE WORKS）・配置表と工程表の「有給（申請中）」の表示・ホームの通知は第 3 段階。
+
+### 手で追加した付与・手での修正を消す（2026-12-14。本番適用済み）
+
+マイグレーション `20261216000000_paid_leave_delete_manual.sql`。DB のテストは `scripts/test-paid-leave-requests-db.py`（11 項目）に足した。
+
+- 社員の詳細パネル（従業員 › 有給）で、手で追加した付与（`source = 'manual'`）と、手での修正の履歴の各行にごみ箱のボタンを付けた。事務・管理者だけ
+- RPC: `delete_paid_leave_grant`（その付与分の修正も一緒に消す）・`delete_paid_leave_adjustment`（消すと付与日数がマイナスになる修正は消せない）
+- その付与分から引いていた承認済みの有給は、取得日の順にほかの付与分から引き直す（`_reallocate_paid_leave_requests`）
+
+設計から変えた点: §3.1 の「付与の記録は消さない」に対し、手で追加した付与と手での修正は、入れ間違いを直すために消せるようにした（ユーザーの指示）。
+自動の案・移行の付与は消せない（外す・手での修正で直す）。消した記録は残らない。
+
+### 有給を従業員タブの中へ（2026-12-14）
+
+- 管理者画面の上の「有給」タブをなくし、「従業員」タブの中に「名簿」「有給」の切り替えを置いた（`src/components/tabs/EmployeesSection.jsx`。ユーザーの指示）
+- 直接開くリンクは `?tab=workers&sub=paid_leave`。前の `?tab=paid_leave` も同じところを開く

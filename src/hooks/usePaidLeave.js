@@ -1,0 +1,171 @@
+import { supabase } from '../lib/supabase';
+
+/**
+ * 有給管理のデータアクセス（docs/specs/paid-leave.md §4.6）。
+ * 表への書き込みは RPC だけ（RLS で直接は書けない）。トースト通知は呼び出し側の責務。
+ */
+
+/** 付与の記録（確定・外したの両方）。事務・管理者は全員、本人は自分の分 */
+export async function fetchPaidLeaveGrants() {
+    const { data, error } = await supabase
+        .from('paid_leave_grants')
+        .select('id, worker_id, grant_date, expires_on, days, source, status, basis, pre_system_taken_days, note, created_at')
+        .order('grant_date', { ascending: true });
+    if (error) throw error;
+    return data || [];
+}
+
+/** 手での修正の履歴 */
+export async function fetchPaidLeaveAdjustments() {
+    const { data, error } = await supabase
+        .from('paid_leave_adjustments')
+        .select('id, grant_id, delta_days, reason, created_at')
+        .order('created_at', { ascending: true });
+    if (error) throw error;
+    return data || [];
+}
+
+/** 付与分ごとの残日数（workerId を省くと、事務・管理者は全員・本人は自分） */
+export async function fetchPaidLeaveBalances(workerId = null, on = null) {
+    const { data, error } = await supabase.rpc('get_paid_leave_balances', { p_worker_id: workerId, p_on: on });
+    if (error) throw error;
+    return data || [];
+}
+
+/** 年 5 日の取得義務の対象（事務・管理者だけ） */
+export async function fetchPaidLeaveObligations(on = null) {
+    const { data, error } = await supabase.rpc('get_paid_leave_obligations', { p_on: on });
+    if (error) throw error;
+    return data || [];
+}
+
+/**
+ * 付与を記録する（付与の案の確定・外す・手で追加・移行）。
+ * @param {{ workerId: number, grantDate: string, days: number, source: 'auto'|'manual'|'migration', status?: 'confirmed'|'excluded',
+ *           basis?: object|null, note?: string|null, expiresOn?: string|null, preSystemTakenDays?: number }} grant
+ */
+export async function savePaidLeaveGrant(grant) {
+    const { data, error } = await supabase.rpc('save_paid_leave_grant', {
+        p_worker_id: grant.workerId,
+        p_grant_date: grant.grantDate,
+        p_days: grant.days,
+        p_source: grant.source,
+        p_status: grant.status || 'confirmed',
+        p_basis: grant.basis ?? null,
+        p_note: grant.note ?? null,
+        p_expires_on: grant.expiresOn || null,
+        p_pre_system_taken_days: grant.preSystemTakenDays || 0,
+    });
+    if (error) throw error;
+    return data;
+}
+
+/** 手での修正（増減と理由） */
+export async function addPaidLeaveAdjustment(grantId, deltaDays, reason) {
+    const { data, error } = await supabase.rpc('add_paid_leave_adjustment', {
+        p_grant_id: grantId, p_delta: deltaDays, p_reason: reason,
+    });
+    if (error) throw error;
+    return data;
+}
+
+/** 手で追加した付与を、その修正ごと消す（引いていた有給は古い付与分から引き直す） */
+export async function deletePaidLeaveGrant(grantId) {
+    const { error } = await supabase.rpc('delete_paid_leave_grant', { p_grant_id: grantId });
+    if (error) throw error;
+}
+
+/** 手での修正を 1 件消す */
+export async function deletePaidLeaveAdjustment(adjustmentId) {
+    const { error } = await supabase.rpc('delete_paid_leave_adjustment', { p_adjustment_id: adjustmentId });
+    if (error) throw error;
+}
+
+/** 配置表の「現場なし」の有給の日数（移行の案） */
+export async function countAssignmentPaidLeaveDays(workerId, from, to) {
+    const { data, error } = await supabase.rpc('count_assignment_paid_leave_days', {
+        p_worker_id: workerId, p_from: from, p_to: to,
+    });
+    if (error) throw error;
+    return Number(data) || 0;
+}
+
+// ---------- 申請と承認（第 2 段階） ----------
+
+const REQUEST_COLUMNS = 'id, worker_id, leave_date, part, days, source, status, current_step, assignment_id, '
+    + 'insufficient_balance, reason, cancel_reason, created_at, decided_at, '
+    + 'paid_leave_request_steps(step, approver_worker_id, decision, decided_by_worker_id, decided_at, comment)';
+
+const sortSteps = (rows) => (rows || []).map(r => ({
+    ...r,
+    steps: (r.paid_leave_request_steps || []).slice().sort((a, b) => a.step - b.step),
+}));
+
+/** ログインしている人の社員 ID（社員でなければ null） */
+export async function fetchMyEmployeeId() {
+    const { data, error } = await supabase.rpc('current_employee_id');
+    if (error) throw error;
+    return data ?? null;
+}
+
+/**
+ * 有給の申請（承認の流れつき）。RLS で、事務・管理者は全員、ほかは自分と自分が承認者の申請だけが返る。
+ * @param {{ workerId?: number, from?: string, to?: string, statuses?: string[] }} [filter]
+ */
+export async function fetchPaidLeaveRequests(filter = {}) {
+    let query = supabase.from('paid_leave_requests').select(REQUEST_COLUMNS).order('leave_date', { ascending: false }).order('id', { ascending: false });
+    if (filter.workerId) query = query.eq('worker_id', filter.workerId);
+    if (filter.from) query = query.gte('leave_date', filter.from);
+    if (filter.to) query = query.lte('leave_date', filter.to);
+    if (filter.statuses?.length) query = query.in('status', filter.statuses);
+    const { data, error } = await query;
+    if (error) throw error;
+    return sortSteps(data);
+}
+
+/** 自分が決める承認待ち（事務・管理者には承認者なしの申請も。proxy = 代わりに決める） */
+export async function fetchPaidLeaveApprovalQueue() {
+    const { data, error } = await supabase.rpc('get_paid_leave_approval_queue');
+    if (error) throw error;
+    return data || [];
+}
+
+/** その日に使える残り（workerId を省くと自分） */
+export async function fetchPaidLeaveAvailable(date, workerId = null) {
+    const { data, error } = await supabase.rpc('get_paid_leave_available', { p_date: date, p_worker_id: workerId });
+    if (error) throw error;
+    return data === null ? null : Number(data);
+}
+
+/** 事前の申請（本人） */
+export async function requestPaidLeave(date, part, reason) {
+    const { data, error } = await supabase.rpc('request_paid_leave', { p_date: date, p_part: part, p_reason: reason || null });
+    if (error) throw error;
+    return data;
+}
+
+/** 承認・却下（戻り値: 'pending'（次の段へ）/ 'approved' / 'rejected'） */
+export async function decidePaidLeave(requestId, decision, comment) {
+    const { data, error } = await supabase.rpc('decide_paid_leave', { p_request_id: requestId, p_decision: decision, p_comment: comment || null });
+    if (error) throw error;
+    return data;
+}
+
+/** 承認待ちの取り下げ（本人） */
+export async function withdrawPaidLeave(requestId) {
+    const { error } = await supabase.rpc('withdraw_paid_leave', { p_request_id: requestId });
+    if (error) throw error;
+}
+
+/** 承認後の取り消し（本人は取得日より前だけ、事務・管理者はいつでも） */
+export async function cancelPaidLeave(requestId, reason) {
+    const { error } = await supabase.rpc('cancel_paid_leave', { p_request_id: requestId, p_reason: reason || null });
+    if (error) throw error;
+}
+
+/** 社員の名前（作業員にも開いている名簿ビューから。承認者の名前を出すため） */
+export async function fetchWorkerNameMap() {
+    const { data, error } = await supabase.from('workers_directory').select('id, name');
+    if (error) throw error;
+    return new Map((data || []).map(w => [w.id, w.name]));
+}

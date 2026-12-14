@@ -18,12 +18,13 @@ import {
     deleteProjectDayRecords,
     saveDailyReport,
 } from './hooks/useDailyReport';
-import { Loader2, LogOut, HardHat, CheckCircle2, AlertCircle, BellRing, Save, Trash2, PlusCircle, Clock, X, Wifi, WifiOff, FileText, Download, CalendarDays, CopyPlus, GripVertical, ChevronDown, KeyRound, UserCog } from 'lucide-react';
+import { Loader2, LogOut, HardHat, CheckCircle2, AlertCircle, BellRing, Save, Trash2, PlusCircle, Clock, X, Wifi, WifiOff, FileText, Download, CalendarDays, CopyPlus, GripVertical, ChevronDown, KeyRound, UserCog, CalendarCheck } from 'lucide-react';
 import WorkerAssignmentView from './components/worker/WorkerAssignmentView';
 import QuarterTimeSelect from './components/worker/QuarterTimeSelect';
 import TimePresetButtons from './components/worker/TimePresetButtons';
 import { latestEndTime, presetTargetSlot } from './components/worker/timePresets';
 import DayLeaveSection from './components/worker/DayLeaveSection';
+import MyPaidLeaveDialog from './components/paidLeave/MyPaidLeaveDialog';
 import { useAuth } from './hooks/useAuth';
 import { useElementHeight } from './hooks/useElementHeight';
 import LoginScreen from './components/auth/LoginScreen';
@@ -90,6 +91,7 @@ const WorkerApp = () => {
     const workerStorageKey = workerKeyFor(authUserId);
     const projectStorageKey = projectKeyFor(authUserId);
     const [showPasswordChange, setShowPasswordChange] = useState(false);
+    const [showPaidLeave, setShowPaidLeave] = useState(false);
     const [workers, setWorkers] = useState([]);
     // 配置表（閲覧専用）用: 管理画面の配置表と同じく「配置表に表示」チェックで判定する（属性は問わない）
     const [assignmentWorkers, setAssignmentWorkers] = useState([]);
@@ -1896,6 +1898,17 @@ const WorkerApp = () => {
                             <AlertCircle size={14} aria-hidden="true" /> {notifiableDraftQueue.length}
                         </div>
                     )}
+                    {isOnline && (
+                        <button
+                            onClick={() => setShowPaidLeave(true)}
+                            aria-label="自分の有給"
+                            title="自分の有給"
+                            className="flex items-center justify-center gap-1 bg-blue-700 hover:bg-blue-800 w-10 h-10 sm:w-auto sm:h-auto sm:px-3 sm:py-1.5 rounded-lg text-sm font-bold transition shrink-0"
+                        >
+                            <CalendarCheck size={18} />
+                            <span className="hidden sm:inline">有給</span>
+                        </button>
+                    )}
                     {isPersonalWorker && (
                         <button
                             onClick={() => setShowPasswordChange(true)}
@@ -2708,6 +2721,7 @@ const WorkerApp = () => {
                     </div>
                 </div>
             )}
+            {showPaidLeave && <MyPaidLeaveDialog onClose={() => setShowPaidLeave(false)} />}
             {showAssignmentChart && (
                 <WorkerAssignmentView
                     workers={assignmentWorkers}

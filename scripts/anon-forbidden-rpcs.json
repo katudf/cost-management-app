@@ -120,6 +120,115 @@
         "p_worker_id": 0
       },
       "why": "承認者のたどり方（組織表）"
+    },
+    {
+      "name": "save_paid_leave_grant",
+      "body": {
+        "p_worker_id": 0,
+        "p_grant_date": "2000-01-01",
+        "p_days": 0,
+        "p_source": "manual"
+      },
+      "why": "有給の付与",
+      "sideEffect": true
+    },
+    {
+      "name": "add_paid_leave_adjustment",
+      "body": {
+        "p_grant_id": 0,
+        "p_delta": 0,
+        "p_reason": ""
+      },
+      "why": "有給の修正",
+      "sideEffect": true
+    },
+    {
+      "name": "get_paid_leave_balances",
+      "body": {},
+      "why": "有給の残日数"
+    },
+    {
+      "name": "get_paid_leave_obligations",
+      "body": {},
+      "why": "年 5 日の取得状況"
+    },
+    {
+      "name": "count_assignment_paid_leave_days",
+      "body": {
+        "p_worker_id": 0,
+        "p_from": "2000-01-01",
+        "p_to": "2000-01-01"
+      },
+      "why": "配置表の有給の日数"
+    },
+    {
+      "name": "request_paid_leave",
+      "body": {
+        "p_date": "2000-01-01",
+        "p_part": "full"
+      },
+      "why": "有給の申請",
+      "sideEffect": true
+    },
+    {
+      "name": "decide_paid_leave",
+      "body": {
+        "p_request_id": 0,
+        "p_decision": "approved"
+      },
+      "why": "有給の承認",
+      "sideEffect": true
+    },
+    {
+      "name": "withdraw_paid_leave",
+      "body": {
+        "p_request_id": 0
+      },
+      "why": "有給の取り下げ",
+      "sideEffect": true
+    },
+    {
+      "name": "cancel_paid_leave",
+      "body": {
+        "p_request_id": 0
+      },
+      "why": "有給の取り消し",
+      "sideEffect": true
+    },
+    {
+      "name": "get_paid_leave_approval_queue",
+      "body": {},
+      "why": "有給の承認待ち"
+    },
+    {
+      "name": "get_paid_leave_available",
+      "body": {
+        "p_date": "2000-01-01"
+      },
+      "why": "有給の使える残り"
+    },
+    {
+      "name": "_is_paid_leave_approver",
+      "body": {
+        "p_request_id": 0
+      },
+      "why": "有給の承認者の判定"
+    },
+    {
+      "name": "delete_paid_leave_grant",
+      "body": {
+        "p_grant_id": 0
+      },
+      "why": "手で追加した有給の付与の削除",
+      "sideEffect": true
+    },
+    {
+      "name": "delete_paid_leave_adjustment",
+      "body": {
+        "p_adjustment_id": 0
+      },
+      "why": "有給の手での修正の削除",
+      "sideEffect": true
     }
   ]
 }
