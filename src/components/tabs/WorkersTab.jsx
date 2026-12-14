@@ -3,7 +3,7 @@ import { Users, Settings, Plus, Calendar, User, ChevronRight, FileText, KeyRound
 import { useWorkerLogins } from '../../hooks/useWorkerLogins';
 import WorkerLoginDialogs from './settings/WorkerLoginDialogs';
 import { calculateAge } from '../../utils/dateUtils';
-import { WORKER_TYPE } from '../../utils/constants';
+import { WORKER_TYPE, EMPLOYMENT_TYPE_LABEL } from '../../utils/constants';
 import WorkerDetailsModal from '../WorkerDetailsModal';
 import { loadChunk } from '../../utils/chunkLoad';
 import { openPdfPreviewWindow, showPdfPreviewError } from '../../utils/pdfPreviewWindow';
@@ -161,6 +161,21 @@ const WorkersTab = ({
                                     <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${worker.worker_type === WORKER_TYPE.OFFICE ? 'bg-purple-100 text-purple-700' : worker.worker_type === WORKER_TYPE.MANAGER ? 'bg-amber-100 text-amber-700' : 'bg-blue-100 text-blue-700'}`}>
                                         {worker.worker_type || WORKER_TYPE.WORKER}
                                     </span>
+                                    {!worker.subcontractor_id && (
+                                        worker.employment_type ? (
+                                            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-100 text-slate-600">
+                                                {EMPLOYMENT_TYPE_LABEL[worker.employment_type] || worker.employment_type}
+                                                {worker.on_leave_of_absence && '・休職中'}
+                                            </span>
+                                        ) : (
+                                            <span
+                                                className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200"
+                                                title="編集画面で雇用区分を入れてください（有給の日数の計算に使います）"
+                                            >
+                                                雇用区分 未設定
+                                            </span>
+                                        )
+                                    )}
                                     {isResigned && (
                                         <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-rose-200 text-rose-800">
                                             退社済み

@@ -56,6 +56,25 @@ export const WORKER_TYPE_LIST = [
     WORKER_TYPE.OFFICE,
 ];
 
+// === 雇用区分（Workers.employment_type。docs/specs/employee-master.md）===
+// 仕事の種類（WORKER_TYPE）とは別。有給の比例付与と「役員は有給の対象外」の判定に使う。
+// 値は DB の CHECK（20261214000000_employee_master.sql）と同じにすること。
+export const EMPLOYMENT_TYPE = {
+    REGULAR: 'regular',
+    PART_TIME: 'part_time',
+    OFFICER: 'officer',
+};
+export const EMPLOYMENT_TYPE_LABEL = {
+    [EMPLOYMENT_TYPE.REGULAR]: '正社員',
+    [EMPLOYMENT_TYPE.PART_TIME]: 'パート・アルバイト',
+    [EMPLOYMENT_TYPE.OFFICER]: '役員',
+};
+export const EMPLOYMENT_TYPE_LIST = [
+    EMPLOYMENT_TYPE.REGULAR,
+    EMPLOYMENT_TYPE.PART_TIME,
+    EMPLOYMENT_TYPE.OFFICER,
+];
+
 // === 見積ステータス ===
 export const ESTIMATE_STATUS = {
     DRAFT: 'draft',

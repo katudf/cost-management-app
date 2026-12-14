@@ -1,6 +1,9 @@
 import React from 'react';
 import { User } from 'lucide-react';
-import { WORKER_TYPE, WORKER_TYPE_LIST } from '../utils/constants';
+import {
+    WORKER_TYPE, WORKER_TYPE_LIST, EMPLOYMENT_TYPE, EMPLOYMENT_TYPE_LABEL, EMPLOYMENT_TYPE_LIST,
+} from '../utils/constants';
+import { defaultPaidLeaveEligible } from '../utils/employeeUtils';
 
 const WorkerEditModal = ({ isOpen, editingWorker, setEditingWorker, onClose, onSave }) => {
     if (!isOpen || !editingWorker) return null;
@@ -81,6 +84,93 @@ const WorkerEditModal = ({ isOpen, editingWorker, setEditingWorker, onClose, onS
                         <p className="text-[11px] text-slate-400 mt-1">「事務」は配置表・日報の選択肢に表示されません</p>
                     </div>
                 </div>
+
+                {!editingWorker.subcontractor_id && (
+                    <fieldset className="mb-4 rounded-lg border border-slate-200 p-4">
+                        <legend className="px-1 text-xs font-bold text-slate-500">雇用（有給の日数の計算に使います）</legend>
+                        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                            <div>
+                                <label htmlFor="worker-employment-type" className="block text-xs font-bold text-slate-500 mb-1">
+                                    雇用区分{!editingWorker.id && <span className="text-red-500"> *</span>}
+                                </label>
+                                <select
+                                    id="worker-employment-type"
+                                    value={editingWorker.employment_type || ''}
+                                    onChange={(e) => {
+                                        const employmentType = e.target.value || null;
+                                        // 役員になった／役員でなくなったときだけ「有給の対象」を既定値にする（手で決めた値を黙って上書きしない）
+                                        const crossesOfficer = (employmentType === EMPLOYMENT_TYPE.OFFICER)
+                                            !== (editingWorker.employment_type === EMPLOYMENT_TYPE.OFFICER);
+                                        setEditingWorker({
+                                            ...editingWorker,
+                                            employment_type: employmentType,
+                                            ...(crossesOfficer ? { paid_leave_eligible: defaultPaidLeaveEligible(employmentType) } : {}),
+                                        });
+                                    }}
+                                    className="w-full border-2 border-slate-200 p-2.5 rounded-lg font-bold text-sm text-slate-700 outline-none focus:border-blue-500"
+                                >
+                                    <option value="">未設定</option>
+                                    {EMPLOYMENT_TYPE_LIST.map(t => (
+                                        <option key={t} value={t}>{EMPLOYMENT_TYPE_LABEL[t]}</option>
+                                    ))}
+                                </select>
+                            </div>
+                            <div>
+                                <label htmlFor="worker-weekly-days" className="block text-xs font-bold text-slate-500 mb-1">
+                                    週の所定労働日数{editingWorker.employment_type === EMPLOYMENT_TYPE.PART_TIME && <span className="text-red-500"> *</span>}
+                                </label>
+                                <input
+                                    id="worker-weekly-days"
+                                    type="number"
+                                    min="0"
+                                    max="7"
+                                    step="0.5"
+                                    value={editingWorker.weekly_work_days ?? ''}
+                                    onChange={(e) => setEditingWorker({ ...editingWorker, weekly_work_days: e.target.value })}
+                                    className="w-full border border-slate-200 p-2.5 rounded-lg text-sm text-slate-700 outline-none focus:border-blue-500"
+                                    placeholder="例: 5"
+                                />
+                            </div>
+                            <div>
+                                <label htmlFor="worker-weekly-hours" className="block text-xs font-bold text-slate-500 mb-1">週の所定労働時間</label>
+                                <input
+                                    id="worker-weekly-hours"
+                                    type="number"
+                                    min="0"
+                                    max="168"
+                                    step="0.5"
+                                    value={editingWorker.weekly_work_hours ?? ''}
+                                    onChange={(e) => setEditingWorker({ ...editingWorker, weekly_work_hours: e.target.value })}
+                                    className="w-full border border-slate-200 p-2.5 rounded-lg text-sm text-slate-700 outline-none focus:border-blue-500"
+                                    placeholder="例: 40"
+                                />
+                            </div>
+                        </div>
+                        <div className="flex flex-wrap gap-6 mt-3">
+                            <label className="inline-flex items-center gap-2 cursor-pointer select-none">
+                                <input
+                                    type="checkbox"
+                                    checked={editingWorker.paid_leave_eligible !== false}
+                                    onChange={(e) => setEditingWorker({ ...editingWorker, paid_leave_eligible: e.target.checked })}
+                                    className="w-4 h-4 rounded border-slate-300 text-blue-600"
+                                />
+                                <span className="text-sm font-bold text-slate-600">有給の対象</span>
+                            </label>
+                            <label className="inline-flex items-center gap-2 cursor-pointer select-none">
+                                <input
+                                    type="checkbox"
+                                    checked={editingWorker.on_leave_of_absence === true}
+                                    onChange={(e) => setEditingWorker({ ...editingWorker, on_leave_of_absence: e.target.checked })}
+                                    className="w-4 h-4 rounded border-slate-300 text-blue-600"
+                                />
+                                <span className="text-sm font-bold text-slate-600">休職中</span>
+                            </label>
+                        </div>
+                        <p className="text-[11px] text-slate-400 mt-2">
+                            パートで週4日以下かつ週30時間未満の人は、有給が比例付与になります。役員は既定で有給の対象外です。
+                        </p>
+                    </fieldset>
+                )}
 
                 <div className="mb-4">
                     <label className="block text-xs font-bold text-slate-500 mb-1">連絡先 (電話番号等)</label>

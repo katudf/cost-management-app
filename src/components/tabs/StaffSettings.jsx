@@ -3,7 +3,8 @@ import { Search, Plus, Edit3, Trash2, Save, X, User, Shield, UserCheck, Loader2,
 import { useToast } from '../../components/Toast';
 import ConfirmModal from '../ConfirmModal';
 import { STAFF_ROLE, STAFF_ROLE_LABEL, STAFF_ROLE_LIST, isDisplayableStaff, isAdminRole } from '../../utils/constants';
-import { useStaffSettingsData } from '../../hooks/useStaffSettingsData';
+import { useStaffSettingsData, fetchEmployeeOptions } from '../../hooks/useStaffSettingsData';
+import { suggestWorkersForStaff } from '../../utils/employeeUtils';
 import { useAuth } from '../../hooks/useAuth';
 import { canManageStaffLogin } from '../../utils/loginId';
 import StaffLoginDialog from './settings/StaffLoginDialog';
@@ -18,9 +19,11 @@ const StaffSettings = () => {
     const isAdmin = isAdminRole(currentStaff?.role);
     const isSystemAdmin = currentStaff?.role === STAFF_ROLE.SYSTEM_ADMIN;
     const {
-        staffList, isLoading, refetch, createStaff, updateStaff, deleteStaff,
+        staffList, isLoading, refetch, createStaff, updateStaff, deleteStaff, linkStaffToEmployee,
         createLogin, assignLoginId, resetPassword, changeLoginId,
     } = useStaffSettingsData();
+    // 担当者につなぐ社員の選択肢（docs/specs/employee-master.md §4.2）
+    const [employees, setEmployees] = useState([]);
     const [isSaving, setIsSaving] = useState(false);
     const [searchQuery, setSearchQuery] = useState('');
     const [form, setForm] = useState(EMPTY_FORM);
@@ -44,6 +47,29 @@ const StaffSettings = () => {
             showToast('担当者情報の取得に失敗しました', 'error');
         });
     }, [refetch, showToast]);
+
+    useEffect(() => {
+        fetchEmployeeOptions()
+            .then(setEmployees)
+            .catch((error) => {
+                console.error('社員の取得エラー:', error);
+                showToast('社員の一覧の取得に失敗しました', 'error');
+            });
+    }, [showToast]);
+
+    const handleLinkEmployee = async (staff, workerId) => {
+        setIsSaving(true);
+        try {
+            await linkStaffToEmployee(staff.id, workerId);
+            showToast(workerId ? '担当者を社員につなぎました' : '担当者と社員のつながりを外しました', 'success');
+            await refetch();
+        } catch (error) {
+            console.error('担当者と社員のつなぎ替えエラー:', error);
+            showToast(`社員につなげませんでした: ${error.message}`, 'error');
+        } finally {
+            setIsSaving(false);
+        }
+    };
 
     const handleSave = async () => {
         if (!form.name.trim()) {
@@ -241,6 +267,7 @@ const StaffSettings = () => {
                         <thead>
                             <tr className="bg-slate-100 text-slate-600 text-xs uppercase tracking-wider">
                                 <th className="p-4 font-bold border-b border-slate-200 w-1/4">担当者名</th>
+                                <th className="p-4 font-bold border-b border-slate-200 w-56">社員</th>
                                 <th className="p-4 font-bold border-b border-slate-200">権限区分</th>
                                 <th className="p-4 font-bold border-b border-slate-200 w-28 text-center">承認者</th>
                                 <th className="p-4 font-bold border-b border-slate-200 w-64">ログイン</th>
@@ -250,14 +277,14 @@ const StaffSettings = () => {
                         <tbody className="divide-y divide-slate-100 bg-white">
                             {isLoading ? (
                                 <tr>
-                                    <td colSpan="5" className="p-8 text-center text-slate-400">
+                                    <td colSpan="6" className="p-8 text-center text-slate-400">
                                         <Loader2 className="w-6 h-6 animate-spin mx-auto mb-2" />
                                         読み込み中...
                                     </td>
                                 </tr>
                             ) : filteredStaff.length === 0 ? (
                                 <tr>
-                                    <td colSpan="5" className="p-8 text-center text-slate-400 font-bold text-sm">
+                                    <td colSpan="6" className="p-8 text-center text-slate-400 font-bold text-sm">
                                         担当者情報がありません
                                     </td>
                                 </tr>
@@ -265,6 +292,16 @@ const StaffSettings = () => {
                                 filteredStaff.map(staff => (
                                     <tr key={staff.id} className={`hover:bg-slate-50 transition ${form.id === staff.id ? 'bg-blue-50' : ''}`}>
                                         <td className="p-4 text-sm text-slate-800">{staff.name}</td>
+                                        <td className="p-4 text-sm">
+                                            <EmployeeLinkCell
+                                                staff={staff}
+                                                staffList={staffList}
+                                                employees={employees}
+                                                canEdit={isAdmin}
+                                                disabled={isSaving}
+                                                onChange={(workerId) => handleLinkEmployee(staff, workerId)}
+                                            />
+                                        </td>
                                         <td className="p-4 text-sm text-slate-500">{STAFF_ROLE_LABEL[staff.role] || staff.role || '-'}</td>
                                         <td className="p-4 text-center">
                                             {staff.is_approver ? (
@@ -333,6 +370,58 @@ const StaffSettings = () => {
                 />
             )}
         </div>
+    );
+};
+
+/**
+ * 一覧の「社員」列。担当者がどの社員（Workers）かを選ぶ（docs/specs/employee-master.md §3.2・§4.2）。
+ * 共有アカウント・管理用アカウントは人ではないので選ばせない。
+ * つなぎ替えは管理者だけ（DB のトリガーでも止める）。同じログインの作業員・同じ名前の作業員を「候補」として先に出す。
+ */
+const EmployeeLinkCell = ({ staff, staffList, employees, canEdit, disabled, onChange }) => {
+    if (staff.role === STAFF_ROLE.WORKER || staff.role === STAFF_ROLE.SYSTEM_ADMIN) {
+        return <span className="text-slate-300 text-xs font-bold" title="共有・管理用のアカウントは社員につなぎません">-</span>;
+    }
+    const linked = employees.find(w => w.id === staff.worker_id) || null;
+    if (!canEdit) {
+        if (linked) return <span className="text-slate-700">{linked.name}</span>;
+        return staff.worker_id
+            ? <span className="text-slate-400 text-xs font-bold">設定済み</span>
+            : <span className="text-amber-600 text-xs font-bold">未設定</span>;
+    }
+    const linkedElsewhere = new Set(staffList.filter(s => s.id !== staff.id && s.worker_id).map(s => s.worker_id));
+    const suggestions = suggestWorkersForStaff(staff, employees, linkedElsewhere);
+    const suggestedIds = new Set(suggestions.map(s => s.worker.id));
+    const others = employees.filter(w => !suggestedIds.has(w.id) && (!w.resignation_date || w.id === staff.worker_id));
+    // つないだ社員が選択肢に無い（一覧の取得に失敗した・下請けに変わった）ときも「未設定」に見せない
+    const isLinkedMissing = !!staff.worker_id && !employees.some(w => w.id === staff.worker_id);
+    return (
+        <select
+            value={staff.worker_id ?? ''}
+            onChange={(e) => onChange(e.target.value ? Number(e.target.value) : null)}
+            disabled={disabled}
+            aria-label={`${staff.name}の社員`}
+            className={`w-full border-2 rounded-lg px-2 py-1.5 text-sm font-bold outline-none focus:border-blue-500 disabled:opacity-50 ${staff.worker_id ? 'border-slate-200 text-slate-700 bg-white' : 'border-amber-300 text-amber-700 bg-amber-50'}`}
+        >
+            <option value="">未設定</option>
+            {isLinkedMissing && <option value={staff.worker_id}>（一覧にない社員 #{staff.worker_id}）</option>}
+            {suggestions.length > 0 && (
+                <optgroup label="候補">
+                    {suggestions.map(({ worker, reason }) => (
+                        <option key={worker.id} value={worker.id}>
+                            {worker.name}（{reason === 'login' ? '同じログイン' : '同じ名前'}）
+                        </option>
+                    ))}
+                </optgroup>
+            )}
+            <optgroup label="社員">
+                {others.map(w => (
+                    <option key={w.id} value={w.id} disabled={linkedElsewhere.has(w.id)}>
+                        {w.name}{w.resignation_date ? '（退職）' : ''}{linkedElsewhere.has(w.id) ? '（ほかの担当者）' : ''}
+                    </option>
+                ))}
+            </optgroup>
+        </select>
     );
 };
 

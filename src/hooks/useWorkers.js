@@ -3,6 +3,7 @@ import { supabase } from '../lib/supabase';
 import { useConfirm } from '../components/ConfirmProvider';
 import { WORKER_TYPE } from '../utils/constants';
 import { syncWorkerBan, deleteWorkerWithLogin } from './useWorkerLogins';
+import { normalizeEmployment } from '../utils/employeeUtils';
 
 export function useWorkers({ workers, setWorkers, showToast }) {
     const { confirm } = useConfirm();
@@ -13,7 +14,8 @@ export function useWorkers({ workers, setWorkers, showToast }) {
 
     const addWorker = () => {
         setEditingWorker({
-            name: '', kana: '', birthDate: '', hireDate: '', address: '', contactInfo: '', cpdsNumber: '', worker_type: WORKER_TYPE.WORKER, show_in_assignment: true
+            name: '', kana: '', birthDate: '', hireDate: '', address: '', contactInfo: '', cpdsNumber: '', worker_type: WORKER_TYPE.WORKER, show_in_assignment: true,
+            employment_type: null, weekly_work_days: '', weekly_work_hours: '', paid_leave_eligible: true, on_leave_of_absence: false,
         });
         setIsWorkerModalOpen(true);
     };
@@ -29,8 +31,23 @@ export function useWorkers({ workers, setWorkers, showToast }) {
             return;
         }
 
+        // 雇用区分（docs/specs/employee-master.md）。下請けの作業員は雇用区分を持たない（DB の制約）
+        const employment = editingWorker.subcontractor_id
+            ? { values: {}, error: null }
+            : normalizeEmployment(editingWorker);
+        if (employment.error) {
+            showToast(employment.error, 'error');
+            return;
+        }
+        // 新しく追加する自社の社員は雇用区分を選んでもらう（黙って正社員にしない。有給の日数の計算に使う）
+        if (!editingWorker.id && !editingWorker.subcontractor_id && !employment.values.employment_type) {
+            showToast('雇用区分を選んでください。', 'error');
+            return;
+        }
+
         try {
             const workerDataToSave = {
+                ...employment.values,
                 name: editingWorker.name.trim(),
                 kana: editingWorker.kana || null,
                 birthDate: editingWorker.birthDate || null,

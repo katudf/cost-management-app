@@ -108,6 +108,11 @@
       "name": "count_unread_password_change_logs",
       "body": {},
       "why": "パスワード変更履歴の未読件数"
+    },
+    {
+      "name": "current_employee_id",
+      "body": {},
+      "why": "ログインしている人の社員 ID（組織表・有給の本人判定）"
     }
   ]
 }
