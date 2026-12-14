@@ -410,6 +410,65 @@ export type Database = {
         }
         Relationships: []
       }
+      departments: {
+        Row: {
+          created_at: string
+          display_order: number
+          head_title: string | null
+          head_worker_id: number | null
+          id: number
+          is_active: boolean
+          name: string
+          parent_id: number | null
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          display_order?: number
+          head_title?: string | null
+          head_worker_id?: number | null
+          id?: never
+          is_active?: boolean
+          name: string
+          parent_id?: number | null
+          updated_at?: string
+        }
+        Update: {
+          created_at?: string
+          display_order?: number
+          head_title?: string | null
+          head_worker_id?: number | null
+          id?: never
+          is_active?: boolean
+          name?: string
+          parent_id?: number | null
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "departments_head_worker_id_fkey"
+            columns: ["head_worker_id"]
+            isOneToOne: false
+            referencedRelation: "Workers"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "departments_head_worker_id_fkey"
+            columns: ["head_worker_id"]
+            isOneToOne: false
+            referencedRelation: "workers_directory"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "departments_parent_id_fkey"
+            columns: ["parent_id"]
+            isOneToOne: false
+            referencedRelation: "departments"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       estimate_items: {
         Row: {
           amount: number | null
@@ -926,6 +985,40 @@ export type Database = {
             referencedColumns: ["id"]
           },
         ]
+      }
+      organization_change_logs: {
+        Row: {
+          action: string
+          after: Json | null
+          before: Json | null
+          changed_at: string
+          changed_by: string | null
+          id: number
+          target_id: number
+          target_type: string
+        }
+        ComputedFields: never
+        Insert: {
+          action: string
+          after?: Json | null
+          before?: Json | null
+          changed_at?: string
+          changed_by?: string | null
+          id?: never
+          target_id: number
+          target_type: string
+        }
+        Update: {
+          action?: string
+          after?: Json | null
+          before?: Json | null
+          changed_at?: string
+          changed_by?: string | null
+          id?: never
+          target_id?: number
+          target_type?: string
+        }
+        Relationships: []
       }
       OvertimeApprovals: {
         Row: {
@@ -2303,6 +2396,7 @@ export type Database = {
           contactInfo: string | null
           cpdsNumber: string | null
           created_at: string
+          department_id: number | null
           display_order: number | null
           employment_type: string | null
           hireDate: string | null
@@ -2329,6 +2423,7 @@ export type Database = {
           contactInfo?: string | null
           cpdsNumber?: string | null
           created_at?: string
+          department_id?: number | null
           display_order?: number | null
           employment_type?: string | null
           hireDate?: string | null
@@ -2354,6 +2449,7 @@ export type Database = {
           contactInfo?: string | null
           cpdsNumber?: string | null
           created_at?: string
+          department_id?: number | null
           display_order?: number | null
           employment_type?: string | null
           hireDate?: string | null
@@ -2373,6 +2469,13 @@ export type Database = {
           worker_type?: string
         }
         Relationships: [
+          {
+            foreignKeyName: "Workers_department_id_fkey"
+            columns: ["department_id"]
+            isOneToOne: false
+            referencedRelation: "departments"
+            referencedColumns: ["id"]
+          },
           {
             foreignKeyName: "workers_subcontractor_id_fkey"
             columns: ["subcontractor_id"]
@@ -2702,6 +2805,7 @@ export type Database = {
           contactInfo: string | null
           cpdsNumber: string | null
           created_at: string
+          department_id: number | null
           display_order: number | null
           employment_type: string | null
           hireDate: string | null
@@ -2939,6 +3043,7 @@ export type Database = {
           contactInfo: string | null
           cpdsNumber: string | null
           created_at: string
+          department_id: number | null
           display_order: number | null
           employment_type: string | null
           hireDate: string | null
@@ -2992,6 +3097,7 @@ export type Database = {
           contactInfo: string | null
           cpdsNumber: string | null
           created_at: string
+          department_id: number | null
           display_order: number | null
           employment_type: string | null
           hireDate: string | null
@@ -3031,6 +3137,7 @@ export type Database = {
           contactInfo: string | null
           cpdsNumber: string | null
           created_at: string
+          department_id: number | null
           display_order: number | null
           employment_type: string | null
           hireDate: string | null
@@ -3306,6 +3413,14 @@ export type Database = {
       reorder_projects: {
         Args: { p_moved_id: number; p_ordered_ids: number[]; p_status: string }
         Returns: undefined
+      }
+      resolve_approval_chain: {
+        Args: { p_worker_id: number }
+        Returns: {
+          approver_worker_id: number
+          department_id: number
+          step: number
+        }[]
       }
       restore_estimate: { Args: { p_estimate_id: number }; Returns: undefined }
       return_estimate: {
