@@ -53,6 +53,12 @@ describe('normalizeRange', () => {
         expect(listDates(r.from, r.to)).toHaveLength(UNSUBMITTED_MAX_RANGE_DAYS);
         expect(r.to).toBe('2026-12-10');
     });
+
+    it('maxDate より後の日付は maxDate に詰める', () => {
+        expect(normalizeRange('2026-12-08', '2026-12-10', '2026-12-09')).toEqual({ from: '2026-12-08', to: '2026-12-09' });
+        expect(normalizeRange('2026-12-10', '2026-12-11', '2026-12-09')).toEqual({ from: '2026-12-09', to: '2026-12-09' });
+        expect(normalizeRange('2026-12-01', '2026-12-05', '2026-12-09')).toEqual({ from: '2026-12-01', to: '2026-12-05' });
+    });
 });
 
 describe('isFullDayOffTitle', () => {
@@ -125,15 +131,20 @@ describe('buildUnsubmittedList', () => {
         expect(list[0]).toMatchObject({ workerName: '佐藤', halfDayLeave: '振休(午後)' });
     });
 
-    it('未来の日付は対象外', () => {
+    it('当日と未来の日付は対象外（当日分は翌日から未提出になる）', () => {
         const list = buildUnsubmittedList(base({
-            dates: ['2026-12-10', '2026-12-11'],
+            dates: ['2026-12-09', '2026-12-10', '2026-12-11'],
             assignments: [
+                { workerId: 1, projectId: 10, date: '2026-12-09' },
                 { workerId: 1, projectId: 10, date: '2026-12-10' },
                 { workerId: 1, projectId: 10, date: '2026-12-11' },
             ],
         }));
-        expect(list.map(r => r.date)).toEqual(['2026-12-10']);
+        expect(list.map(r => r.date)).toEqual(['2026-12-09']);
+    });
+
+    it('today を渡さなければエラーにする（当日を判定に含めてしまわないため）', () => {
+        expect(() => buildUnsubmittedList(base({ today: undefined }))).toThrow();
     });
 
     it('退職者は切り替えたときだけ含める（退職予定日が先ならまだ在籍）', () => {
@@ -182,11 +193,12 @@ describe('buildUnsubmittedList', () => {
     it('日付の新しい順、同じ日は作業員の並び順', () => {
         const list = buildUnsubmittedList(base({
             assignments: [
-                { workerId: 2, projectId: 10, date: '2026-12-09' },
+                { workerId: 2, projectId: 10, date: '2026-12-08' },
+                { workerId: 1, projectId: 10, date: '2026-12-08' },
                 { workerId: 1, projectId: 10, date: '2026-12-09' },
-                { workerId: 1, projectId: 10, date: '2026-12-10' },
             ],
+            dates: ['2026-12-08', '2026-12-09'],
         }));
-        expect(list.map(r => `${r.date}:${r.workerName}`)).toEqual(['2026-12-10:山田', '2026-12-09:山田', '2026-12-09:佐藤']);
+        expect(list.map(r => `${r.date}:${r.workerName}`)).toEqual(['2026-12-09:山田', '2026-12-08:山田', '2026-12-08:佐藤']);
     });
 });

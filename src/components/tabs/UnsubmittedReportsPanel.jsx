@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { AlertTriangle, RefreshCw, Edit3 } from 'lucide-react';
 import IconButton from '../IconButton';
 import { useToast } from '../Toast';
@@ -24,15 +24,31 @@ const formatDateLabel = (dateStr) => {
 /**
  * 日報の未提出者一覧（ロードマップ P1-6）。
  * 配置表で現場に配置されているのに、その日の日報が1件も無い作業員を出す。催促の通知は送らない。
+ * 当日の日報はその日のうちに出せばよいので、前日までを判定する（当日分は翌日から未提出になる）。
  * 判定の仕様は utils/unsubmittedReports.js の buildUnsubmittedList を参照。
  */
 const UnsubmittedReportsPanel = ({ workers }) => {
     const { showToast } = useToast();
     const today = todayInJapan();
-    const [range, setRange] = useState(() => ({ from: shiftDateStr(today, -1), to: today }));
+    // 判定する最後の日（前日）
+    const lastDay = shiftDateStr(today, -1);
+    const [range, setRange] = useState(() => ({ from: lastDay, to: lastDay }));
     const [showResigned, setShowResigned] = useState(false);
 
-    const { from, to } = useMemo(() => normalizeRange(range.from, range.to), [range]);
+    // 画面を開いたまま日付が変わったら、前日で終わる期間を新しい前日にずらす（日数はそのまま）
+    const prevLastDayRef = useRef(lastDay);
+    useEffect(() => {
+        const prev = prevLastDayRef.current;
+        if (prev === lastDay) return;
+        prevLastDayRef.current = lastDay;
+        setRange(r => {
+            if (r.to !== prev || !r.from || r.from > r.to) return r;
+            const days = listDates(r.from, r.to).length;
+            return { from: shiftDateStr(lastDay, -(days - 1)), to: lastDay };
+        });
+    }, [lastDay]);
+
+    const { from, to } = useMemo(() => normalizeRange(range.from, range.to, lastDay), [range, lastDay]);
     const { assignments, taskRecords, companyHolidays, projectNames, isLoading, error, reload } =
         useUnsubmittedReports({ from, to });
 
@@ -51,7 +67,7 @@ const UnsubmittedReportsPanel = ({ workers }) => {
         today,
     }), [from, to, workers, assignments, taskRecords, companyHolidays, projectNames, showResigned, today]);
 
-    const setPreset = (days) => setRange({ from: shiftDateStr(today, -(days - 1)), to: today });
+    const setPreset = (days) => setRange({ from: shiftDateStr(lastDay, -(days - 1)), to: lastDay });
 
     return (
         <section className="bg-white rounded-xl border border-slate-200 shadow-sm mb-6" aria-label="日報の未提出者一覧">
@@ -68,7 +84,7 @@ const UnsubmittedReportsPanel = ({ workers }) => {
                     <input
                         type="date"
                         value={range.from}
-                        max={today}
+                        max={lastDay}
                         onChange={(e) => setRange(r => ({ ...r, from: e.target.value }))}
                         className="border border-slate-300 rounded-lg px-2 py-1"
                         aria-label="開始日"
@@ -77,13 +93,13 @@ const UnsubmittedReportsPanel = ({ workers }) => {
                     <input
                         type="date"
                         value={range.to}
-                        max={today}
+                        max={lastDay}
                         onChange={(e) => setRange(r => ({ ...r, to: e.target.value }))}
                         className="border border-slate-300 rounded-lg px-2 py-1"
                         aria-label="終了日"
                     />
-                    <button type="button" onClick={() => setPreset(2)} className="px-2 py-1 rounded-lg text-xs font-bold text-slate-600 bg-slate-100 hover:bg-slate-200">
-                        前日〜今日
+                    <button type="button" onClick={() => setPreset(1)} className="px-2 py-1 rounded-lg text-xs font-bold text-slate-600 bg-slate-100 hover:bg-slate-200">
+                        前日
                     </button>
                     <button type="button" onClick={() => setPreset(7)} className="px-2 py-1 rounded-lg text-xs font-bold text-slate-600 bg-slate-100 hover:bg-slate-200">
                         直近7日

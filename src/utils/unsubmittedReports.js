@@ -48,15 +48,21 @@ const dayOfWeek = (dateStr) => {
 };
 
 /**
- * 期間の入力を正す。日付が逆なら入れ替え、上限日数を超える分は開始日側を詰める。
+ * 期間の入力を正す。日付が逆なら入れ替え、maxDate より後は maxDate に詰め、
+ * 上限日数を超える分は開始日側を詰める。
  * @param {string} from
  * @param {string} to
+ * @param {string} [maxDate] 選べる最後の日 'YYYY-MM-DD'（未提出の判定では前日）
  * @returns {{ from: string, to: string }}
  */
-export const normalizeRange = (from, to) => {
+export const normalizeRange = (from, to, maxDate) => {
     let start = from;
     let end = to;
     if (start && end && start > end) [start, end] = [end, start];
+    if (maxDate) {
+        if (end && end > maxDate) end = maxDate;
+        if (start && start > maxDate) start = maxDate;
+    }
     if (start && end) {
         const minStart = shiftDateStr(end, -(UNSUBMITTED_MAX_RANGE_DAYS - 1));
         if (start < minStart) start = minStart;
@@ -68,7 +74,7 @@ export const normalizeRange = (from, to) => {
  * 未提出の一覧を作る。
  *
  * 判定（作業員 × 日付ごと）:
- *   1. 未来の日付（today より後）は対象外
+ *   1. 当日と未来の日付（today 以降）は対象外。当日の日報は翌日から未提出として扱う
  *   2. その日に現場（projectId のある行）へ配置されていなければ対象外
  *   3. 同じ日に終日の休み（有給・振休の終日、または「休み」）が配置表にあれば対象外
  *   4. その日の日報が現場を問わず1件でもあれば提出済み。無ければ未提出
@@ -83,7 +89,7 @@ export const normalizeRange = (from, to) => {
  * @param {Array<{date: string, description?: string|null}>} [params.companyHolidays]
  * @param {Map<number, string>|Record<number, string>} [params.projectNames] 現場ID → 表示名
  * @param {boolean} [params.includeResigned=false]
- * @param {string} params.today 日本時間の今日 'YYYY-MM-DD'
+ * @param {string} params.today 日本時間の今日 'YYYY-MM-DD'（必須。これより前の日だけを判定する）
  * @param {Date} [params.now] 退職判定の基準時刻（テスト用）
  * @returns {Array<{ date: string, workerId: number, workerName: string, resigned: boolean, isHoliday: boolean, projectIds: number[], projectNames: string[], halfDayLeave: string|null }>}
  *          日付の新しい順、同じ日は workers の並び順
@@ -99,6 +105,7 @@ export const buildUnsubmittedList = ({
     today,
     now = new Date(),
 }) => {
+    if (!today) throw new Error('buildUnsubmittedList: today は必須です');
     const nameOf = (id) => (projectNames instanceof Map ? projectNames.get(id) : projectNames[id]) || `現場ID ${id}`;
 
     const reported = new Set((taskRecords || []).map(r => `${r.worker_name}|${String(r.date).slice(0, 10)}`));
@@ -126,7 +133,7 @@ export const buildUnsubmittedList = ({
         && w.worker_type !== WORKER_TYPE.OFFICE
         && !w.subcontractor_id
         && (includeResigned || !isResigned(w.resignation_date, now)));
-    const sortedDates = [...(dates || [])].filter(d => !today || d <= today).sort().reverse();
+    const sortedDates = [...(dates || [])].filter(d => d < today).sort().reverse();
 
     const result = [];
     for (const date of sortedDates) {
