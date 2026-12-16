@@ -30,8 +30,9 @@ const EMPTY_FORM = { date: '', part: LEAVE_PART.FULL, reason: '' };
 /**
  * 「自分の有給」（docs/specs/paid-leave.md §4.2）。作業員画面と管理者画面の両方で使う。
  * 残日数・事前の申請・自分の申請（取り下げ・取り消し）・自分が決める承認待ち（承認・却下）。
+ * readOnly のとき（作業員画面の代理入力中）は見るだけ: 申請の入力と、取り下げ・取り消し・承認・却下のボタンを出さない
  */
-export default function MyPaidLeave() {
+export default function MyPaidLeave({ readOnly = false }) {
     const { showToast } = useToast();
     const { confirm, prompt } = useConfirm();
     const today = todayInJapan();
@@ -90,6 +91,8 @@ export default function MyPaidLeave() {
     const canSubmit = canSubmitPaidLeaveRequest({ date: form.date, part: form.part, available, busy });
 
     const act = async (action, message) => {
+        // 代理入力中（見るだけ）は何もしない。ボタンも出さないが、念のため
+        if (readOnly) return false;
         setBusy(true);
         try {
             const result = await action();
@@ -169,7 +172,7 @@ export default function MyPaidLeave() {
                     <h3 className="font-bold text-amber-900 mb-2 flex items-center gap-2"><Inbox size={18} /> あなたが決める承認待ち（{queue.length}件）</h3>
                     <ul className="space-y-2">
                         {queue.map(item => (
-                            <ApprovalQueueItem key={item.request_id} item={item} busy={busy} onDecide={handleDecide} />
+                            <ApprovalQueueItem key={item.request_id} item={item} busy={busy} onDecide={handleDecide} readOnly={readOnly} />
                         ))}
                     </ul>
                 </section>
@@ -198,7 +201,7 @@ export default function MyPaidLeave() {
                         </div>
                     </section>
 
-                    <form onSubmit={handleRequest} className="bg-white border border-slate-200 rounded-xl p-4 space-y-3">
+                    {!readOnly && <form onSubmit={handleRequest} className="bg-white border border-slate-200 rounded-xl p-4 space-y-3">
                         <h3 className="font-bold text-slate-700">有給を申請する</h3>
                         <div className="flex flex-wrap gap-2">
                             <input type="date" min={today} value={form.date} onChange={(e) => setForm({ ...form, date: e.target.value })}
@@ -226,7 +229,7 @@ export default function MyPaidLeave() {
                             <Send size={16} /> 申請する
                         </button>
                         <p className="text-[11px] text-slate-400">過ぎた日・急な休みは、日報の「この日の休み」から入れてください（あとで承認されます）。</p>
-                    </form>
+                    </form>}
 
                     <section>
                         <h3 className="font-bold text-slate-700 mb-2">自分の申請</h3>
@@ -236,7 +239,7 @@ export default function MyPaidLeave() {
                             <ul className="space-y-2">
                                 {requests.map(r => (
                                     <MyRequestItem key={r.id} request={r} names={names} today={today} busy={busy}
-                                        onWithdraw={handleWithdraw} onCancel={handleCancel} />
+                                        onWithdraw={handleWithdraw} onCancel={handleCancel} readOnly={readOnly} />
                                 ))}
                             </ul>
                         )}
@@ -248,7 +251,7 @@ export default function MyPaidLeave() {
 }
 
 /** 自分が決める承認待ちの 1 件 */
-export function ApprovalQueueItem({ item, busy, onDecide }) {
+export function ApprovalQueueItem({ item, busy, onDecide, readOnly = false }) {
     const short = isShortForApproval(item);
     return (
         <li className="bg-white border border-amber-200 rounded-lg p-3">
@@ -264,7 +267,7 @@ export function ApprovalQueueItem({ item, busy, onDecide }) {
                 {short && <AlertTriangle size={12} className="inline mr-1" />}
                 使える残り {formatDays(item.available_days)} 日{short ? '（残日数が足りません）' : ''}
             </p>
-            <div className="flex gap-2 mt-2">
+            {!readOnly && <div className="flex gap-2 mt-2">
                 <button type="button" disabled={busy} onClick={() => onDecide(item, PAID_LEAVE_DECISION.APPROVED)}
                     className="flex-1 h-10 rounded-lg text-sm font-bold bg-green-600 text-white disabled:opacity-50 flex items-center justify-center gap-1">
                     <Check size={16} /> 承認
@@ -273,13 +276,13 @@ export function ApprovalQueueItem({ item, busy, onDecide }) {
                     className="flex-1 h-10 rounded-lg text-sm font-bold bg-white border border-red-300 text-red-600 disabled:opacity-50 flex items-center justify-center gap-1">
                     <XCircle size={16} /> 却下
                 </button>
-            </div>
+            </div>}
         </li>
     );
 }
 
 /** 自分の申請の 1 件（承認待ちは取り下げ、承認済みで取得日より前は取り消し） */
-export function MyRequestItem({ request: r, names, today, busy, onWithdraw, onCancel }) {
+export function MyRequestItem({ request: r, names, today, busy, onWithdraw, onCancel, readOnly = false }) {
     return (
         <li className="bg-white border border-slate-200 rounded-lg p-3 text-sm">
             <div className="flex flex-wrap items-center gap-2">
@@ -287,13 +290,13 @@ export function MyRequestItem({ request: r, names, today, busy, onWithdraw, onCa
                 <span className={`text-[11px] font-bold px-2 py-0.5 rounded-full ${STATUS_STYLE[r.status]}`}>{PAID_LEAVE_REQUEST_STATUS_LABEL[r.status]}</span>
                 <span className="text-xs text-slate-400">{PAID_LEAVE_REQUEST_SOURCE_LABEL[r.source]}</span>
                 <div className="ml-auto flex gap-1">
-                    {r.status === PAID_LEAVE_REQUEST_STATUS.PENDING && (
+                    {!readOnly && r.status === PAID_LEAVE_REQUEST_STATUS.PENDING && (
                         <button type="button" disabled={busy} onClick={() => onWithdraw(r)}
                             className="px-2 py-1 rounded-md text-xs font-bold border border-slate-200 text-slate-600 flex items-center gap-1 disabled:opacity-50">
                             <Undo2 size={12} /> 取り下げ
                         </button>
                     )}
-                    {canSelfCancel(r, today) && (
+                    {!readOnly && canSelfCancel(r, today) && (
                         <button type="button" disabled={busy} onClick={() => onCancel(r)}
                             className="px-2 py-1 rounded-md text-xs font-bold border border-red-200 text-red-600 disabled:opacity-50">
                             取り消す

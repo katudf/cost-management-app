@@ -8,6 +8,7 @@ vi.mock('../Toast', () => ({ useToast: () => ({ showToast: () => {} }) }));
 vi.mock('../ConfirmProvider', () => ({ useConfirm: () => ({ confirm: async () => true, prompt: async () => '' }) }));
 
 const { ApprovalQueueItem, MyRequestItem } = await import('./MyPaidLeave');
+const { default: MyPaidLeaveDialog } = await import('./MyPaidLeaveDialog');
 
 const TODAY = '2026-12-15';
 const names = new Map([[2, '鈴木 次郎']]);
@@ -70,5 +71,38 @@ describe('承認待ちの 1 件', () => {
         expect(render({ available_days: 0 })).toContain('残日数が足りません');
         expect(render({ insufficient_balance: true })).toContain('残日数が足りません');
         expect(render({ proxy: true })).toContain('承認者なし（代わりに決める）');
+    });
+});
+
+describe('代理入力中（見るだけ）', () => {
+    it('自分の申請に取り下げ・取り消しを出さない', () => {
+        const html = (over) => renderToStaticMarkup(
+            <MyRequestItem request={request(over)} names={names} today={TODAY} busy={false} onWithdraw={() => {}} onCancel={() => {}} readOnly />
+        );
+        expect(html({})).not.toContain('取り下げ');
+        expect(html({ status: PAID_LEAVE_REQUEST_STATUS.APPROVED, current_step: null })).not.toContain('取り消す');
+    });
+
+    it('承認待ちに承認・却下を出さない', () => {
+        const html = renderToStaticMarkup(
+            <ApprovalQueueItem item={{ request_id: 1, worker_name: '田中', leave_date: '2026-12-20', part: 'full', source: 'advance', step: 1, step_count: 1, available_days: 5, days: 1 }}
+                busy={false} onDecide={() => {}} readOnly />
+        );
+        expect(html).toContain('田中');
+        expect(html).not.toContain('承認</button>');
+        expect(html).not.toContain('却下');
+    });
+
+    it('ダイアログに誰の有給かと、見るだけであることを出す', () => {
+        const html = renderToStaticMarkup(<MyPaidLeaveDialog onClose={() => {}} readOnly ownerName="佐藤 事務" />);
+        expect(html).toContain('佐藤 事務 さんの有給');
+        expect(html).toContain('代理入力中です');
+        expect(html).toContain('申請・取り下げ・取り消し・承認はできません');
+    });
+
+    it('代理入力でなければ「自分の有給」のまま', () => {
+        const html = renderToStaticMarkup(<MyPaidLeaveDialog onClose={() => {}} />);
+        expect(html).toContain('自分の有給');
+        expect(html).not.toContain('代理入力中です');
     });
 });
