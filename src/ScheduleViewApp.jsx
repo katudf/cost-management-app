@@ -5,10 +5,14 @@ import { SCHEDULE_TYPES } from './utils/constants';
 import { buildAssignmentLookup, NON_BAR_PROJECT_COLOR } from './utils/scheduleDisplay';
 import { useAuth } from './hooks/useAuth';
 import { useScheduleViewData } from './hooks/useScheduleViewData';
+import { usePendingPaidLeaveLookup } from './hooks/usePaidLeave';
+import { PENDING_LEAVE_STYLE } from './utils/paidLeaveUtils';
 import { isNonWorkingDay } from './utils/holidayUtils';
 import LoginScreen from './components/auth/LoginScreen';
 import ResetPasswordScreen from './components/auth/ResetPasswordScreen';
 
+
+const PAID_LEAVE_COLOR = SCHEDULE_TYPES.find(s => s.title === '有給')?.color || NON_BAR_PROJECT_COLOR;
 
 // 共有キー付きURL（/schedule.html?key=xxxx）ならログイン不要で閲覧できる。
 // ホーム画面から起動した際にクエリが落ちていても表示できるよう、最後に開いたキーを保存しておく
@@ -65,6 +69,16 @@ const ScheduleViewApp = () => {
 
     // ルックアップ（1マス内の並び順は管理画面の配置表と同じ規則）
     const assignmentLookup = useMemo(() => buildAssignmentLookup(assignments), [assignments]);
+
+    // 承認待ちの有給（ログインして見るときだけ。共有キーの公開用には出さない: docs/specs/paid-leave.md §4.4 P4）
+    const workerNameMap = useMemo(() => new Map((workers || []).map(w => [w.id, w.name])), [workers]);
+    const pendingLeaveLookup = usePendingPaidLeaveLookup({
+        from: dateColumns[0]?.dateStr,
+        to: dateColumns[dateColumns.length - 1]?.dateStr,
+        names: workerNameMap,
+        enabled: !shareKey && isAuthenticated,
+        refreshKey: assignments,
+    });
 
     // 色は useScheduleViewData で管理画面と同じ規則（utils/scheduleDisplay.js）で付け済み
     const projectMap = useMemo(() => {
@@ -320,6 +334,7 @@ const ScheduleViewApp = () => {
                                 {dateColumns.map((col, i) => {
                                     const lookupKey = `${worker.id}_${col.dateStr}`;
                                     const cellAssigns = assignmentLookup[lookupKey] || [];
+                                    const pendingGhosts = pendingLeaveLookup.ghosts[lookupKey] || [];
                                     const today = isToday(col.dateStr);
 
                                     return (
@@ -332,7 +347,7 @@ const ScheduleViewApp = () => {
                                                 ...weekBorder(i)
                                             }}
                                         >
-                                            {cellAssigns.length > 0 ? (
+                                            {cellAssigns.length > 0 || pendingGhosts.length > 0 ? (
                                                 <div className="flex flex-col gap-0.5 p-0.5" style={{ overflow: 'hidden' }}>
                                                     {cellAssigns.map((a, ai) => {
                                                         const pInfo = a.projectId ? projectMap[a.projectId] : null;
@@ -342,20 +357,32 @@ const ScheduleViewApp = () => {
                                                         const twoLine = cellAssigns.length === 1;
                                                         const displayName = a.title || shortenName(pInfo?.name || '', twoLine ? 8 : 4);
                                                         const bgColor = schedType?.color || pInfo?.color || NON_BAR_PROJECT_COLOR;
+                                                        const pending = pendingLeaveLookup.byAssignment.get(a.id);
                                                         return (
                                                             <div
                                                                 key={ai}
                                                                 className={`text-[8px] font-bold rounded px-0.5 py-0.5 text-black ${twoLine ? 'line-clamp-2 break-all leading-tight' : 'truncate'}`}
                                                                 style={{
                                                                     backgroundColor: bgColor,
-                                                                    color: 'black'
+                                                                    color: 'black',
+                                                                    ...(pending ? PENDING_LEAVE_STYLE : {})
                                                                 }}
-                                                                title={pInfo?.name || a.title || ''}
+                                                                title={pending ? pending.tooltip : (pInfo?.name || a.title || '')}
                                                             >
                                                                 {displayName}
                                                             </div>
                                                         );
                                                     })}
+                                                    {pendingGhosts.map(g => (
+                                                        <div
+                                                            key={g.key}
+                                                            className="text-[8px] font-bold rounded px-0.5 py-0.5 text-black line-clamp-2 break-all leading-tight"
+                                                            style={{ backgroundColor: PAID_LEAVE_COLOR, color: 'black', ...PENDING_LEAVE_STYLE }}
+                                                            title={g.tooltip}
+                                                        >
+                                                            {g.title}
+                                                        </div>
+                                                    ))}
                                                 </div>
                                             ) : (
                                                 <div className="h-5"></div>

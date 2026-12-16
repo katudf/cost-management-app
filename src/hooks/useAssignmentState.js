@@ -802,10 +802,11 @@ export function useAssignmentState({
 
     // === 配置編集アクション ===
 
+    // 戻り値: 入れた件数（同じものが既にある・失敗したときは 0）
     const addAssignment = useCallback(async (workerId, dateStr, projectId, title = null) => {
         const existingForCell = assignmentLookup[`${workerId}_${dateStr}`] || [];
-        if (projectId && existingForCell.some(a => a.projectId === projectId)) return;
-        if (title && existingForCell.some(a => a.title === title)) return;
+        if (projectId && existingForCell.some(a => a.projectId === projectId)) return 0;
+        if (title && existingForCell.some(a => a.title === title)) return 0;
 
         const tempId = `temp-${Date.now()}-${Math.random()}`;
         const optimisticRecord = {
@@ -838,12 +839,14 @@ export function useAssignmentState({
                     undo: () => deleteAssignmentsByIds([data[0].id])
                 });
             }
+            return 1;
         } catch (e) {
             console.error('配置追加エラー:', e);
             setAssignments(prev => prev.filter(a => a.id !== tempId));
             showToast(e?.code === '42501'
                 ? '配置表の編集権限がありません（管理者・事務のみ編集可）'
                 : '配置の追加に失敗しました。', 'error');
+            return 0;
         }
     }, [assignmentLookup, showToast, pushUndo, deleteAssignmentsByIds]);
 
@@ -868,7 +871,7 @@ export function useAssignmentState({
             });
         }
 
-        if (newRecords.length === 0) return;
+        if (newRecords.length === 0) return 0;
 
         setAssignments(prev => [...prev, ...newRecords]);
 
@@ -903,12 +906,14 @@ export function useAssignmentState({
                     undo: () => deleteAssignmentsByIds(insertedIds)
                 });
             }
+            return newRecords.length;
         } catch (e) {
             console.error('一括配置追加エラー:', e);
             setAssignments(prev => prev.filter(a => !tempIds.includes(a.id)));
             showToast(e?.code === '42501'
                 ? '配置表の編集権限がありません（管理者・事務のみ編集可）'
                 : '配置の追加に失敗しました。', 'error');
+            return 0;
         }
     }, [assignmentLookup, showToast, pushUndo, deleteAssignmentsByIds]);
 
@@ -1241,20 +1246,25 @@ export function useAssignmentState({
         const dates = editCell.dragDates || [editCell.dateStr];
         const workerIds = editCell.workerIds && editCell.workerIds.length > 0 ? editCell.workerIds : [editCell.workerId];
 
+        // 戻り値: 入れた件数（呼び出し側が有給の承認待ちの案内を出すかどうかに使う）
         try {
+            let added;
             if (workerIds.length > 1) {
                 // 列方向（縦）：単一日付・複数作業員へ展開
-                await Promise.all(workerIds.map(wId => addAssignment(wId, dates[0], projectId, title)));
+                const counts = await Promise.all(workerIds.map(wId => addAssignment(wId, dates[0], projectId, title)));
+                added = counts.reduce((sum, n) => sum + (n || 0), 0);
             } else if (dates.length <= 1) {
-                await addAssignment(editCell.workerId, dates[0], projectId, title);
+                added = await addAssignment(editCell.workerId, dates[0], projectId, title);
             } else {
-                await addAssignmentBatch(editCell.workerId, dates, projectId, title);
+                added = await addAssignmentBatch(editCell.workerId, dates, projectId, title);
             }
             setEditCell(null);
             setDragCells([]);
+            return added || 0;
         } catch (e) {
             console.error('配置登録エラー:', e);
             showToast('配置登録中にエラーが発生しました。', 'error');
+            return 0;
         }
     }, [editCell, addAssignment, addAssignmentBatch, showToast]);
 

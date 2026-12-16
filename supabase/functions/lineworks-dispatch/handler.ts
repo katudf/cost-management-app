@@ -86,26 +86,36 @@ export function isValidDispatchToken(given: string | null, expected: string | nu
 const cleanUrl = (url: string | null) => (url && url.trim() ? url.trim() : null)
 
 /**
- * 資格の期限の通知（kind = cert_expiry）に付ける URL。管理者画面の URL（見積を開く ?tab=estimate）の
- * tab を settings に替え、sub=certs（資格管理）を足す。URL として読めなければ、管理者画面の URL をそのまま使う。
+ * 管理者画面の URL（見積を開く ?tab=estimate）の tab と sub を替える。URL として読めなければ、管理者画面の URL をそのまま使う。
  */
-export function certExpiryUrl(adminAppUrl: string | null): string | null {
+function adminTabUrl(adminAppUrl: string | null, tab: string, sub: string): string | null {
   const base = cleanUrl(adminAppUrl)
   if (!base) return null
   try {
     const u = new URL(base)
-    u.searchParams.set('tab', 'settings')
-    u.searchParams.set('sub', 'certs')
+    u.searchParams.set('tab', tab)
+    u.searchParams.set('sub', sub)
     return u.toString()
   } catch {
     return base
   }
 }
 
-/** 1 行に付ける URL。作業員宛ては作業員画面、担当者宛ては管理者画面（資格の期限の通知は資格管理を開く） */
+/** 資格の期限の通知（kind = cert_expiry）に付ける URL: 設定 → 資格管理 */
+export function certExpiryUrl(adminAppUrl: string | null): string | null {
+  return adminTabUrl(adminAppUrl, 'settings', 'certs')
+}
+
+/** 有給の通知（kind = paid_leave_*）を担当者に送るときの URL: 従業員 → 有給 */
+export function paidLeaveUrl(adminAppUrl: string | null): string | null {
+  return adminTabUrl(adminAppUrl, 'workers', 'paid_leave')
+}
+
+/** 1 行に付ける URL。作業員宛ては作業員画面、担当者宛ては管理者画面（資格の期限は資格管理、有給は従業員 → 有給を開く） */
 export function urlForRow(row: Pick<OutboxRow, 'kind' | 'recipient_type'>, settings: DispatchSettings): string | null {
   if (row.recipient_type === 'worker') return cleanUrl(settings.workerAppUrl)
   if (row.kind === 'cert_expiry') return certExpiryUrl(settings.adminAppUrl)
+  if (row.kind.startsWith('paid_leave_')) return paidLeaveUrl(settings.adminAppUrl)
   return cleanUrl(settings.adminAppUrl)
 }
 

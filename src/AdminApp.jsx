@@ -41,6 +41,8 @@ import InputTab from './components/tabs/InputTab';
 import PaidLeaveTab from './components/tabs/PaidLeaveTab';
 import EmployeesSection, { EMPLOYEES_SUB_TAB, EMPLOYEES_SUB_TAB_KEYS } from './components/tabs/EmployeesSection';
 import MyPaidLeaveDialog from './components/paidLeave/MyPaidLeaveDialog';
+import { usePaidLeaveAlerts } from './hooks/usePaidLeave';
+import { collectObligationAlerts } from './utils/paidLeaveUtils';
 import MasterTab from './components/tabs/MasterTab';
 // 開いたときだけ読み込むタブ（docs/roadmap.md P1-1）。ホーム・工事詳細のタブは最初から読み込む
 const WorkersTab = lazyWithReload(() => import('./components/tabs/WorkersTab'));
@@ -338,6 +340,23 @@ const App = () => {
         return { ...summarizeCertExpiryAlerts(items), items };
         // eslint-disable-next-line react-hooks/exhaustive-deps -- japanToday は日付が変わったら計算し直すための依存
     }, [employeeWorkers, japanToday]);
+    // 有給の知らせ（docs/specs/paid-leave.md §4.5）: 自分が決める承認待ち・承認者なしの承認待ち・年 5 日に届かない人
+    const paidLeaveAlerts = usePaidLeaveAlerts({ enabled: hasAdminAccess, includeObligations: true });
+    const paidLeaveAlert = useMemo(() => {
+        const names = new Map(employeeWorkers.map(w => [w.id, w.name]));
+        return {
+            mine: paidLeaveAlerts.queue.filter(q => !q.proxy).length,
+            proxy: paidLeaveAlerts.queue.filter(q => q.proxy).length,
+            obligations: collectObligationAlerts(paidLeaveAlerts.obligations, japanToday, paidLeaveAlerts.alertMonths, names),
+            alertMonths: paidLeaveAlerts.alertMonths,
+        };
+    }, [paidLeaveAlerts.queue, paidLeaveAlerts.obligations, paidLeaveAlerts.alertMonths, employeeWorkers, japanToday]);
+    const reloadPaidLeaveAlerts = paidLeaveAlerts.reload;
+    const closeMyPaidLeave = useCallback(() => {
+        setShowMyPaidLeave(false);
+        reloadPaidLeaveAlerts();
+    }, [reloadPaidLeaveAlerts]);
+
     const dashboardStats = useDashboardStats({ projects, activeProject: projectOps.activeProject, hourlyWage });
 
     // 工事基本設定の顧客コンボからの新規顧客登録（登録後の選択は呼び出し側で行う）
@@ -637,18 +656,24 @@ const App = () => {
 
     if (showHome) {
         return (
-            <HomeLanding
-                staffName={currentStaff?.name}
-                onSignOut={signOut}
-                certAlert={certAlert}
-                certAlertDays={CERT_EXPIRY_WARNING_DAYS}
-                onNavigate={(key, options) => {
-                    setActiveTab(key);
-                    if (key === 'estimate') setEstimateEditId(undefined);
-                    if (key === 'settings') setSettingsSubTab(options?.subTab ?? null);
-                    setShowHome(false);
-                }}
-            />
+            <>
+                <HomeLanding
+                    staffName={currentStaff?.name}
+                    onSignOut={signOut}
+                    certAlert={certAlert}
+                    certAlertDays={CERT_EXPIRY_WARNING_DAYS}
+                    paidLeaveAlert={paidLeaveAlert}
+                    onOpenMyPaidLeave={() => setShowMyPaidLeave(true)}
+                    onNavigate={(key, options) => {
+                        setActiveTab(key);
+                        if (key === 'estimate') setEstimateEditId(undefined);
+                        if (key === 'settings') setSettingsSubTab(options?.subTab ?? null);
+                        if (key === 'workers') setWorkersSubTab(options?.subTab ?? EMPLOYEES_SUB_TAB.LIST);
+                        setShowHome(false);
+                    }}
+                />
+                {showMyPaidLeave && <MyPaidLeaveDialog onClose={closeMyPaidLeave} />}
+            </>
         );
     }
 
@@ -693,6 +718,12 @@ const App = () => {
                                                 {myEstimateActionCount}
                                             </span>
                                         )}
+                                        {key === 'workers' && paidLeaveAlert.proxy > 0 && (
+                                            <span className="absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] px-1 flex items-center justify-center rounded-full bg-red-500 text-white text-[10px] font-bold leading-none"
+                                                aria-label={`承認者のいない有給の承認待ち ${paidLeaveAlert.proxy}件`}>
+                                                {paidLeaveAlert.proxy}
+                                            </span>
+                                        )}
                                         {key === 'settings' && unreadPasswordLogCount > 0 && (
                                             <span className="absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] px-1 flex items-center justify-center rounded-full bg-red-500 text-white text-[10px] font-bold leading-none">
                                                 {unreadPasswordLogCount}
@@ -713,6 +744,12 @@ const App = () => {
                                 >
                                     <CalendarCheck size={18} />
                                     自分の有給
+                                    {paidLeaveAlert.mine > 0 && (
+                                        <span className="min-w-[18px] h-[18px] px-1 flex items-center justify-center rounded-full bg-red-500 text-white text-[10px] font-bold leading-none"
+                                            aria-label={`あなたが決める有給の承認待ち ${paidLeaveAlert.mine}件`}>
+                                            {paidLeaveAlert.mine}
+                                        </span>
+                                    )}
                                 </button>
                                 <button
                                     onClick={() => setIsHelpOpen(v => !v)}
@@ -1247,7 +1284,7 @@ const App = () => {
 
                 <HelpPanel isOpen={isHelpOpen} tabKey={activeTab} onClose={closeHelp} />
 
-                {showMyPaidLeave && <MyPaidLeaveDialog onClose={() => setShowMyPaidLeave(false)} />}
+                {showMyPaidLeave && <MyPaidLeaveDialog onClose={closeMyPaidLeave} />}
             </div>
         </div>
     );
