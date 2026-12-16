@@ -11,12 +11,12 @@ import {
 /** 種類ごとの ON/OFF の表示（設計: docs/specs/lineworks-approval-notifications.md §3） */
 const NOTIFY_OPTIONS = {
     lineworks_notify_approval_pending: {
-        label: '残業・作業手当の承認待ち',
-        hint: '作業員が申請したら、承認する人（職長／現場管理者の 1 番目）に送ります',
+        label: '残業・作業手当・有給の承認待ち',
+        hint: '作業員が申請したら、承認する人（職長／現場管理者の 1 番目。有給は組織表の上長、いなければ事務・管理者）に送ります。有給は取得日の前日 9 時にまだ承認待ちなら催促します',
     },
     lineworks_notify_approval_result: {
-        label: '残業・作業手当の承認済み',
-        hint: '承認されたら、申請した作業員に送ります',
+        label: '残業・作業手当・有給の結果',
+        hint: '承認されたら、申請した作業員に送ります。有給は却下・取り消しも送ります（本人が取り消したときは承認した人へ）',
     },
     lineworks_notify_estimate_request: {
         label: '見積の承認依頼',
@@ -41,6 +41,12 @@ const KIND_LABEL = {
     estimate_approved: '見積の承認',
     estimate_returned: '見積の差し戻し',
     cert_expiry: '資格の期限',
+    paid_leave_pending: '有給の承認待ち',
+    paid_leave_approved: '有給の承認',
+    paid_leave_rejected: '有給の却下',
+    paid_leave_cancelled: '有給の取り消し',
+    paid_leave_withdrawn: '有給の取り下げ',
+    paid_leave_reminder: '有給の催促',
 };
 
 const formatDateTime = (iso) => {

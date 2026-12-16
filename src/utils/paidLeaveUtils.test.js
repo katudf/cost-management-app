@@ -4,6 +4,7 @@ import {
     scheduledGrantDate, buildGrantProposals, summarizeBalances, formatDays, groupObligations, isValidLeaveDays,
     describeApprovalProgress, canSelfCancel, paidLeavePartDays,
     isShortForApproval, canSubmitPaidLeaveRequest, visibleRejectedRequests,
+    paidLeaveTitle, buildPendingLeaveLookup, describePaidLeaveApprovers, collectObligationAlerts,
 } from './paidLeaveUtils';
 import { EMPLOYMENT_TYPE } from './constants';
 
@@ -180,5 +181,73 @@ describe('申請の判定', () => {
         expect(visibleRejectedRequests([rejectedAm, { id: 2, status: 'pending', part: 'am' }])).toEqual([]);
         expect(visibleRejectedRequests([rejectedAm, { id: 2, status: 'approved', part: 'full' }])).toEqual([]);
         expect(visibleRejectedRequests([rejectedAm, { id: 2, status: 'pending', part: 'pm' }])).toEqual([rejectedAm]);
+    });
+});
+
+describe('配置表に重ねる承認待ちの有給', () => {
+    const names = new Map([[2, '鈴木'], [9, '五郎']]);
+    const pending = (over) => ({
+        id: 1, worker_id: 5, leave_date: '2026-12-19', part: 'full', status: 'pending', assignment_id: null,
+        current_step: 1, steps: [{ step: 1, approver_worker_id: 2 }, { step: 2, approver_worker_id: 9 }], ...over,
+    });
+
+    it('時間帯から配置表の title を作る', () => {
+        expect(paidLeaveTitle('full')).toBe('有給');
+        expect(paidLeaveTitle('am')).toBe('有給(午前)');
+        expect(paidLeaveTitle('pm')).toBe('有給(午後)');
+    });
+
+    it('行のない事前の申請はセルごとに「有給（申請中）」として出す', () => {
+        const { ghosts, byAssignment } = buildPendingLeaveLookup([pending(), pending({ id: 2, part: 'pm', leave_date: '2026-12-20' })], names);
+        expect(byAssignment.size).toBe(0);
+        expect(ghosts['5_2026-12-19']).toEqual([{ key: 'pending-1', title: '有給（申請中）', tooltip: '有給（申請中）：1/2 段目：鈴木の承認待ち' }]);
+        expect(ghosts['5_2026-12-20'][0].title).toBe('有給(午後)（申請中）');
+    });
+
+    it('配置表の行がある申請は行の id で引ける', () => {
+        const { ghosts, byAssignment } = buildPendingLeaveLookup([pending({ assignment_id: 77, current_step: 2 })], names);
+        expect(Object.keys(ghosts)).toHaveLength(0);
+        expect(byAssignment.get(77).tooltip).toBe('有給（申請中）：2/2 段目：五郎の承認待ち');
+    });
+
+    it('承認待ちでないものは出さない', () => {
+        const { ghosts, byAssignment } = buildPendingLeaveLookup([pending({ status: 'approved' }), pending({ status: 'withdrawn', assignment_id: 3 })], names);
+        expect(Object.keys(ghosts)).toHaveLength(0);
+        expect(byAssignment.size).toBe(0);
+    });
+
+    it('承認者の流れを文にする（下の段から・承認者なし）', () => {
+        expect(describePaidLeaveApprovers([{ step: 2, approver_worker_id: 9 }, { step: 1, approver_worker_id: 2 }], names)).toBe('承認者：鈴木 → 五郎');
+        expect(describePaidLeaveApprovers([{ step: 1, approver_worker_id: 3 }], names)).toBe('承認者：社員 #3');
+        expect(describePaidLeaveApprovers([], names)).toBe('承認者なし：事務・管理者が決めます');
+    });
+});
+
+describe('ホームの年 5 日の知らせ', () => {
+    const names = new Map([[1, '佐藤'], [2, '鈴木'], [3, '田中']]);
+    const rows = [
+        { worker_id: 1, grant_date: '2026-03-11', deadline: '2027-03-10', taken_days: 2, shortfall_days: 3 },
+        { worker_id: 2, grant_date: '2026-01-01', deadline: '2026-12-31', taken_days: 0, shortfall_days: 5 },
+        { worker_id: 3, grant_date: '2026-10-01', deadline: '2027-09-30', taken_days: 0, shortfall_days: 5 },
+        { worker_id: 1, grant_date: '2025-04-01', deadline: '2026-03-31', taken_days: 5, shortfall_days: 0 },
+        { worker_id: 3, grant_date: '2025-10-01', deadline: '2026-09-30', taken_days: 1, shortfall_days: 4 },
+    ];
+
+    it('期限まで指定の月数を切った足りない人だけを、期限の近い順に', () => {
+        const result = collectObligationAlerts(rows, '2026-12-16', 3, names);
+        expect(result.map(r => [r.workerName, r.deadline])).toEqual([
+            ['田中', '2026-09-30'],
+            ['鈴木', '2026-12-31'],
+            ['佐藤', '2027-03-10'],
+        ]);
+        expect(result[2]).toMatchObject({ takenDays: 2, shortfallDays: 3 });
+    });
+
+    it('月数が短ければ遠い期限は出さない', () => {
+        expect(collectObligationAlerts(rows, '2026-12-16', 1, names).map(r => r.workerId)).toEqual([3, 2]);
+    });
+
+    it('記録がなければ空', () => {
+        expect(collectObligationAlerts(null, '2026-12-16', 3, names)).toEqual([]);
     });
 });

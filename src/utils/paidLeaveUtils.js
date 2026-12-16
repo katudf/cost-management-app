@@ -207,3 +207,67 @@ export const canSubmitPaidLeaveRequest = ({ date, part, available, busy }) =>
 export const visibleRejectedRequests = (requests) => (requests || []).filter(r => r.status === PAID_LEAVE_REQUEST_STATUS.REJECTED
     && !requests.some(o => o.status !== PAID_LEAVE_REQUEST_STATUS.REJECTED
         && (o.part === r.part || o.part === LEAVE_PART.FULL || r.part === LEAVE_PART.FULL)));
+
+/** 時間帯 → 配置表の有給の title（有給 / 有給(午前) / 有給(午後)） */
+export const paidLeaveTitle = (part) => (part === LEAVE_PART.FULL ? '有給' : `有給(${part === LEAVE_PART.AM ? '午前' : '午後'})`);
+
+/**
+ * 承認待ちの有給を、配置表のセル（`${workerId}_${date}`）ごとにまとめる（docs/specs/paid-leave.md §4.4）。
+ * - byAssignment: 配置表の行がある申請（日報・配置表から入れた）。行の id → 申請
+ * - ghosts: 行のない事前の申請。セルのキー → [{ key, title, tooltip }]（配置表には「有給（申請中）」として薄く重ねる）
+ * @param {Array} requests 承認待ちの申請（steps つき）
+ * @param {Map<number, string>} [names] 社員 ID → 名前（承認者の表示用）
+ */
+export const buildPendingLeaveLookup = (requests, names) => {
+    const byAssignment = new Map();
+    const ghosts = {};
+    for (const r of requests || []) {
+        if (r.status !== PAID_LEAVE_REQUEST_STATUS.PENDING) continue;
+        const tooltip = `${paidLeaveTitle(r.part)}（申請中）：${describeApprovalProgress(r, names)}`;
+        if (r.assignment_id) {
+            byAssignment.set(r.assignment_id, { ...r, tooltip });
+        } else {
+            const key = `${r.worker_id}_${r.leave_date}`;
+            (ghosts[key] ||= []).push({ key: `pending-${r.id}`, title: `${paidLeaveTitle(r.part)}（申請中）`, tooltip });
+        }
+    }
+    return { byAssignment, ghosts };
+};
+
+/** 承認待ちの有給を配置表・工程表に重ねるときの見た目（薄く・点線） */
+export const PENDING_LEAVE_STYLE = Object.freeze({ opacity: 0.55, outline: '1px dashed #475569', outlineOffset: '-1px' });
+
+export const EMPTY_PENDING_LEAVE_LOOKUP = Object.freeze({ byAssignment: new Map(), ghosts: Object.freeze({}) });
+
+/**
+ * 承認の流れ（resolve_approval_chain の結果）を「承認者：鈴木 → 五郎」の形にする。最大 2 段（DB と同じ）。
+ * 承認者がいなければ「承認者なし：事務・管理者が決めます」
+ */
+export const describePaidLeaveApprovers = (chain, names) => {
+    const ids = (chain || []).slice().sort((a, b) => a.step - b.step).slice(0, 2).map(c => c.approver_worker_id).filter(Boolean);
+    if (ids.length === 0) return '承認者なし：事務・管理者が決めます';
+    return `承認者：${ids.map(id => names?.get(id) || `社員 #${id}`).join(' → ')}`;
+};
+
+/**
+ * ホームに出す「年 5 日に届かない人」（docs/specs/paid-leave.md §4.5）。
+ * 取得の期限まで months か月を切った付与の期間で、まだ足りない人。期限の近い順。
+ * get_paid_leave_obligations() は今の期間（期限が今日以後）しか返さないので、期限を過ぎた期間は出ない
+ * @param {Array<{ worker_id:number, grant_date:string, deadline:string, taken_days:number, shortfall_days:number }>} rows get_paid_leave_obligations()
+ * @param {string} today 'YYYY-MM-DD'
+ * @param {number} months system_settings.paid_leave_obligation_alert_months
+ * @param {Map<number, string>} [names]
+ */
+export const collectObligationAlerts = (rows, today, months, names) => {
+    const limit = addMonths(today, Number(months) || 0);
+    return (rows || [])
+        .filter(r => Number(r.shortfall_days) > 0 && String(r.deadline) <= limit)
+        .map(r => ({
+            workerId: r.worker_id,
+            workerName: names?.get(r.worker_id) || `社員 #${r.worker_id}`,
+            deadline: String(r.deadline),
+            takenDays: Number(r.taken_days) || 0,
+            shortfallDays: Number(r.shortfall_days) || 0,
+        }))
+        .sort((a, b) => a.deadline.localeCompare(b.deadline) || a.workerName.localeCompare(b.workerName, 'ja'));
+};

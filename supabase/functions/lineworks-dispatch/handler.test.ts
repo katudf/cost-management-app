@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
     certExpiryUrl, composeChunks, composeMessages, dispatchOutbox, isValidDispatchToken, MAX_CLAIM_ROUNDS, MAX_TEXT_LENGTH,
-    urlForRow, type DispatchStore, type OutboxRow,
+    paidLeaveUrl, urlForRow, type DispatchStore, type OutboxRow,
 } from './handler.ts';
 
 const row = (id: number, recipient_type: 'worker' | 'staff', recipient_id: number, message: string): OutboxRow =>
@@ -208,6 +208,9 @@ describe('資格の期限の通知（cert_expiry）の URL', () => {
         expect(urlForRow({ kind: 'cert_expiry', recipient_type: 'staff' }, settings)).toBe('https://app.example/?tab=settings&sub=certs');
         expect(urlForRow({ kind: 'estimate_pending', recipient_type: 'staff' }, settings)).toBe('https://app.example/?tab=estimate');
         expect(urlForRow({ kind: 'overtime_pending', recipient_type: 'worker' }, settings)).toBe('https://app.example/worker.html');
+        expect(urlForRow({ kind: 'paid_leave_pending', recipient_type: 'staff' }, settings)).toBe('https://app.example/?tab=workers&sub=paid_leave');
+        expect(urlForRow({ kind: 'paid_leave_approved', recipient_type: 'worker' }, settings)).toBe('https://app.example/worker.html');
+        expect(paidLeaveUrl(null)).toBeNull();
     });
 
     it('同じ担当者への見積と資格の期限の通知は、別の通にしてそれぞれの URL を付ける', async () => {

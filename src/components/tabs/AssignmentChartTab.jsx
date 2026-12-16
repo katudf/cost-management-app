@@ -13,6 +13,10 @@ import CellCommentPopup from '../assignment/CellCommentPopup';
 import AssignmentPopup from '../assignment/AssignmentPopup';
 import ProjectBarRow from '../assignment/ProjectBarRow';
 import WorkerRow from '../assignment/WorkerRow';
+import { usePendingPaidLeaveLookup, fetchPaidLeaveSettings } from '../../hooks/usePaidLeave';
+import { fetchApprovalChain } from '../../hooks/useOrganization';
+import { describePaidLeaveApprovers } from '../../utils/paidLeaveUtils';
+import { parseLeaveTitle, LEAVE_KIND } from '../../utils/leaveUtils';
 import ExportPeriodDialog from '../assignment/ExportPeriodDialog';
 import { isNonWorkingDay, getHolidayStyle } from '../../utils/holidayUtils';
 import { useProjectNinku, fetchProjectNinkuSummary } from '../../hooks/useProjectNinku';
@@ -102,6 +106,45 @@ const AssignmentChartTab = ({ projects, workers, allProjectsSummary, setActiveTa
         setActiveTab,
         allProjectsSummary
     });
+
+    // 承認待ちの有給（事前の申請は「有給（申請中）」として薄く重ねる。配置表を変えると申請も変わるので取り直す）
+    const workerNameMap = useMemo(() => new Map((workers || []).map(w => [w.id, w.name])), [workers]);
+    const pendingLeaveLookup = usePendingPaidLeaveLookup({
+        from: dateColumns[0]?.dateStr,
+        to: dateColumns[dateColumns.length - 1]?.dateStr,
+        names: workerNameMap,
+        refreshKey: assignmentLookup,
+    });
+
+    // 事務・管理者が配置表で社員に有給を入れると、承認待ちの申請になる（P3）。誰が承認するかを知らせる
+    // 申請を始めた日より前の日の有給は申請にならないので、案内も出さない
+    const [paidLeaveStartOn, setPaidLeaveStartOn] = useState(null);
+    useEffect(() => {
+        fetchPaidLeaveSettings()
+            .then(s => setPaidLeaveStartOn(s.requestsStartOn))
+            .catch(error => console.error('有給の設定の取得エラー:', error));
+    }, []);
+    const handlePopupAssignWithLeaveNote = useCallback(async (projectId, title) => {
+        const cell = editCell;
+        const added = await handlePopupAssign(projectId, title);
+        // 入らなかった（同じものが既にある・失敗した）ときは出さない
+        if (!added || projectId || !cell || parseLeaveTitle(title)?.kind !== LEAVE_KIND.PAID) return;
+        const dates = cell.dragDates?.length ? cell.dragDates : [cell.dateStr];
+        if (paidLeaveStartOn && dates.every(d => d < paidLeaveStartOn)) return;
+        const ids = cell.workerIds?.length ? cell.workerIds : [cell.workerId];
+        const employeeIds = ids.filter(id => {
+            const w = (workers || []).find(x => x.id === id);
+            return w && !w.subcontractor_id;
+        });
+        if (employeeIds.length === 0) return;
+        if (employeeIds.length > 1) {
+            showToast('有給は承認待ちの申請になります（それぞれの上長が承認します）', 'info');
+            return;
+        }
+        fetchApprovalChain(employeeIds[0])
+            .then(chain => showToast(`有給は承認待ちの申請になります（${describePaidLeaveApprovers(chain, workerNameMap)}）`, 'info'))
+            .catch(() => showToast('有給は承認待ちの申請になります', 'info'));
+    }, [editCell, handlePopupAssign, workers, workerNameMap, showToast, paidLeaveStartOn]);
 
     // 日付ヘッダーのスタイルを列ごとに事前計算（セルごとの再計算を排除）
     const dayHeaderInfo = useMemo(() => dateColumns.map((col, i) => {
@@ -643,6 +686,7 @@ const AssignmentChartTab = ({ projects, workers, allProjectsSummary, setActiveTa
                                     onCellMouseEnter={handleCellMouseEnter}
                                     onCellClick={handleCellClick}
                                     onDropProject={addAssignment}
+                                    pendingLeaveLookup={pendingLeaveLookup}
                                 />
                             );
                         })}
@@ -674,7 +718,7 @@ const AssignmentChartTab = ({ projects, workers, allProjectsSummary, setActiveTa
                     handleAssignmentReorder={handleAssignmentReorder}
                     removeAssignment={removeAssignment}
                     updatePlannedCount={updatePlannedCount}
-                    handlePopupAssign={handlePopupAssign}
+                    handlePopupAssign={handlePopupAssignWithLeaveNote}
                     handleActionCopy={handleActionCopy}
                     handleActionCut={handleActionCut}
                     handleActionPaste={handleActionPaste}

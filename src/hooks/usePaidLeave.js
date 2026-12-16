@@ -1,4 +1,7 @@
+import { useState, useEffect, useMemo, useCallback } from 'react';
 import { supabase } from '../lib/supabase';
+import { PAID_LEAVE_REQUEST_STATUS } from '../utils/constants';
+import { buildPendingLeaveLookup } from '../utils/paidLeaveUtils';
 
 /**
  * 有給管理のデータアクセス（docs/specs/paid-leave.md §4.6）。
@@ -168,4 +171,75 @@ export async function fetchWorkerNameMap() {
     const { data, error } = await supabase.from('workers_directory').select('id, name');
     if (error) throw error;
     return new Map((data || []).map(w => [w.id, w.name]));
+}
+
+/**
+ * 配置表・工程表に重ねる承認待ちの有給（docs/specs/paid-leave.md §4.4）。
+ * RLS により、事務・管理者は全員分、ほかの人は自分と自分が承認者の申請だけが返る。
+ * refreshKey が変わったら取り直す（配置表を変えると申請ができる・消えるため）。読めなくても画面は止めない。
+ */
+export function usePendingPaidLeaveLookup({ from, to, names, enabled = true, refreshKey }) {
+    const [requests, setRequests] = useState([]);
+    useEffect(() => {
+        if (!enabled || !from || !to) {
+            setRequests([]);
+            return undefined;
+        }
+        let active = true;
+        fetchPaidLeaveRequests({ from, to, statuses: [PAID_LEAVE_REQUEST_STATUS.PENDING] })
+            .then(rows => { if (active) setRequests(rows); })
+            .catch(error => console.error('承認待ちの有給の取得エラー:', error));
+        return () => { active = false; };
+    }, [from, to, enabled, refreshKey]);
+    return useMemo(() => buildPendingLeaveLookup(requests, names), [requests, names]);
+}
+
+/**
+ * 有給の設定（system_settings）。
+ * alertMonths: 年 5 日の通知を出し始める月数、requestsStartOn: 申請を始めた日（これより前の日の有給は申請にならない）
+ */
+export async function fetchPaidLeaveSettings() {
+    const { data, error } = await supabase.from('system_settings')
+        .select('paid_leave_obligation_alert_months, paid_leave_requests_start_on').eq('id', 1).maybeSingle();
+    if (error) throw error;
+    return {
+        alertMonths: data?.paid_leave_obligation_alert_months ?? 3,
+        requestsStartOn: data?.paid_leave_requests_start_on ?? null,
+    };
+}
+
+const ALERT_REFRESH_MS = 5 * 60 * 1000;
+
+/**
+ * ヘッダー・ホームに出す有給の知らせ（docs/specs/paid-leave.md §4.5）。
+ * - queue: 自分が決める承認待ち（事務・管理者には承認者なしの申請も。proxy で見分ける）
+ * - obligations / alertMonths: 年 5 日（事務・管理者だけ取る）
+ * 5 分おきと reload() で取り直す。読めなくても画面は止めない。
+ */
+export function usePaidLeaveAlerts({ enabled = true, includeObligations = false } = {}) {
+    const [state, setState] = useState({ queue: [], obligations: [], alertMonths: 3 });
+    const reload = useCallback(async () => {
+        if (!enabled) return;
+        // 一つが読めなくても、読めたものは出す（承認待ちのバッジが年 5 日の失敗で消えないように）
+        const [queue, obligations, settings] = await Promise.allSettled([
+            fetchPaidLeaveApprovalQueue(),
+            includeObligations ? fetchPaidLeaveObligations() : Promise.resolve([]),
+            includeObligations ? fetchPaidLeaveSettings() : Promise.resolve(null),
+        ]);
+        [queue, obligations, settings].forEach(r => {
+            if (r.status === 'rejected') console.error('有給の知らせの取得エラー:', r.reason);
+        });
+        setState(prev => ({
+            queue: queue.status === 'fulfilled' ? queue.value : prev.queue,
+            obligations: obligations.status === 'fulfilled' ? obligations.value : prev.obligations,
+            alertMonths: settings.status === 'fulfilled' && settings.value ? settings.value.alertMonths : prev.alertMonths,
+        }));
+    }, [enabled, includeObligations]);
+    useEffect(() => {
+        reload();
+        if (!enabled) return undefined;
+        const timer = setInterval(reload, ALERT_REFRESH_MS);
+        return () => clearInterval(timer);
+    }, [reload, enabled]);
+    return { ...state, reload };
 }

@@ -1,8 +1,9 @@
 import React, { useState, useEffect } from 'react';
-import { HardHat, Calendar, Clipboard, FileText, Users, Building2, Database, Package, Settings, LogOut, Award, ChevronRight } from 'lucide-react';
+import { HardHat, Calendar, Clipboard, FileText, Users, Building2, Database, Package, Settings, LogOut, Award, ChevronRight, CalendarCheck } from 'lucide-react';
 import { useCompanyInfo } from '../hooks/useSystemSettings';
 import WeatherPanel from './WeatherPanel';
 import { CERT_EXPIRY_STATUS } from '../utils/certificationExpiry';
+import { EMPLOYEES_SUB_TAB } from './tabs/EmployeesSection';
 import logoUrl from '../img/kimura-logo.svg';
 
 // トップページのタイル定義。href のないタイルの key は AdminApp の activeTab と対応する。
@@ -20,6 +21,8 @@ const TILES = [
     { key: 'settings', label: '設定', Icon: Settings, muted: true },
 ];
 
+const paidLeaveRowClass = 'w-full flex items-center gap-3 px-5 py-4 text-left transition hover:bg-sky-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-sky-500';
+
 const ICON_TONE = {
     default: 'bg-emerald-100 text-emerald-700 group-hover:bg-emerald-200',
     muted: 'bg-slate-100 text-slate-600 group-hover:bg-slate-200',
@@ -29,6 +32,9 @@ const WEEKDAYS = ['日', '月', '火', '水', '木', '金', '土'];
 
 // 通知に最初から出す資格の件数。これより多いときは「すべて表示」で開く
 const CERT_ALERT_PREVIEW = 5;
+
+// 年 5 日に届かない人を最初から出す人数
+const OBLIGATION_ALERT_PREVIEW = 5;
 
 const formatExpiryDate = (ymd) => String(ymd ?? '').replace(/-/g, '/');
 
@@ -50,8 +56,12 @@ const formatNow = (d) => {
  *   certName:string, expiryDate:string, daysLeft:number, status:'expired'|'soon'}> }} [props.certAlert]
  *   期限切れ・期限が近い資格の件数と一覧（utils/certificationExpiry の collectCertExpiryAlerts）
  * @param {number} [props.certAlertDays] - 「期限が近い」の日数（表示用）
+ * @param {{ mine:number, proxy:number, alertMonths:number, obligations:Array<{workerId:number, workerName:string,
+ *   deadline:string, takenDays:number, shortfallDays:number}> }} [props.paidLeaveAlert]
+ *   有給の知らせ（自分が決める承認待ち・承認者なしの承認待ち・年 5 日に届かない人。docs/specs/paid-leave.md §4.5）
+ * @param {() => void} [props.onOpenMyPaidLeave] - 「自分の有給」を開く
  */
-const HomeLanding = ({ onNavigate, staffName, onSignOut, systemName = 'CostNavi', certAlert, certAlertDays }) => {
+const HomeLanding = ({ onNavigate, staffName, onSignOut, systemName = 'CostNavi', certAlert, certAlertDays, paidLeaveAlert, onOpenMyPaidLeave }) => {
     const { companyInfo } = useCompanyInfo('company_name');
     const companyName = companyInfo?.company_name || '';
     const [now, setNow] = useState(() => new Date());
@@ -59,6 +69,11 @@ const HomeLanding = ({ onNavigate, staffName, onSignOut, systemName = 'CostNavi'
     const certItems = certAlert?.items ?? [];
     const visibleCertItems = showAllCerts ? certItems : certItems.slice(0, CERT_ALERT_PREVIEW);
     const hiddenCertCount = certItems.length - visibleCertItems.length;
+    const [showAllObligations, setShowAllObligations] = useState(false);
+    const obligationItems = paidLeaveAlert?.obligations ?? [];
+    const visibleObligations = showAllObligations ? obligationItems : obligationItems.slice(0, OBLIGATION_ALERT_PREVIEW);
+    const hasPaidLeaveAlert = (paidLeaveAlert?.mine ?? 0) > 0 || (paidLeaveAlert?.proxy ?? 0) > 0 || obligationItems.length > 0;
+    const openPaidLeaveTab = () => onNavigate('workers', { subTab: EMPLOYEES_SUB_TAB.PAID_LEAVE });
 
     // 分が変わるタイミングに合わせて時刻表示を更新する
     useEffect(() => {
@@ -159,6 +174,66 @@ const HomeLanding = ({ onNavigate, staffName, onSignOut, systemName = 'CostNavi'
                     </section>
                 )}
 
+                {hasPaidLeaveAlert && (
+                    <section aria-label="有給" className="mb-6 rounded-xl bg-sky-50 border-2 border-sky-300 overflow-hidden divide-y divide-sky-200">
+                        {paidLeaveAlert.mine > 0 && (
+                            <button type="button" onClick={onOpenMyPaidLeave} className={paidLeaveRowClass}>
+                                <span className="flex items-center justify-center w-10 h-10 rounded-lg bg-sky-200 text-sky-800 shrink-0"><CalendarCheck size={22} /></span>
+                                <span className="flex-1 min-w-0 text-base md:text-lg font-bold text-sky-900">あなたが決める有給の承認待ちが {paidLeaveAlert.mine} 件あります</span>
+                                <span className="hidden sm:inline text-sm font-bold text-sky-800 shrink-0">自分の有給へ</span>
+                                <ChevronRight size={20} className="text-sky-700 shrink-0" />
+                            </button>
+                        )}
+                        {paidLeaveAlert.proxy > 0 && (
+                            <button type="button" onClick={openPaidLeaveTab} className={paidLeaveRowClass}>
+                                <span className="flex items-center justify-center w-10 h-10 rounded-lg bg-sky-200 text-sky-800 shrink-0"><CalendarCheck size={22} /></span>
+                                <span className="flex-1 min-w-0">
+                                    <span className="block text-base md:text-lg font-bold text-sky-900">承認者のいない有給の承認待ちが {paidLeaveAlert.proxy} 件あります</span>
+                                    <span className="block text-sm text-sky-800">事務・管理者が代わりに決めます</span>
+                                </span>
+                                <span className="hidden sm:inline text-sm font-bold text-sky-800 shrink-0">有給の申請へ</span>
+                                <ChevronRight size={20} className="text-sky-700 shrink-0" />
+                            </button>
+                        )}
+                        {obligationItems.length > 0 && (
+                            <div>
+                                <button type="button" onClick={openPaidLeaveTab} className={paidLeaveRowClass}>
+                                    <span className="flex items-center justify-center w-10 h-10 rounded-lg bg-sky-200 text-sky-800 shrink-0"><CalendarCheck size={22} /></span>
+                                    <span className="flex-1 min-w-0">
+                                        <span className="block text-base md:text-lg font-bold text-sky-900">年 5 日の有給に届いていない人が {obligationItems.length} 件あります</span>
+                                        <span className="block text-sm text-sky-800">取得の期限まで {paidLeaveAlert.alertMonths} か月を切った人</span>
+                                    </span>
+                                    <span className="hidden sm:inline text-sm font-bold text-sky-800 shrink-0">有給へ</span>
+                                    <ChevronRight size={20} className="text-sky-700 shrink-0" />
+                                </button>
+                                <div className="px-5 pb-4">
+                                    <ul className="divide-y divide-sky-200 rounded-lg bg-white/80 border border-sky-200">
+                                        {visibleObligations.map(item => (
+                                            <li key={`${item.workerId}-${item.deadline}`} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2.5 text-sm">
+                                                <span className="font-bold text-slate-800">{item.workerName}</span>
+                                                <span className="text-slate-600">取得 {item.takenDays} 日・あと {item.shortfallDays} 日</span>
+                                                <span className="ml-auto tabular-nums font-bold text-sky-800">
+                                                    期限 {formatExpiryDate(item.deadline)}
+                                                </span>
+                                            </li>
+                                        ))}
+                                    </ul>
+                                    {obligationItems.length > OBLIGATION_ALERT_PREVIEW && (
+                                        <button
+                                            type="button"
+                                            onClick={() => setShowAllObligations(v => !v)}
+                                            aria-expanded={showAllObligations}
+                                            className="mt-2 text-sm font-bold text-sky-800 hover:text-sky-900 underline underline-offset-2"
+                                        >
+                                            {showAllObligations ? '閉じる' : `すべて表示（ほか ${obligationItems.length - visibleObligations.length} 件）`}
+                                        </button>
+                                    )}
+                                </div>
+                            </div>
+                        )}
+                    </section>
+                )}
+
                 <nav aria-label="メインメニュー">
                     <ul className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 md:gap-6">
                         {TILES.map(({ key, label, Icon, href, muted }) => {
@@ -171,6 +246,14 @@ const HomeLanding = ({ onNavigate, staffName, onSignOut, systemName = 'CostNavi'
                                             <Icon size={26} />
                                         </span>
                                         <span className="text-xl md:text-2xl font-bold text-slate-700">{label}</span>
+                                        {key === 'workers' && (paidLeaveAlert?.proxy ?? 0) > 0 && (
+                                            <span
+                                                className="absolute -top-2 -right-2 min-w-[24px] h-6 px-1.5 flex items-center justify-center rounded-full bg-red-500 text-white text-xs font-bold leading-none"
+                                                title={`承認者のいない有給の承認待ち ${paidLeaveAlert.proxy} 件`}
+                                            >
+                                                {paidLeaveAlert.proxy}
+                                            </span>
+                                        )}
                                         {key === 'settings' && certAlert?.total > 0 && (
                                             <span
                                                 className="absolute -top-2 -right-2 min-w-[24px] h-6 px-1.5 flex items-center justify-center rounded-full bg-red-500 text-white text-xs font-bold leading-none"

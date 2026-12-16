@@ -1,6 +1,7 @@
 import React from 'react';
 import { SCHEDULE_TYPES } from '../../utils/constants';
 import { isNonWorkingDay } from '../../utils/holidayUtils';
+import { EMPTY_PENDING_LEAVE_LOOKUP, PENDING_LEAVE_STYLE } from '../../utils/paidLeaveUtils';
 
 // 現場名の背景色の不透明度（60%）
 const withBgAlpha = (color) => `color-mix(in srgb, ${color} 60%, transparent)`;
@@ -31,7 +32,8 @@ const WorkerRow = ({
     onCellMouseDown,
     onCellMouseEnter,
     onCellClick,
-    onDropProject   // (workerId, dateStr, projectId) => void
+    onDropProject,  // (workerId, dateStr, projectId) => void
+    pendingLeaveLookup = EMPTY_PENDING_LEAVE_LOOKUP, // 承認待ちの有給（buildPendingLeaveLookup）
 }) => {
     return (
         <tr className={`${widx % 2 === 0 ? 'bg-white' : 'bg-slate-50'} assignment-row-hover`}>
@@ -76,15 +78,25 @@ const WorkerRow = ({
                         const schedType = !a.projectId && a.title ? SCHEDULE_TYPES.find(s => s.title === a.title) : null;
                         // 下請け会社の予定人数（あれば「 3名」を添える）
                         const planned = a.planned_count != null && Number(a.planned_count) > 0 ? ` ${Number(a.planned_count)}名` : '';
+                        const pending = pendingLeaveLookup.byAssignment.get(a.id);
                         return {
                             key: ai,
-                            displayName: (a.title || shortenName(pInfo?.name || '')) + planned,
-                            longName: (a.title || pInfo?.name || '') + planned,
+                            displayName: (a.title || shortenName(pInfo?.name || '')) + (pending ? '（申請中）' : '') + planned,
+                            longName: (a.title || pInfo?.name || '') + (pending ? '（申請中）' : '') + planned,
                             bgColor: schedType?.color || pInfo?.color || '#94A3B8',
-                            fullName: (pInfo?.name || a.title || '') + planned,
-                            isActual: false
+                            fullName: pending ? pending.tooltip : (pInfo?.name || a.title || '') + planned,
+                            isActual: false,
+                            isPending: !!pending,
                         };
-                    });
+                    }).concat((pendingLeaveLookup.ghosts[lookupKey] || []).map(g => ({
+                        key: g.key,
+                        displayName: g.title,
+                        longName: g.title,
+                        bgColor: SCHEDULE_TYPES.find(s => s.title === '有給')?.color || '#94A3B8',
+                        fullName: `${g.tooltip}（配置表には承認されてから入ります）`,
+                        isActual: false,
+                        isPending: true,
+                    })));
 
                 return (
                     <td
@@ -134,7 +146,8 @@ const WorkerRow = ({
                                                 : withBgAlpha(item.bgColor),
                                             color: 'black',
                                             overflow: 'hidden',
-                                            wordBreak: 'break-all'
+                                            wordBreak: 'break-all',
+                                            ...(item.isPending ? PENDING_LEAVE_STYLE : {})
                                         }}
                                         title={item.fullName + (item.isActual ? '（実績・編集不可）' : '')}
                                     >
@@ -152,7 +165,8 @@ const WorkerRow = ({
                                             background: item.isActual
                                                 ? `repeating-linear-gradient(-45deg, rgba(255,255,255,0.2), rgba(255,255,255,0.2) 3px, transparent 3px, transparent 6px), ${withBgAlpha(item.bgColor)}`
                                                 : withBgAlpha(item.bgColor),
-                                            color: 'black'
+                                            color: 'black',
+                                            ...(item.isPending ? PENDING_LEAVE_STYLE : {})
                                         }}
                                         title={item.fullName + (item.isActual ? '（実績・編集不可）' : '')}
                                     >
