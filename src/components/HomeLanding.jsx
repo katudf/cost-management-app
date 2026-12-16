@@ -59,7 +59,7 @@ const formatNow = (d) => {
  * @param {{ mine:number, proxy:number, alertMonths:number, obligations:Array<{workerId:number, workerName:string,
  *   deadline:string, takenDays:number, shortfallDays:number}> }} [props.paidLeaveAlert]
  *   有給の知らせ（自分が決める承認待ち・承認者なしの承認待ち・年 5 日に届かない人。docs/specs/paid-leave.md §4.5）
- * @param {() => void} [props.onOpenMyPaidLeave] - 「自分の有給」を開く
+ * @param {() => void} [props.onOpenMyPaidLeave] - 「自分の休み」を開く
  */
 const HomeLanding = ({ onNavigate, staffName, onSignOut, systemName = 'CostNavi', certAlert, certAlertDays, paidLeaveAlert, onOpenMyPaidLeave }) => {
     const { companyInfo } = useCompanyInfo('company_name');
@@ -180,7 +180,7 @@ const HomeLanding = ({ onNavigate, staffName, onSignOut, systemName = 'CostNavi'
                             <button type="button" onClick={onOpenMyPaidLeave} className={paidLeaveRowClass}>
                                 <span className="flex items-center justify-center w-10 h-10 rounded-lg bg-sky-200 text-sky-800 shrink-0"><CalendarCheck size={22} /></span>
                                 <span className="flex-1 min-w-0 text-base md:text-lg font-bold text-sky-900">あなたが決める有給の承認待ちが {paidLeaveAlert.mine} 件あります</span>
-                                <span className="hidden sm:inline text-sm font-bold text-sky-800 shrink-0">自分の有給へ</span>
+                                <span className="hidden sm:inline text-sm font-bold text-sky-800 shrink-0">自分の休みへ</span>
                                 <ChevronRight size={20} className="text-sky-700 shrink-0" />
                             </button>
                         )}

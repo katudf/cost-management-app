@@ -97,7 +97,7 @@ export async function countAssignmentPaidLeaveDays(workerId, from, to) {
 // ---------- 申請と承認（第 2 段階） ----------
 
 const REQUEST_COLUMNS = 'id, worker_id, leave_date, part, days, source, status, current_step, assignment_id, '
-    + 'insufficient_balance, reason, cancel_reason, created_at, decided_at, '
+    + 'insufficient_balance, reason, cancel_reason, requested_by_name, created_at, decided_at, '
     + 'paid_leave_request_steps(step, approver_worker_id, decision, decided_by_worker_id, decided_at, comment)';
 
 const sortSteps = (rows) => (rows || []).map(r => ({

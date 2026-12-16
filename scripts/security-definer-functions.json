@@ -40,6 +40,7 @@
     "_paid_leave_grant_remaining",
     "_paid_leave_on_assignment_added",
     "_paid_leave_on_assignment_removed",
+    "_paid_leave_requests_set_requester_name",
     "_paid_leave_requests_notify",
     "_paid_leave_steps_notify",
     "_project_label",

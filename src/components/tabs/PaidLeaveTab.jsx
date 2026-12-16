@@ -4,7 +4,7 @@ import { useToast } from '../Toast';
 import { useConfirm } from '../ConfirmProvider';
 import {
     EMPLOYMENT_TYPE_LABEL, PAID_LEAVE_GRANT_STATUS, PAID_LEAVE_GRANT_SOURCE, PAID_LEAVE_BALANCE_STATE,
-    PAID_LEAVE_REQUEST_STATUS, PAID_LEAVE_REQUEST_STATUS_LABEL, PAID_LEAVE_REQUEST_SOURCE_LABEL, PAID_LEAVE_DECISION,
+    PAID_LEAVE_REQUEST_STATUS, PAID_LEAVE_REQUEST_STATUS_LABEL, PAID_LEAVE_DECISION,
 } from '../../utils/constants';
 import { isResigned, todayInJapan } from '../../utils/resignation';
 import {
@@ -17,6 +17,7 @@ import {
     fetchPaidLeaveRequests, fetchPaidLeaveApprovalQueue, decidePaidLeave, cancelPaidLeave,
 } from '../../hooks/usePaidLeave';
 import { LEAVE_PART_LABEL } from '../../utils/leaveUtils';
+import { requestOriginText } from '../../utils/leaveScreenUtils';
 import { fetchDepartments } from '../../hooks/useOrganization';
 import PaidLeaveLedger from '../paidLeave/PaidLeaveLedger';
 
@@ -839,7 +840,7 @@ const RequestsPanel = ({ employees, today, onChanged }) => {
                             <li key={item.request_id} className="bg-white border border-amber-200 rounded-lg px-3 py-2 flex flex-wrap items-center gap-2 text-sm">
                                 <span className="font-bold text-slate-800">{item.worker_name}</span>
                                 <span className="font-bold text-slate-700">{item.leave_date}（{LEAVE_PART_LABEL[item.part]}）</span>
-                                <span className="text-xs text-slate-500">{PAID_LEAVE_REQUEST_SOURCE_LABEL[item.source]}</span>
+                                <span className="text-xs text-slate-500">{requestOriginText(item)}</span>
                                 <span className={`text-xs font-bold ${isShortForApproval(item) ? 'text-red-600' : 'text-slate-500'}`}>
                                     使える残り {formatDays(item.available_days)} 日
                                 </span>
@@ -872,7 +873,7 @@ const RequestsPanel = ({ employees, today, onChanged }) => {
                                 <span className="font-bold text-slate-800 min-w-[7rem]">{names.get(r.worker_id) || `#${r.worker_id}`}</span>
                                 <span className="font-bold text-slate-700">{r.leave_date}（{LEAVE_PART_LABEL[r.part]}）</span>
                                 <span className={`text-[11px] font-bold px-2 py-0.5 rounded-full ${REQUEST_STATUS_STYLE[r.status]}`}>{PAID_LEAVE_REQUEST_STATUS_LABEL[r.status]}</span>
-                                <span className="text-xs text-slate-400">{PAID_LEAVE_REQUEST_SOURCE_LABEL[r.source]}</span>
+                                <span className="text-xs text-slate-400">{requestOriginText(r)}</span>
                                 {r.insufficient_balance && <span className="text-xs font-bold text-red-600">残日数不足で申請</span>}
                                 {r.status === PAID_LEAVE_REQUEST_STATUS.PENDING && <span className="text-xs text-amber-700">{describeApprovalProgress(r, names)}</span>}
                                 {r.status === PAID_LEAVE_REQUEST_STATUS.APPROVED && (

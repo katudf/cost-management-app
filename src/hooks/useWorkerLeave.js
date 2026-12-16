@@ -30,6 +30,26 @@ export async function fetchWorkerDayLeave(workerId, date) {
 }
 
 /**
+ * その作業員の、from 以後の有給・振休の行（「休み」画面の一覧。docs/specs/paid-leave.md §11 G5）。日付の昇順。
+ * @param {number} workerId
+ * @param {string} from 'YYYY-MM-DD'
+ * @returns {Promise<Array<{ id: number, date: string, title: string, substitute_for_date: string|null }>>}
+ */
+export async function fetchWorkerLeaveFrom(workerId, from) {
+    const { data, error } = await supabase
+        .from('Assignments')
+        .select('id, date, title, substitute_for_date')
+        .eq('workerId', workerId)
+        .gte('date', from)
+        .is('projectId', null)
+        .in('title', LEAVE_TITLES)
+        .order('date', { ascending: true })
+        .order('assignment_order', { ascending: true });
+    if (error) throw error;
+    return data || [];
+}
+
+/**
  * 振替元の候補（休業日に日報がある日と、その残り日数 1 / 0.5）。新しい順。
  * date の休み（これから置き換える分）が使っている分は残りに含めて返る。
  * @param {{ id: number, name: string }} worker
@@ -51,14 +71,16 @@ export async function fetchSubstituteHolidayCandidates(worker, date) {
  * @param {{ id: number, name: string }} worker
  * @param {string} date 'YYYY-MM-DD'
  * @param {Array<{ title: string, substitute_for_date: string|null }>} entries
+ * @param {string|null} [reason] 有給の申請に付ける理由（任意）
  * @returns {Promise<Array<{ id: number, title: string, substitute_for_date: string|null, assignment_order: number }>>} 保存後の行
  */
-export async function saveWorkerDayLeave(worker, date, entries) {
+export async function saveWorkerDayLeave(worker, date, entries, reason = null) {
     const { data, error } = await supabase.rpc('save_worker_day_leave', {
         p_worker_id: worker.id,
         p_worker_name: worker.name,
         p_date: date,
         p_entries: entries,
+        p_reason: reason?.trim() || null,
     });
     if (error) throw error;
     return data || [];
