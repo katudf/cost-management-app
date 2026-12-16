@@ -1256,6 +1256,7 @@ export type Database = {
           part: string
           reason: string | null
           requested_by: string | null
+          requested_by_name: string | null
           source: string
           status: string
           worker_id: number
@@ -1276,6 +1277,7 @@ export type Database = {
           part: string
           reason?: string | null
           requested_by?: string | null
+          requested_by_name?: string | null
           source: string
           status: string
           worker_id: number
@@ -1295,6 +1297,7 @@ export type Database = {
           part?: string
           reason?: string | null
           requested_by?: string | null
+          requested_by_name?: string | null
           source?: string
           status?: string
           worker_id?: number
@@ -3641,6 +3644,7 @@ export type Database = {
           proxy: boolean
           reason: string
           request_id: number
+          requested_by_name: string
           source: string
           step: number
           step_count: number
@@ -3902,6 +3906,7 @@ export type Database = {
         Args: {
           p_date: string
           p_entries: Json
+          p_reason?: string
           p_worker_id: number
           p_worker_name: string
         }
