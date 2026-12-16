@@ -81,7 +81,7 @@ const refreshDailyRecordCaches = (workerId, date, projectIds, latestDailyRecords
 const WorkerApp = () => {
     const { showToast } = useToast();
     const { confirm, prompt } = useConfirm();
-    const { isAuthenticated, isLoading: isAuthLoading, isPasswordRecovery, signOut, session, currentWorker, sessionKind } = useAuth();
+    const { isAuthenticated, isLoading: isAuthLoading, isPasswordRecovery, signOut, session, currentWorker, currentStaff, sessionKind } = useAuth();
     // 作業員の個人アカウントは本人に固定し、名前選択を出さない（docs/specs/worker-login.md §4.2）
     const isPersonalWorker = sessionKind === SESSION_KIND.PERSONAL_WORKER;
     // 担当者は代理入力。名前選択画面は出さず、入力画面の上の帯で入力する作業員を切り替える
@@ -2721,7 +2721,14 @@ const WorkerApp = () => {
                     </div>
                 </div>
             )}
-            {showPaidLeave && <MyPaidLeaveDialog onClose={() => setShowPaidLeave(false)} />}
+            {/* 代理入力中は、ログイン中の担当者本人の有給だと分かるよう名前を出し、見るだけにする */}
+            {showPaidLeave && (
+                <MyPaidLeaveDialog
+                    onClose={() => setShowPaidLeave(false)}
+                    readOnly={isProxyMode}
+                    ownerName={isProxyMode ? (currentStaff?.name || currentWorker?.name || null) : null}
+                />
+            )}
             {showAssignmentChart && (
                 <WorkerAssignmentView
                     workers={assignmentWorkers}
