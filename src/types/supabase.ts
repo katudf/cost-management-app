@@ -3162,6 +3162,28 @@ export type Database = {
         }
         Returns: undefined
       }
+      _enqueue_paid_leave_reminders: {
+        Args: { p_today?: string }
+        Returns: number
+      }
+      _enqueue_paid_leave_to_office: {
+        Args: {
+          p_except_worker?: number
+          p_kind: string
+          p_message: string
+          p_request_id: number
+        }
+        Returns: undefined
+      }
+      _enqueue_paid_leave_to_worker: {
+        Args: {
+          p_kind: string
+          p_message: string
+          p_request_id: number
+          p_worker_id: number
+        }
+        Returns: undefined
+      }
       _fmt_hours: { Args: { p: number }; Returns: string }
       _insert_paid_leave_assignment: {
         Args: { p_date: string; p_part: string; p_worker_id: number }
@@ -3191,12 +3213,20 @@ export type Database = {
         Returns: string
       }
       _nonnull_all_distinct: { Args: { p_ids: number[] }; Returns: boolean }
+      _notify_paid_leave_pending: {
+        Args: { p_request_id: number }
+        Returns: undefined
+      }
       _paid_leave_available: {
         Args: {
           p_date: string
           p_exclude_request?: number
           p_worker_id: number
         }
+        Returns: number
+      }
+      _paid_leave_current_approver: {
+        Args: { p_request_id: number }
         Returns: number
       }
       _paid_leave_grant_remaining: {
@@ -3218,6 +3248,10 @@ export type Database = {
       }
       _paid_leave_part: { Args: { p_title: string }; Returns: string }
       _paid_leave_title: { Args: { p_part: string }; Returns: string }
+      _paid_leave_when: {
+        Args: { p_date: string; p_part: string }
+        Returns: string
+      }
       _project_label: { Args: { p_project_id: number }; Returns: string }
       _put_worker_departure: {
         Args: {

@@ -380,7 +380,7 @@
 - 管理者画面の上の「有給」タブをなくし、「従業員」タブの中に「名簿」「有給」の切り替えを置いた（`src/components/tabs/EmployeesSection.jsx`。ユーザーの指示）
 - 直接開くリンクは `?tab=workers&sub=paid_leave`。前の `?tab=paid_leave` も同じところを開く
 
-### 第 3 段階（通知と表示。2026-12-16。本番は未適用）
+### 第 3 段階（通知と表示。2026-12-16。DB と `lineworks-dispatch` は本番に適用済み）
 
 マイグレーション `20261217000000_paid_leave_notifications.sql`。DB のテストは `scripts/test-paid-leave-notify-db.py`（10 項目）。
 
