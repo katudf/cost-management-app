@@ -74,9 +74,9 @@
 
 ## 3. main に入っていないブランチ
 
-- `feat/paid-leave-ledger`: 有給管理 第 4 段階（管理簿。`paid-leave.md` §10）。DB の変更なし。画面は main にマージすると出る
+なし（2026-12-16）。有給管理 第 4 段階（管理簿。`paid-leave.md` §10。DB の変更なし）の `feat/paid-leave-ledger` は 2026-12-16 に main にマージした。
 
-2026-12-10 の確認ではなし。そのときに片付けたもの:
+2026-12-10 の確認で片付けたもの:
 - `feat/daily-report-f2`: main にマージした。
 - `fix/admin-record-approval-sync`: マイグレーションの番号を `20261210000000` に振り直し、早出の条件の承認申請の同期に合わせてからマージした。本番にも適用済み。
 - `claude/wizardly-lumiere-0f7c52`: 中身（`layout_react.json` による日報 Excel の書式）は別のコミットで main に入っていたので削除した。
