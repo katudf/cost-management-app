@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
-import { CalendarCheck, ListChecks, Gift, Import, Loader2, ChevronRight, X, Plus, Calculator, AlertTriangle, Inbox, Trash2 } from 'lucide-react';
+import { CalendarCheck, ListChecks, Gift, Import, Loader2, ChevronRight, X, Plus, Calculator, AlertTriangle, Inbox, Trash2, BookOpen } from 'lucide-react';
 import { useToast } from '../Toast';
 import { useConfirm } from '../ConfirmProvider';
 import {
@@ -18,12 +18,14 @@ import {
 } from '../../hooks/usePaidLeave';
 import { LEAVE_PART_LABEL } from '../../utils/leaveUtils';
 import { fetchDepartments } from '../../hooks/useOrganization';
+import PaidLeaveLedger from '../paidLeave/PaidLeaveLedger';
 
 const SUB_TABS = [
     { key: 'list', label: '一覧', Icon: ListChecks },
     { key: 'requests', label: '申請', Icon: Inbox },
     { key: 'proposals', label: '付与の案', Icon: Gift },
     { key: 'migration', label: '移行', Icon: Import },
+    { key: 'ledger', label: '管理簿', Icon: BookOpen },
 ];
 
 const STATE_LABEL = {
@@ -46,7 +48,7 @@ const PROBLEM_LABEL = {
 const inputClass = 'border border-slate-200 rounded-lg px-2 py-1.5 text-sm font-bold text-slate-700 outline-none focus:border-blue-500';
 
 /**
- * 管理者画面「従業員」タブの「有給」（docs/specs/paid-leave.md §4.1。第 1 段階: 一覧・付与の案・移行・社員の詳細）
+ * 管理者画面「従業員」タブの「有給」（docs/specs/paid-leave.md §4.1: 一覧・申請・付与の案・移行・管理簿・社員の詳細）
  * @param {{ workers: Array<object> }} props 自社の社員（下請けを除いた Workers）
  */
 export default function PaidLeaveTab({ workers }) {
@@ -141,6 +143,9 @@ export default function PaidLeaveTab({ workers }) {
                     )}
                     {subTab === 'migration' && (
                         <MigrationForm employees={employees} grants={grants} today={today} onSaved={load} />
+                    )}
+                    {subTab === 'ledger' && (
+                        <PaidLeaveLedger employees={employees} grants={grants} adjustments={adjustments} balances={balances} today={today} />
                     )}
                 </>
             )}

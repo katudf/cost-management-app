@@ -1,5 +1,6 @@
 import { useState, useEffect, useMemo, useCallback } from 'react';
 import { supabase } from '../lib/supabase';
+import { fetchAllPages } from '../lib/fetchAllPages';
 import { PAID_LEAVE_REQUEST_STATUS } from '../utils/constants';
 import { buildPendingLeaveLookup } from '../utils/paidLeaveUtils';
 
@@ -113,15 +114,18 @@ export async function fetchMyEmployeeId() {
 
 /**
  * 有給の申請（承認の流れつき）。RLS で、事務・管理者は全員、ほかは自分と自分が承認者の申請だけが返る。
+ * 取得の上限（1000 行）を超えても管理簿などで抜けないよう、ページを分けて全件取る（並びは一意: 取得日・id）
  * @param {{ workerId?: number, from?: string, to?: string, statuses?: string[] }} [filter]
  */
 export async function fetchPaidLeaveRequests(filter = {}) {
-    let query = supabase.from('paid_leave_requests').select(REQUEST_COLUMNS).order('leave_date', { ascending: false }).order('id', { ascending: false });
-    if (filter.workerId) query = query.eq('worker_id', filter.workerId);
-    if (filter.from) query = query.gte('leave_date', filter.from);
-    if (filter.to) query = query.lte('leave_date', filter.to);
-    if (filter.statuses?.length) query = query.in('status', filter.statuses);
-    const { data, error } = await query;
+    const { data, error } = await fetchAllPages(() => {
+        let query = supabase.from('paid_leave_requests').select(REQUEST_COLUMNS).order('leave_date', { ascending: false }).order('id', { ascending: false });
+        if (filter.workerId) query = query.eq('worker_id', filter.workerId);
+        if (filter.from) query = query.gte('leave_date', filter.from);
+        if (filter.to) query = query.lte('leave_date', filter.to);
+        if (filter.statuses?.length) query = query.in('status', filter.statuses);
+        return query;
+    });
     if (error) throw error;
     return sortSteps(data);
 }
