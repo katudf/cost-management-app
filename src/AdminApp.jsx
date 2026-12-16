@@ -40,7 +40,8 @@ import ProjectCompactView from './components/dashboard/ProjectCompactView';
 import InputTab from './components/tabs/InputTab';
 import PaidLeaveTab from './components/tabs/PaidLeaveTab';
 import EmployeesSection, { EMPLOYEES_SUB_TAB, EMPLOYEES_SUB_TAB_KEYS } from './components/tabs/EmployeesSection';
-import MyPaidLeaveDialog from './components/paidLeave/MyPaidLeaveDialog';
+import MyLeaveDialog from './components/paidLeave/MyLeaveDialog';
+import { isLeaveUnrestrictedRole } from './utils/leaveScreenUtils';
 import { usePaidLeaveAlerts } from './hooks/usePaidLeave';
 import { collectObligationAlerts } from './utils/paidLeaveUtils';
 import MasterTab from './components/tabs/MasterTab';
@@ -672,7 +673,7 @@ const App = () => {
                         setShowHome(false);
                     }}
                 />
-                {showMyPaidLeave && <MyPaidLeaveDialog onClose={closeMyPaidLeave} />}
+                {showMyPaidLeave && <MyLeaveDialog onClose={closeMyPaidLeave} unrestricted={isLeaveUnrestrictedRole(currentStaff?.role)} />}
             </>
         );
     }
@@ -738,12 +739,12 @@ const App = () => {
                                 )}
                                 <button
                                     onClick={() => setShowMyPaidLeave(true)}
-                                    aria-label="自分の有給"
-                                    title="自分の有給（申請・承認）"
+                                    aria-label="自分の休み"
+                                    title="自分の休み（有給・振休の入力・承認）"
                                     className="flex items-center gap-1.5 px-3 py-2 rounded-lg transition shadow-sm border font-bold text-sm whitespace-nowrap text-slate-600 bg-white border-slate-200 hover:bg-slate-50"
                                 >
                                     <CalendarCheck size={18} />
-                                    自分の有給
+                                    自分の休み
                                     {paidLeaveAlert.mine > 0 && (
                                         <span className="min-w-[18px] h-[18px] px-1 flex items-center justify-center rounded-full bg-red-500 text-white text-[10px] font-bold leading-none"
                                             aria-label={`あなたが決める有給の承認待ち ${paidLeaveAlert.mine}件`}>
@@ -1284,7 +1285,7 @@ const App = () => {
 
                 <HelpPanel isOpen={isHelpOpen} tabKey={activeTab} onClose={closeHelp} />
 
-                {showMyPaidLeave && <MyPaidLeaveDialog onClose={closeMyPaidLeave} />}
+                {showMyPaidLeave && <MyLeaveDialog onClose={closeMyPaidLeave} unrestricted={isLeaveUnrestrictedRole(currentStaff?.role)} />}
             </div>
         </div>
     );

@@ -24,7 +24,7 @@ import QuarterTimeSelect from './components/worker/QuarterTimeSelect';
 import TimePresetButtons from './components/worker/TimePresetButtons';
 import { latestEndTime, presetTargetSlot } from './components/worker/timePresets';
 import DayLeaveSection from './components/worker/DayLeaveSection';
-import MyPaidLeaveDialog from './components/paidLeave/MyPaidLeaveDialog';
+import MyLeaveDialog from './components/paidLeave/MyLeaveDialog';
 import { useAuth } from './hooks/useAuth';
 import { useElementHeight } from './hooks/useElementHeight';
 import LoginScreen from './components/auth/LoginScreen';
@@ -81,7 +81,7 @@ const refreshDailyRecordCaches = (workerId, date, projectIds, latestDailyRecords
 const WorkerApp = () => {
     const { showToast } = useToast();
     const { confirm, prompt } = useConfirm();
-    const { isAuthenticated, isLoading: isAuthLoading, isPasswordRecovery, signOut, session, currentWorker, currentStaff, sessionKind } = useAuth();
+    const { isAuthenticated, isLoading: isAuthLoading, isPasswordRecovery, signOut, session, currentWorker, sessionKind } = useAuth();
     // 作業員の個人アカウントは本人に固定し、名前選択を出さない（docs/specs/worker-login.md §4.2）
     const isPersonalWorker = sessionKind === SESSION_KIND.PERSONAL_WORKER;
     // 担当者は代理入力。名前選択画面は出さず、入力画面の上の帯で入力する作業員を切り替える
@@ -91,7 +91,10 @@ const WorkerApp = () => {
     const workerStorageKey = workerKeyFor(authUserId);
     const projectStorageKey = projectKeyFor(authUserId);
     const [showPasswordChange, setShowPasswordChange] = useState(false);
-    const [showPaidLeave, setShowPaidLeave] = useState(false);
+    // 「休み」画面（有給・振休の入り口。docs/specs/paid-leave.md §11）。null で閉じている。date は最初に開く日
+    const [leaveDialog, setLeaveDialog] = useState(null);
+    // 「休み」画面で保存したら、日報の「この日の休み」を読み直す
+    const [leaveRefreshKey, setLeaveRefreshKey] = useState(0);
     const [workers, setWorkers] = useState([]);
     // 配置表（閲覧専用）用: 管理画面の配置表と同じく「配置表に表示」チェックで判定する（属性は問わない）
     const [assignmentWorkers, setAssignmentWorkers] = useState([]);
@@ -1900,13 +1903,13 @@ const WorkerApp = () => {
                     )}
                     {isOnline && (
                         <button
-                            onClick={() => setShowPaidLeave(true)}
-                            aria-label="自分の有給"
-                            title="自分の有給"
+                            onClick={() => setLeaveDialog({ date: null })}
+                            aria-label="休み（有給・振休）"
+                            title="休み（有給・振休）"
                             className="flex items-center justify-center gap-1 bg-blue-700 hover:bg-blue-800 w-10 h-10 sm:w-auto sm:h-auto sm:px-3 sm:py-1.5 rounded-lg text-sm font-bold transition shrink-0"
                         >
                             <CalendarCheck size={18} />
-                            <span className="hidden sm:inline">有給</span>
+                            <span className="hidden sm:inline">休み</span>
                         </button>
                     )}
                     {isPersonalWorker && (
@@ -2219,8 +2222,9 @@ const WorkerApp = () => {
                         </div>
                     )}
 
-                    {/* この日の休み（有給・振休）。現場を選ばなくても入力でき、配置表に記録する */}
-                    <DayLeaveSection worker={loggedInWorker} date={selectedDate} isOnline={isOnline} records={workerDailyAllRecords} />
+                    {/* この日の休み（有給・振休）の 1 行。入力は「休み」画面で、ここからその日で開く */}
+                    <DayLeaveSection worker={loggedInWorker} date={selectedDate} isOnline={isOnline} records={workerDailyAllRecords}
+                        unrestricted={isStaff} refreshKey={leaveRefreshKey} onOpen={(date) => setLeaveDialog({ date })} />
 
                     <label className="block text-sm font-bold text-slate-600 mb-2">現場を選択</label>
                     <select value={selectedProjectId} disabled={isSaving} onChange={async (e) => {
@@ -2721,12 +2725,15 @@ const WorkerApp = () => {
                     </div>
                 </div>
             )}
-            {/* 代理入力中は、ログイン中の担当者本人の有給だと分かるよう名前を出し、見るだけにする */}
-            {showPaidLeave && (
-                <MyPaidLeaveDialog
-                    onClose={() => setShowPaidLeave(false)}
-                    readOnly={isProxyMode}
-                    ownerName={isProxyMode ? (currentStaff?.name || currentWorker?.name || null) : null}
+            {/* 「休み」画面。代理入力中は代理先の作業員の休みを開き、その人の分として入れる（§11 G3） */}
+            {leaveDialog && (
+                <MyLeaveDialog
+                    onClose={() => setLeaveDialog(null)}
+                    worker={loggedInWorker}
+                    proxy={isProxyMode}
+                    unrestricted={isStaff}
+                    initialDate={leaveDialog.date}
+                    onChanged={() => setLeaveRefreshKey(k => k + 1)}
                 />
             )}
             {showAssignmentChart && (
