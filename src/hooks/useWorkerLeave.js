@@ -30,17 +30,20 @@ export async function fetchWorkerDayLeave(workerId, date) {
 }
 
 /**
- * その作業員の、from 以後の有給・振休の行（「休み」画面の一覧。docs/specs/paid-leave.md §11 G5）。日付の昇順。
+ * その作業員の、from 以後（to を渡せば to まで）の有給・振休の行（「休み」画面の一覧。docs/specs/paid-leave.md §11 G5、§12）。日付の昇順。
  * @param {number} workerId
  * @param {string} from 'YYYY-MM-DD'
+ * @param {string|null} [to] 'YYYY-MM-DD'
  * @returns {Promise<Array<{ id: number, date: string, title: string, substitute_for_date: string|null }>>}
  */
-export async function fetchWorkerLeaveFrom(workerId, from) {
-    const { data, error } = await supabase
+export async function fetchWorkerLeaveFrom(workerId, from, to = null) {
+    let query = supabase
         .from('Assignments')
         .select('id, date, title, substitute_for_date')
         .eq('workerId', workerId)
-        .gte('date', from)
+        .gte('date', from);
+    if (to) query = query.lte('date', to);
+    const { data, error } = await query
         .is('projectId', null)
         .in('title', LEAVE_TITLES)
         .order('date', { ascending: true })
@@ -84,4 +87,41 @@ export async function saveWorkerDayLeave(worker, date, entries, reason = null) {
     });
     if (error) throw error;
     return data || [];
+}
+
+/**
+ * 期間でまとめて有給（終日）を入れる（docs/specs/paid-leave.md §12）。2 日以上ならまとめ番号が付き、承認者への通知は 1 通。
+ * 会社の休み・休みの入った日は呼ぶ前に外す（DB でも確かめ、あれば何も入れずに止まる）。
+ * @param {{ id: number, name: string }} worker
+ * @param {string[]} dates 'YYYY-MM-DD'
+ * @param {string|null} [reason] 申請に付ける理由（すべての日に同じものが付く）
+ * @returns {Promise<{ group_id: string|null, dates: string[] }>}
+ */
+export async function saveWorkerLeaveRange(worker, dates, reason = null) {
+    const { data, error } = await supabase.rpc('save_worker_leave_range', {
+        p_worker_id: worker.id,
+        p_worker_name: worker.name,
+        p_dates: dates,
+        p_reason: reason?.trim() || null,
+    });
+    if (error) throw error;
+    return data;
+}
+
+/**
+ * まとめた有給を、まだ変えられる日だけまとめて取りやめる（承認待ちは取り下げ、承認済みは取り消し。§12 C7）。
+ * @param {{ id: number, name: string }} worker
+ * @param {string} groupId まとめ番号
+ * @param {string|null} [reason]
+ * @returns {Promise<{ withdrawn: number, cancelled: number, locked_dates: string[] }>}
+ */
+export async function cancelWorkerLeaveGroup(worker, groupId, reason = null) {
+    const { data, error } = await supabase.rpc('cancel_paid_leave_group', {
+        p_worker_id: worker.id,
+        p_worker_name: worker.name,
+        p_group_id: groupId,
+        p_reason: reason?.trim() || null,
+    });
+    if (error) throw error;
+    return data;
 }

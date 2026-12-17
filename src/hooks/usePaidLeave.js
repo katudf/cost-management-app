@@ -97,7 +97,7 @@ export async function countAssignmentPaidLeaveDays(workerId, from, to) {
 // ---------- 申請と承認（第 2 段階） ----------
 
 const REQUEST_COLUMNS = 'id, worker_id, leave_date, part, days, source, status, current_step, assignment_id, '
-    + 'insufficient_balance, reason, cancel_reason, requested_by_name, created_at, decided_at, '
+    + 'insufficient_balance, reason, cancel_reason, requested_by_name, group_id, created_at, decided_at, '
     + 'paid_leave_request_steps(step, approver_worker_id, decision, decided_by_worker_id, decided_at, comment)';
 
 const sortSteps = (rows) => (rows || []).map(r => ({
@@ -115,7 +115,7 @@ export async function fetchMyEmployeeId() {
 /**
  * 有給の申請（承認の流れつき）。RLS で、事務・管理者は全員、ほかは自分と自分が承認者の申請だけが返る。
  * 取得の上限（1000 行）を超えても管理簿などで抜けないよう、ページを分けて全件取る（並びは一意: 取得日・id）
- * @param {{ workerId?: number, from?: string, to?: string, statuses?: string[] }} [filter]
+ * @param {{ workerId?: number, from?: string, to?: string, statuses?: string[], groupId?: string }} [filter]
  */
 export async function fetchPaidLeaveRequests(filter = {}) {
     const { data, error } = await fetchAllPages(() => {
@@ -124,6 +124,7 @@ export async function fetchPaidLeaveRequests(filter = {}) {
         if (filter.from) query = query.gte('leave_date', filter.from);
         if (filter.to) query = query.lte('leave_date', filter.to);
         if (filter.statuses?.length) query = query.in('status', filter.statuses);
+        if (filter.groupId) query = query.eq('group_id', filter.groupId);
         return query;
     });
     if (error) throw error;
@@ -154,6 +155,16 @@ export async function requestPaidLeave(date, part, reason) {
 /** 承認・却下（戻り値: 'pending'（次の段へ）/ 'approved' / 'rejected'） */
 export async function decidePaidLeave(requestId, decision, comment) {
     const { data, error } = await supabase.rpc('decide_paid_leave', { p_request_id: requestId, p_decision: decision, p_comment: comment || null });
+    if (error) throw error;
+    return data;
+}
+
+/**
+ * まとめた有給（同じまとめ番号）のうち、自分が今の段で決められる承認待ちをまとめて承認・却下する（§12 C5）。
+ * @returns {Promise<{ approved: number, pending: number, rejected: number }>}
+ */
+export async function decidePaidLeaveGroup(groupId, decision, comment) {
+    const { data, error } = await supabase.rpc('decide_paid_leave_group', { p_group_id: groupId, p_decision: decision, p_comment: comment || null });
     if (error) throw error;
     return data;
 }
