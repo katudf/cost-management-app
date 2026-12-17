@@ -4,7 +4,7 @@ import { fetchWorkerDayLeave } from '../../hooks/useWorkerLeave';
 import { fetchPaidLeaveRequests } from '../../hooks/usePaidLeave';
 import { parseLeaveTitle, LEAVE_KIND, getLeaveConflictWarnings } from '../../utils/leaveUtils';
 import { visibleRejectedRequests } from '../../utils/paidLeaveUtils';
-import { isLeaveDateEditable, requestForLeaveRow, LEAVE_ITEM_STATUS_LABEL } from '../../utils/leaveScreenUtils';
+import { isLeaveDateEditable, requestForLeaveRow, LEAVE_ITEM_STATUS_LABEL, formatLeaveRange } from '../../utils/leaveScreenUtils';
 import { todayInJapan } from '../../utils/resignation';
 import { PAID_LEAVE_REQUEST_STATUS } from '../../utils/constants';
 
@@ -12,6 +12,7 @@ import { PAID_LEAVE_REQUEST_STATUS } from '../../utils/constants';
  * 日報画面の「この日の休み」の 1 行（docs/specs/paid-leave.md §11 G4）。
  * 入力は「休み」画面に移した。ここはその日の休みと申請の状態を見せ、「休み」画面をその日で開くボタンだけを出す。
  * 休みと作業時間の食い違いの警告と、却下の表示はここに残す（作業時間が分かるのは日報の画面だけのため）。
+ * 期間でまとめて入れた有給の日は「12/24(水)〜12/29(月) の一部」と添える（§12 C9）。
  *
  * @param {object} props
  * @param {{ id: number, name: string }} props.worker 入力する作業員（代理入力中はその作業員）
@@ -23,7 +24,7 @@ import { PAID_LEAVE_REQUEST_STATUS } from '../../utils/constants';
  * @param {(date: string) => void} props.onOpen 「休み」画面をその日で開く
  */
 const DayLeaveSection = ({ worker, date, isOnline, records, unrestricted, refreshKey = 0, onOpen }) => {
-    const [state, setState] = useState({ key: null, rows: [], requests: [], failed: false });
+    const [state, setState] = useState({ key: null, rows: [], requests: [], groupRange: null, failed: false });
     // 読み込みに失敗したときの「再読み込み」
     const [retryKey, setRetryKey] = useState(0);
     const workerId = worker?.id;
@@ -41,11 +42,23 @@ const DayLeaveSection = ({ worker, date, isOnline, records, unrestricted, refres
                 console.error('有給の申請の取得エラー:', error);
                 return [];
             }),
-        ]).then(([rows, requests]) => {
-            if (active) setState({ key: targetKey, rows, requests, failed: false });
+        ]).then(async ([rows, requests]) => {
+            // 期間でまとめて入れた有給なら、まとまりの最初と最後の日（読めなくても 1 行は出す）
+            const groupId = requests.find(r => r.group_id
+                && [PAID_LEAVE_REQUEST_STATUS.PENDING, PAID_LEAVE_REQUEST_STATUS.APPROVED].includes(r.status))?.group_id;
+            let groupRange = null;
+            if (groupId) {
+                const members = await fetchPaidLeaveRequests({ groupId }).catch(error => {
+                    console.error('まとめた有給の取得エラー:', error);
+                    return [];
+                });
+                const dates = members.map(m => m.leave_date).sort();
+                if (dates.length >= 2) groupRange = { from: dates[0], to: dates[dates.length - 1] };
+            }
+            if (active) setState({ key: targetKey, rows, requests, groupRange, failed: false });
         }).catch(error => {
             console.error('Day leave load error:', error);
-            if (active) setState({ key: targetKey, rows: [], requests: [], failed: true });
+            if (active) setState({ key: targetKey, rows: [], requests: [], groupRange: null, failed: true });
         });
         return () => { active = false; };
     }, [targetKey, isOnline, workerId, date]);
@@ -72,6 +85,9 @@ const DayLeaveSection = ({ worker, date, isOnline, records, unrestricted, refres
                 <span className={`text-sm font-bold ${rows.length > 0 ? 'text-amber-700' : 'text-slate-500'}`}>
                     {!isOnline ? '未確認' : !loaded ? '読み込み中' : state.failed ? '読み込めませんでした' : summary}
                 </span>
+                {isOnline && loaded && state.groupRange && (
+                    <span className="text-xs font-bold text-slate-500">（{formatLeaveRange(state.groupRange.from, state.groupRange.to)} の一部）</span>
+                )}
                 {isOnline && editable && (
                     <button type="button" onClick={() => onOpen(date)}
                         className="ml-auto h-9 px-3 rounded-lg text-sm font-bold text-amber-700 bg-amber-50 border border-amber-200 flex items-center gap-1 active:scale-95 transition">

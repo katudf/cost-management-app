@@ -2,6 +2,8 @@ import { describe, it, expect } from 'vitest';
 import {
     leaveSelfDateRange, isLeaveDateEditable, lockedLeaveParts, evaluateLeaveChange, orphanPendingRequests, buildLeaveList, describeRequestOrigin,
     requestOriginText, isLeaveUnrestrictedRole, leaveListFrom,
+    datesBetween, formatLeaveRange, rangeInputError, buildRangePreview, summarizeRangeSelection, RANGE_DAY_STATE,
+    groupEntries, groupLeaveList, summarizeLeaveGroup, formatGroupCounts, groupAvailableDays, cancellableGroupItems,
 } from './leaveScreenUtils';
 
 const TODAY = '2026-12-17';
@@ -127,5 +129,84 @@ describe('承認者に見せる事前／事後と代理（G8）', () => {
         expect(requestOriginText({ leave_date: '2026-12-01', created_at: '2026-12-02T00:00:00Z', source: 'admin' }))
             .toBe('事後（急な休み）・代理（事務所が入力）');
         expect(requestOriginText({ leave_date: '2026-12-20', created_at: '2026-12-01T00:00:00Z', source: 'advance' })).toBe('事前');
+    });
+});
+
+describe('期間でまとめて入れる有給（§12）', () => {
+    it('期間の日と、見せ方', () => {
+        expect(datesBetween('2026-12-30', '2027-01-02')).toEqual(['2026-12-30', '2026-12-31', '2027-01-01', '2027-01-02']);
+        expect(datesBetween('2026-12-30', '2026-12-29')).toEqual([]);
+        expect(formatLeaveRange('2026-12-24', '2026-12-29')).toBe('12/24(木)〜12/29(火)');
+        expect(formatLeaveRange('2026-12-24', '2026-12-24')).toBe('12/24(木)');
+    });
+
+    it('期間の入力の誤り: 並び・31 日まで・本人の日付の範囲（事務所は範囲を問わない）', () => {
+        expect(rangeInputError('', '2026-12-24', TODAY, false)).toContain('始めの日と終わりの日');
+        expect(rangeInputError('2026-12-24', '2026-12-23', TODAY, false)).toContain('後にしてください');
+        expect(rangeInputError('2026-12-01', '2026-12-31', TODAY, false)).toBeNull();
+        expect(rangeInputError('2026-12-01', '2027-01-01', TODAY, false)).toContain('31 日まで');
+        expect(rangeInputError('2026-10-17', '2026-10-20', TODAY, false)).toContain('事務所に連絡');
+        expect(rangeInputError('2026-10-17', '2026-10-20', TODAY, true)).toBeNull();
+        expect(rangeInputError('2026-01-01', '2026-03-01', TODAY, true)).toContain('31 日まで');
+    });
+
+    it('1 日ずつの一覧: 日曜・会社の休日は外し、休みの入った日は中身を出して変えない（行事は休みではない）', () => {
+        const preview = buildRangePreview({
+            from: '2026-12-24', to: '2026-12-29',
+            holidays: [{ date: '2026-12-26', description: null }, { date: '2026-12-28', description: '会議' }],
+            rows: [{ id: 5, date: '2026-12-25', title: '有給(午前)' }],
+            requests: [{ id: 9, assignment_id: 5, leave_date: '2026-12-25', part: 'am', status: 'approved' }],
+        });
+        expect(preview.map(d => d.state)).toEqual([
+            RANGE_DAY_STATE.PAID, RANGE_DAY_STATE.EXISTING, RANGE_DAY_STATE.HOLIDAY, RANGE_DAY_STATE.HOLIDAY,
+            RANGE_DAY_STATE.PAID, RANGE_DAY_STATE.PAID,
+        ]);
+        expect(preview[1].note).toBe('有給(午前)・承認済み');
+        const sel = summarizeRangeSelection(preview, new Set(['2026-12-28']), TODAY);
+        expect(sel).toEqual({ selected: ['2026-12-24', '2026-12-29'], futureCount: 2, firstFuture: '2026-12-24' });
+        // 過ぎた日は残りと比べる日数に入れない
+        const past = buildRangePreview({ from: '2026-12-15', to: '2026-12-18' });
+        expect(summarizeRangeSelection(past, new Set(), TODAY)).toEqual({
+            selected: ['2026-12-15', '2026-12-16', '2026-12-17', '2026-12-18'], futureCount: 2, firstFuture: '2026-12-17',
+        });
+    });
+
+    it('同じまとめ番号が 2 件以上あるものだけを、最初の 1 件の位置にまとめる', () => {
+        const list = [{ id: 1, g: 'a' }, { id: 2, g: null }, { id: 3, g: 'a' }, { id: 4, g: 'b' }];
+        const entries = groupEntries(list, x => x.g, x => `k${x.id}`);
+        expect(entries.map(e => e.type)).toEqual(['group', 'item', 'item']);
+        expect(entries[0].items.map(x => x.id)).toEqual([1, 3]);
+        expect(entries[2]).toEqual({ type: 'item', key: 'k4', item: { id: 4, g: 'b' } });
+    });
+
+    it('自分の休みの一覧: 今日をまたぐまとまりは「これから」に置く', () => {
+        const item = (id, date, g) => ({ key: `row-${id}`, date, part: 'full', status: 'approved', request: { group_id: g, days: 1 } });
+        const grouped = groupLeaveList({
+            upcoming: [item(2, '2026-12-17', 'a'), item(3, '2026-12-18', 'a'), item(4, '2026-12-25', null)],
+            past: [item(1, '2026-12-16', 'a'), item(0, '2026-12-01', 'b')],
+        }, TODAY);
+        expect(grouped.upcoming.map(e => e.type)).toEqual(['group', 'item']);
+        expect(grouped.upcoming[0].items.map(i => i.date)).toEqual(['2026-12-16', '2026-12-17', '2026-12-18']);
+        // 1 件しかないまとまりは 1 日の行のまま
+        expect(grouped.past).toEqual([{ type: 'item', key: 'row-0', item: item(0, '2026-12-01', 'b') }]);
+    });
+
+    it('まとまりの見出し・使える残り・取りやめられる日', () => {
+        const items = [
+            { date: '2026-12-16', request: { status: 'approved', days: 1 } },
+            { date: '2026-12-17', request: { status: 'approved', days: 1 } },
+            { date: '2026-12-18', request: { status: 'approved', days: 1 } },
+            { date: '2026-12-21', request: { status: 'pending', days: 1 } },
+        ];
+        const summary = summarizeLeaveGroup(items, i => i.date, i => i.request.status, i => i.request.days);
+        expect(summary.from).toBe('2026-12-16');
+        expect(summary.to).toBe('2026-12-21');
+        expect(summary.days).toBe(4);
+        expect(formatGroupCounts(summary.counts, { pending: '承認待ち', approved: '承認済み' })).toBe('承認待ち 1・承認済み 3');
+        // 本人: 今日以前の承認済みは取りやめられない。事務所はすべて
+        expect(cancellableGroupItems(items, TODAY, false).map(i => i.date)).toEqual(['2026-12-18', '2026-12-21']);
+        expect(cancellableGroupItems(items, TODAY, true)).toHaveLength(4);
+        // 1 件ごとの残りはほかの承認待ちを引いているので、まとまりのほかの日を戻す
+        expect(groupAvailableDays([{ available_days: 1, days: 1 }, { available_days: 1, days: 1 }, { available_days: 1, days: 1 }])).toBe(3);
     });
 });

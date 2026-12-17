@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
-import { CalendarCheck, ListChecks, Gift, Import, Loader2, ChevronRight, X, Plus, Calculator, AlertTriangle, Inbox, Trash2, BookOpen } from 'lucide-react';
+import { CalendarCheck, ListChecks, Gift, Import, Loader2, ChevronRight, ChevronDown, ChevronUp, X, Plus, Calculator, AlertTriangle, Inbox, Trash2, BookOpen } from 'lucide-react';
 import { useToast } from '../Toast';
 import { useConfirm } from '../ConfirmProvider';
 import {
@@ -14,10 +14,13 @@ import {
 import {
     fetchPaidLeaveGrants, fetchPaidLeaveAdjustments, fetchPaidLeaveBalances, fetchPaidLeaveObligations,
     savePaidLeaveGrant, addPaidLeaveAdjustment, countAssignmentPaidLeaveDays, deletePaidLeaveGrant, deletePaidLeaveAdjustment,
-    fetchPaidLeaveRequests, fetchPaidLeaveApprovalQueue, decidePaidLeave, cancelPaidLeave,
+    fetchPaidLeaveRequests, fetchPaidLeaveApprovalQueue, decidePaidLeave, cancelPaidLeave, decidePaidLeaveGroup,
 } from '../../hooks/usePaidLeave';
 import { LEAVE_PART_LABEL } from '../../utils/leaveUtils';
-import { requestOriginText } from '../../utils/leaveScreenUtils';
+import {
+    requestOriginText, groupEntries, summarizeLeaveGroup, formatGroupCounts, formatLeaveRange, groupAvailableDays,
+} from '../../utils/leaveScreenUtils';
+import { askGroupDecision, groupDecisionMessage } from '../paidLeave/leaveGroupDecision';
 import { fetchDepartments } from '../../hooks/useOrganization';
 import PaidLeaveLedger from '../paidLeave/PaidLeaveLedger';
 
@@ -745,7 +748,14 @@ const RequestsPanel = ({ employees, today, onChanged }) => {
     const [isLoading, setIsLoading] = useState(true);
     const [hasLoaded, setHasLoaded] = useState(false);
     const [busy, setBusy] = useState(false);
+    // 開いているまとまり（期間でまとめて入れた有給。§12 C9）
+    const [openGroups, setOpenGroups] = useState(() => new Set());
     const names = useMemo(() => new Map(employees.map(w => [w.id, w.name])), [employees]);
+    const toggleGroup = (key) => setOpenGroups(prev => {
+        const next = new Set(prev);
+        if (next.has(key)) next.delete(key); else next.add(key);
+        return next;
+    });
 
     const load = useCallback(async () => {
         setIsLoading(true);
@@ -770,8 +780,8 @@ const RequestsPanel = ({ employees, today, onChanged }) => {
     const act = async (action, message) => {
         setBusy(true);
         try {
-            await action();
-            showToast(message, 'success');
+            const result = await action();
+            showToast(typeof message === 'function' ? message(result) : message, 'success');
             // 申請の一覧と、タブの残日数・年 5 日を読み直す（どちらも画面は出したまま）
             await Promise.all([load(), onChanged()]);
         } catch (error) {
@@ -808,6 +818,12 @@ const RequestsPanel = ({ employees, today, onChanged }) => {
             decision === PAID_LEAVE_DECISION.APPROVED ? '承認しました' : '却下しました');
     };
 
+    const handleDecideGroup = async (items, decision) => {
+        const { ok, comment } = await askGroupDecision(items, decision, { confirm, prompt, showToast });
+        if (!ok) return;
+        act(() => decidePaidLeaveGroup(items[0].group_id, decision, comment), groupDecisionMessage);
+    };
+
     const handleCancel = async (r) => {
         const reason = await prompt({
             title: '有給の取り消し',
@@ -824,6 +840,49 @@ const RequestsPanel = ({ employees, today, onChanged }) => {
     };
 
     const shown = requests.filter(r => !statusFilter || r.status === statusFilter);
+    const queueEntries = groupEntries(queue, q => q.group_id || null, q => `request-${q.request_id}`);
+    const shownEntries = groupEntries(shown, r => r.group_id || null, r => `request-${r.id}`);
+
+    const renderQueueItem = (item) => (
+        <li key={item.request_id} className="bg-white border border-amber-200 rounded-lg px-3 py-2 flex flex-wrap items-center gap-2 text-sm">
+            <span className="font-bold text-slate-800">{item.worker_name}</span>
+            <span className="font-bold text-slate-700">{item.leave_date}（{LEAVE_PART_LABEL[item.part]}）</span>
+            <span className="text-xs text-slate-500">{requestOriginText(item)}</span>
+            <span className={`text-xs font-bold ${isShortForApproval(item) ? 'text-red-600' : 'text-slate-500'}`}>
+                使える残り {formatDays(item.available_days)} 日
+            </span>
+            <div className="ml-auto flex gap-2">
+                <button type="button" disabled={busy} onClick={() => handleDecide(item, PAID_LEAVE_DECISION.APPROVED)}
+                    className="px-3 py-1.5 rounded-lg text-sm font-bold bg-green-600 text-white disabled:opacity-50">承認</button>
+                <button type="button" disabled={busy} onClick={() => handleDecide(item, PAID_LEAVE_DECISION.REJECTED)}
+                    className="px-3 py-1.5 rounded-lg text-sm font-bold border border-red-300 text-red-600 disabled:opacity-50">却下</button>
+            </div>
+        </li>
+    );
+
+    const renderRequest = (r) => (
+        <li key={r.id} className="px-4 py-2.5 flex flex-wrap items-center gap-2 text-sm">
+            <span className="font-bold text-slate-800 min-w-[7rem]">{names.get(r.worker_id) || `#${r.worker_id}`}</span>
+            <span className="font-bold text-slate-700">{r.leave_date}（{LEAVE_PART_LABEL[r.part]}）</span>
+            <span className={`text-[11px] font-bold px-2 py-0.5 rounded-full ${REQUEST_STATUS_STYLE[r.status]}`}>{PAID_LEAVE_REQUEST_STATUS_LABEL[r.status]}</span>
+            <span className="text-xs text-slate-400">{requestOriginText(r)}</span>
+            {r.insufficient_balance && <span className="text-xs font-bold text-red-600">残日数不足で申請</span>}
+            {r.status === PAID_LEAVE_REQUEST_STATUS.PENDING && <span className="text-xs text-amber-700">{describeApprovalProgress(r, names)}</span>}
+            {r.status === PAID_LEAVE_REQUEST_STATUS.APPROVED && (
+                <button type="button" disabled={busy} onClick={() => handleCancel(r)}
+                    className="ml-auto px-2 py-1 rounded-md text-xs font-bold border border-red-200 text-red-600 disabled:opacity-50">
+                    取り消す
+                </button>
+            )}
+        </li>
+    );
+
+    const groupToggle = (key) => (
+        <button type="button" onClick={() => toggleGroup(key)} aria-expanded={openGroups.has(key)}
+            className="px-2 py-1 rounded-md text-xs font-bold border border-slate-200 text-slate-600 flex items-center gap-1">
+            日ごとに見る {openGroups.has(key) ? <ChevronUp size={14} aria-hidden="true" /> : <ChevronDown size={14} aria-hidden="true" />}
+        </button>
+    );
 
     if (isLoading && !hasLoaded) {
         return <div className="bg-white rounded-xl border border-slate-200 p-8 text-center text-slate-400"><Loader2 className="w-6 h-6 animate-spin mx-auto" /></div>;
@@ -833,25 +892,38 @@ const RequestsPanel = ({ employees, today, onChanged }) => {
         <div className="space-y-4">
             {queue.length > 0 && (
                 <div className="bg-amber-50 rounded-xl border border-amber-200 p-4">
-                    <h4 className="font-bold text-amber-900 mb-1">承認者のいない承認待ち（{queue.length}件）</h4>
+                    <h4 className="font-bold text-amber-900 mb-1">承認者のいない承認待ち（{queueEntries.length}件）</h4>
                     <p className="text-xs text-amber-800 mb-3">所属がない・部署長が空席や退職の社員の申請です。事務・管理者が代わりに決めます。</p>
                     <ul className="space-y-2">
-                        {queue.map(item => (
-                            <li key={item.request_id} className="bg-white border border-amber-200 rounded-lg px-3 py-2 flex flex-wrap items-center gap-2 text-sm">
-                                <span className="font-bold text-slate-800">{item.worker_name}</span>
-                                <span className="font-bold text-slate-700">{item.leave_date}（{LEAVE_PART_LABEL[item.part]}）</span>
-                                <span className="text-xs text-slate-500">{requestOriginText(item)}</span>
-                                <span className={`text-xs font-bold ${isShortForApproval(item) ? 'text-red-600' : 'text-slate-500'}`}>
-                                    使える残り {formatDays(item.available_days)} 日
-                                </span>
-                                <div className="ml-auto flex gap-2">
-                                    <button type="button" disabled={busy} onClick={() => handleDecide(item, PAID_LEAVE_DECISION.APPROVED)}
-                                        className="px-3 py-1.5 rounded-lg text-sm font-bold bg-green-600 text-white disabled:opacity-50">承認</button>
-                                    <button type="button" disabled={busy} onClick={() => handleDecide(item, PAID_LEAVE_DECISION.REJECTED)}
-                                        className="px-3 py-1.5 rounded-lg text-sm font-bold border border-red-300 text-red-600 disabled:opacity-50">却下</button>
-                                </div>
-                            </li>
-                        ))}
+                        {queueEntries.map(entry => {
+                            if (entry.type === 'item') return renderQueueItem(entry.item);
+                            const items = entry.items;
+                            const first = items[0];
+                            const days = items.reduce((n, i) => n + Number(i.days), 0);
+                            const short = items.some(isShortForApproval);
+                            return (
+                                <li key={entry.key} className="bg-amber-100/40 border border-amber-300 rounded-lg px-3 py-2 text-sm">
+                                    <div className="flex flex-wrap items-center gap-2">
+                                        <span className="font-bold text-slate-800">{first.worker_name}</span>
+                                        <span className="font-bold text-slate-700">{formatLeaveRange(first.leave_date, items[items.length - 1].leave_date)}</span>
+                                        <span className="font-bold text-amber-700">有給 {formatDays(days)} 日</span>
+                                        <span className="text-xs text-slate-500">{requestOriginText(first)}</span>
+                                        <span className={`text-xs font-bold ${short ? 'text-red-600' : 'text-slate-500'}`}>
+                                            使える残り {formatDays(groupAvailableDays(items))} 日
+                                        </span>
+                                        <div className="ml-auto flex gap-2">
+                                            <button type="button" disabled={busy} onClick={() => handleDecideGroup(items, PAID_LEAVE_DECISION.APPROVED)}
+                                                className="px-3 py-1.5 rounded-lg text-sm font-bold bg-green-600 text-white disabled:opacity-50">まとめて承認</button>
+                                            <button type="button" disabled={busy} onClick={() => handleDecideGroup(items, PAID_LEAVE_DECISION.REJECTED)}
+                                                className="px-3 py-1.5 rounded-lg text-sm font-bold border border-red-300 text-red-600 disabled:opacity-50">まとめて却下</button>
+                                            {groupToggle(entry.key)}
+                                        </div>
+                                    </div>
+                                    {first.reason && <p className="text-xs text-slate-500 mt-1">理由：{first.reason}</p>}
+                                    {openGroups.has(entry.key) && <ul className="space-y-2 mt-2">{items.map(renderQueueItem)}</ul>}
+                                </li>
+                            );
+                        })}
                     </ul>
                 </div>
             )}
@@ -868,22 +940,26 @@ const RequestsPanel = ({ employees, today, onChanged }) => {
                     <p className="px-4 py-8 text-center text-slate-400 font-bold">該当する申請はありません</p>
                 ) : (
                     <ul className="divide-y divide-slate-100">
-                        {shown.map(r => (
-                            <li key={r.id} className="px-4 py-2.5 flex flex-wrap items-center gap-2 text-sm">
-                                <span className="font-bold text-slate-800 min-w-[7rem]">{names.get(r.worker_id) || `#${r.worker_id}`}</span>
-                                <span className="font-bold text-slate-700">{r.leave_date}（{LEAVE_PART_LABEL[r.part]}）</span>
-                                <span className={`text-[11px] font-bold px-2 py-0.5 rounded-full ${REQUEST_STATUS_STYLE[r.status]}`}>{PAID_LEAVE_REQUEST_STATUS_LABEL[r.status]}</span>
-                                <span className="text-xs text-slate-400">{requestOriginText(r)}</span>
-                                {r.insufficient_balance && <span className="text-xs font-bold text-red-600">残日数不足で申請</span>}
-                                {r.status === PAID_LEAVE_REQUEST_STATUS.PENDING && <span className="text-xs text-amber-700">{describeApprovalProgress(r, names)}</span>}
-                                {r.status === PAID_LEAVE_REQUEST_STATUS.APPROVED && (
-                                    <button type="button" disabled={busy} onClick={() => handleCancel(r)}
-                                        className="ml-auto px-2 py-1 rounded-md text-xs font-bold border border-red-200 text-red-600 disabled:opacity-50">
-                                        取り消す
-                                    </button>
-                                )}
-                            </li>
-                        ))}
+                        {shownEntries.map(entry => {
+                            if (entry.type === 'item') return renderRequest(entry.item);
+                            // 取得日の新しい順に並んでいるので、見出しは古い日から新しい日へ
+                            const items = [...entry.items].sort((a, b) => (a.leave_date < b.leave_date ? -1 : 1));
+                            const summary = summarizeLeaveGroup(items, r => r.leave_date, r => r.status, r => r.days);
+                            const first = items[0];
+                            return (
+                                <li key={entry.key} className="px-4 py-2.5 text-sm bg-slate-50/60">
+                                    <div className="flex flex-wrap items-center gap-2">
+                                        <span className="font-bold text-slate-800 min-w-[7rem]">{names.get(first.worker_id) || `#${first.worker_id}`}</span>
+                                        <span className="font-bold text-slate-700">{formatLeaveRange(summary.from, summary.to)}</span>
+                                        <span className="font-bold text-slate-700">有給 {formatDays(summary.days)} 日</span>
+                                        <span className="text-xs font-bold text-slate-500">{formatGroupCounts(summary.counts, PAID_LEAVE_REQUEST_STATUS_LABEL)}</span>
+                                        <span className="text-xs text-slate-400">{requestOriginText(first)}・期間でまとめて申請</span>
+                                        <div className="ml-auto">{groupToggle(entry.key)}</div>
+                                    </div>
+                                    {openGroups.has(entry.key) && <ul className="mt-2 border-t border-slate-100 divide-y divide-slate-100">{items.map(renderRequest)}</ul>}
+                                </li>
+                            );
+                        })}
                     </ul>
                 )}
             </div>
