@@ -1250,6 +1250,7 @@ export type Database = {
           days: number
           decided_at: string | null
           ended_by_removal: boolean
+          group_id: string | null
           id: number
           insufficient_balance: boolean
           leave_date: string
@@ -1271,6 +1272,7 @@ export type Database = {
           days: number
           decided_at?: string | null
           ended_by_removal?: boolean
+          group_id?: string | null
           id?: never
           insufficient_balance?: boolean
           leave_date: string
@@ -1291,6 +1293,7 @@ export type Database = {
           days?: number
           decided_at?: string | null
           ended_by_removal?: boolean
+          group_id?: string | null
           id?: never
           insufficient_balance?: boolean
           leave_date?: string
@@ -3206,6 +3209,10 @@ export type Database = {
         Returns: number
       }
       _leave_part: { Args: { p_title: string }; Returns: string }
+      _leave_target_worker: {
+        Args: { p_worker_id: number; p_worker_name: string }
+        Returns: Record<string, unknown>
+      }
       _leave_weight: { Args: { p_title: string }; Returns: number }
       _lineworks_dispatch_tick: {
         Args: Record<PropertyKey, never>
@@ -3218,6 +3225,10 @@ export type Database = {
       _nonnull_all_distinct: { Args: { p_ids: number[] }; Returns: boolean }
       _notify_paid_leave_pending: {
         Args: { p_request_id: number }
+        Returns: undefined
+      }
+      _notify_paid_leave_pending_many: {
+        Args: { p_ids: number[] }
         Returns: undefined
       }
       _paid_leave_available: {
@@ -3236,6 +3247,7 @@ export type Database = {
         Args: { p_exclude_request?: number; p_grant_id: number }
         Returns: number
       }
+      _paid_leave_in_batch: { Args: { p_group: string }; Returns: boolean }
       _paid_leave_on_assignment_added: {
         Args: {
           p_assignment_id: number
@@ -3250,7 +3262,12 @@ export type Database = {
         Returns: undefined
       }
       _paid_leave_part: { Args: { p_title: string }; Returns: string }
+      _paid_leave_range_text: { Args: { p_ids: number[] }; Returns: string }
       _paid_leave_title: { Args: { p_part: string }; Returns: string }
+      _paid_leave_was_notified: {
+        Args: { p_kind: string; p_request_id: number }
+        Returns: boolean
+      }
       _paid_leave_when: {
         Args: { p_date: string; p_part: string }
         Returns: string
@@ -3537,6 +3554,15 @@ export type Database = {
         Args: { p_reason?: string; p_request_id: number }
         Returns: undefined
       }
+      cancel_paid_leave_group: {
+        Args: {
+          p_group_id: string
+          p_reason?: string
+          p_worker_id: number
+          p_worker_name: string
+        }
+        Returns: Json
+      }
       claim_notification_outbox: {
         Args: { p_limit?: number }
         Returns: {
@@ -3580,6 +3606,10 @@ export type Database = {
       decide_paid_leave: {
         Args: { p_comment?: string; p_decision: string; p_request_id: number }
         Returns: string
+      }
+      decide_paid_leave_group: {
+        Args: { p_comment?: string; p_decision: string; p_group_id: string }
+        Returns: Json
       }
       delete_paid_leave_adjustment: {
         Args: { p_adjustment_id: number }
@@ -3638,6 +3668,7 @@ export type Database = {
           available_days: number
           created_at: string
           days: number
+          group_id: string
           insufficient_balance: boolean
           leave_date: string
           part: string
@@ -3918,6 +3949,15 @@ export type Database = {
           p_departure_time: string
           p_expected_updated_at?: string
           p_project_id: number
+          p_worker_name: string
+        }
+        Returns: Json
+      }
+      save_worker_leave_range: {
+        Args: {
+          p_dates: string[]
+          p_reason?: string
+          p_worker_id: number
           p_worker_name: string
         }
         Returns: Json

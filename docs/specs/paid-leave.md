@@ -504,7 +504,7 @@ DB の変更はない（今ある付与・修正・残日数・承認済みの�
 - 期間の保存は新しい RPC で1回のトランザクションにする（`save_worker_day_leave` と同じ権限・日付範囲・残日数の確かめ。C1・C8）
 - 通知は、まとまりで保存・決定・取りやめをしたときに1日ごとの通知を止め、最後に1通だけ積む（C6）
 
-### 12.3 実装の記録（2026-12-17。ブランチ `feat/leave-range`。DB は未適用）
+### 12.3 実装の記録（2026-12-17。ブランチ `feat/leave-range`。DB は本番に適用済み）
 
 - **DB**（`20261219000000_leave_range.sql`）
   - `paid_leave_requests.group_id`（uuid）。申請を作るときに、取引の中だけの設定 `app.paid_leave_group` から BEFORE INSERT のトリガーが入れる
