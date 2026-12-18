@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
-import { Loader2, Check, XCircle, AlertTriangle, Inbox, CalendarDays, ChevronDown, ChevronUp } from 'lucide-react';
+import { Loader2, Check, XCircle, AlertTriangle, Inbox, CalendarDays, ChevronDown, ChevronUp, FileText } from 'lucide-react';
 import { useToast } from '../Toast';
 import { useConfirm } from '../ConfirmProvider';
 import { PAID_LEAVE_REQUEST_STATUS, PAID_LEAVE_DECISION } from '../../utils/constants';
@@ -19,6 +19,8 @@ import { fetchWorkerLeaveFrom, cancelWorkerLeaveGroup } from '../../hooks/useWor
 import LeaveDayEditor from './LeaveDayEditor';
 import LeaveRangeEditor from './LeaveRangeEditor';
 import { askGroupDecision, groupDecisionMessage } from './leaveGroupDecision';
+import LeaveFormDialog from './LeaveFormDialog';
+import { isLeaveFormPrintable, leaveFormUnitOf } from '../../utils/paidLeaveFormUtils';
 
 /** 入力欄の切り替え（1 日ずつ / 期間でまとめて。§12） */
 const EDIT_MODE = { DAY: 'day', RANGE: 'range' };
@@ -63,6 +65,8 @@ export default function MyLeave({ worker = null, proxy = false, unrestricted = f
     const [busy, setBusy] = useState(false);
     const [date, setDate] = useState(initialDate || today);
     const [editMode, setEditMode] = useState(EDIT_MODE.DAY);
+    // 申請書を出す 1 枚分の申請（§13）
+    const [formUnit, setFormUnit] = useState(null);
 
     const workerId = worker?.id ?? null;
     const workerName = worker?.name ?? null;
@@ -186,6 +190,8 @@ export default function MyLeave({ worker = null, proxy = false, unrestricted = f
         ));
     };
 
+    const openForm = (request) => setFormUnit(leaveFormUnitOf(request, requests));
+
     const openDate = (d) => {
         setEditMode(EDIT_MODE.DAY);
         setDate(d);
@@ -198,6 +204,7 @@ export default function MyLeave({ worker = null, proxy = false, unrestricted = f
 
     return (
         <div className="space-y-5">
+            {formUnit && <LeaveFormDialog unit={formUnit} onClose={() => setFormUnit(null)} />}
             {!proxy && queue.length > 0 && (
                 <section className="bg-amber-50 border border-amber-200 rounded-xl p-4">
                     <h3 className="font-bold text-amber-900 mb-2 flex items-center gap-2"><Inbox size={18} /> あなたが決める承認待ち（{queueEntries.length}件）</h3>
@@ -274,12 +281,12 @@ export default function MyLeave({ worker = null, proxy = false, unrestricted = f
 
                     <section>
                         <h3 className="font-bold text-slate-700 mb-2">これからの休み</h3>
-                        <LeaveList entries={list.upcoming} empty="これからの休みはありません" names={names} onOpen={openDate}
+                        <LeaveList onPrint={openForm} entries={list.upcoming} empty="これからの休みはありません" names={names} onOpen={openDate}
                             today={today} unrestricted={unrestricted} busy={busy} onCancelGroup={handleCancelGroup} />
                     </section>
                     <section>
                         <h3 className="font-bold text-slate-700 mb-2">過去 60 日の休み</h3>
-                        <LeaveList entries={list.past} empty="過去 60 日の休みはありません" names={names} onOpen={openDate}
+                        <LeaveList onPrint={openForm} entries={list.past} empty="過去 60 日の休みはありません" names={names} onOpen={openDate}
                             today={today} unrestricted={unrestricted} busy={busy} onCancelGroup={handleCancelGroup} />
                         <p className="text-[11px] text-slate-400 mt-2">それより前の休みは、事務所の管理簿で確かめられます。</p>
                     </section>
@@ -289,15 +296,15 @@ export default function MyLeave({ worker = null, proxy = false, unrestricted = f
     );
 }
 
-function LeaveList({ entries, empty, names, onOpen, today, unrestricted, busy, onCancelGroup }) {
+function LeaveList({ entries, empty, names, onOpen, today, unrestricted, busy, onCancelGroup, onPrint }) {
     if (entries.length === 0) return <p className="text-sm text-slate-400">{empty}</p>;
     return (
         <ul className="space-y-2">
             {entries.map(entry => (entry.type === 'group' ? (
                 <LeaveGroupItem key={entry.key} items={entry.items} names={names} onOpen={onOpen}
-                    today={today} unrestricted={unrestricted} busy={busy} onCancel={onCancelGroup} />
+                    today={today} unrestricted={unrestricted} busy={busy} onCancel={onCancelGroup} onPrint={onPrint} />
             ) : (
-                <LeaveListItem key={entry.key} item={entry.item} names={names} onOpen={onOpen} />
+                <LeaveListItem key={entry.key} item={entry.item} names={names} onOpen={onOpen} onPrint={onPrint} />
             )))}
         </ul>
     );
@@ -311,11 +318,12 @@ const GROUP_STATUS_LABELS = {
 };
 
 /** 期間でまとめて入れた有給の 1 行（§12 C7）。「日ごとに見る」で 1 日ずつの行を開く */
-export function LeaveGroupItem({ items, names, onOpen, today, unrestricted, busy, onCancel, defaultOpen = false }) {
+export function LeaveGroupItem({ items, names, onOpen, today, unrestricted, busy, onCancel, onPrint, defaultOpen = false }) {
     const [open, setOpen] = useState(defaultOpen);
     const sorted = [...items].sort((a, b) => (a.date < b.date ? -1 : 1));
     const summary = summarizeLeaveGroup(sorted, i => i.date, i => i.status, i => i.request?.days ?? 1);
     const canCancel = cancellableGroupItems(sorted, today, unrestricted).length > 0;
+    const printable = sorted.find(i => isLeaveFormPrintable(i.request));
     return (
         <li className="bg-white border border-amber-200 rounded-lg p-3 text-sm">
             <div className="flex flex-wrap items-center gap-2">
@@ -329,6 +337,12 @@ export function LeaveGroupItem({ items, names, onOpen, today, unrestricted, busy
                     <button type="button" disabled={busy} onClick={() => onCancel(sorted)}
                         className="h-9 px-3 rounded-lg text-xs font-bold bg-white border border-red-300 text-red-600 disabled:opacity-50">
                         まとめて取りやめる
+                    </button>
+                )}
+                {onPrint && printable && (
+                    <button type="button" onClick={() => onPrint(printable.request)}
+                        className="h-9 px-3 rounded-lg text-xs font-bold bg-white border border-blue-200 text-blue-700 flex items-center gap-1">
+                        <FileText size={14} aria-hidden="true" /> 申請書
                     </button>
                 )}
                 <button type="button" onClick={() => setOpen(v => !v)} aria-expanded={open}
@@ -346,12 +360,13 @@ export function LeaveGroupItem({ items, names, onOpen, today, unrestricted, busy
 }
 
 /** 自分の休みの 1 件。押すと入力欄にその日を開く */
-export function LeaveListItem({ item, names, onOpen }) {
+export function LeaveListItem({ item, names, onOpen, onPrint }) {
     const r = item.request;
+    const printable = !!onPrint && item.kind === LEAVE_KIND.PAID && isLeaveFormPrintable(r);
     return (
-        <li>
+        <li className="flex gap-1.5">
             <button type="button" onClick={() => onOpen(item.date)}
-                className="w-full text-left bg-white border border-slate-200 rounded-lg p-3 text-sm hover:border-amber-300 transition">
+                className="flex-1 min-w-0 text-left bg-white border border-slate-200 rounded-lg p-3 text-sm hover:border-amber-300 transition">
                 <div className="flex flex-wrap items-center gap-2">
                     <span className="font-bold text-slate-800">{formatShortDateWithDow(item.date)}</span>
                     <span className="font-bold text-slate-700">{item.kind}（{LEAVE_PART_LABEL[item.part]}）</span>
@@ -368,6 +383,12 @@ export function LeaveListItem({ item, names, onOpen }) {
                     <p key={s.step} className="text-xs text-red-600 mt-1">却下の理由：{s.comment}</p>
                 ))}
             </button>
+            {printable && (
+                <button type="button" onClick={() => onPrint(r)} aria-label="申請書を出す" title="申請書を出す"
+                    className="shrink-0 w-14 bg-white border border-blue-200 rounded-lg text-blue-700 text-[11px] font-bold flex flex-col items-center justify-center gap-0.5">
+                    <FileText size={16} aria-hidden="true" /> 申請書
+                </button>
+            )}
         </li>
     );
 }

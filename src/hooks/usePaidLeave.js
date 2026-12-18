@@ -169,6 +169,17 @@ export async function decidePaidLeaveGroup(groupId, decision, comment) {
     return data;
 }
 
+/**
+ * 申請書（§13）に載せる申請者の所属と、段ごとに決めた人の名前。事務・管理者はどの申請も、ほかの人は自分の申請だけ返る。
+ * @param {number[]} requestIds
+ * @returns {Promise<Array<{ request_id: number, worker_id: number, worker_name: string, department_id: number|null, step: number, decided_by_name: string|null }>>}
+ */
+export async function fetchPaidLeaveFormData(requestIds) {
+    const { data, error } = await supabase.rpc('get_paid_leave_form_data', { p_request_ids: requestIds });
+    if (error) throw error;
+    return data || [];
+}
+
 /** 承認待ちの取り下げ（本人） */
 export async function withdrawPaidLeave(requestId) {
     const { error } = await supabase.rpc('withdraw_paid_leave', { p_request_id: requestId });

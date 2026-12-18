@@ -76,7 +76,9 @@
 
 ## 3. main に入っていないブランチ
 
-なし（2026-12-17）。連続した休みの申請（`paid-leave.md` §12）の `feat/leave-range` は、本番 DB に適用したあと 2026-12-17 に main にマージした。
+- `feat/leave-request-form`（有給の申請書の出力。`paid-leave.md` §13）: 2026-12-18 に実装。マイグレーション `20261220000000` は本番に未適用。
+
+連続した休みの申請（`paid-leave.md` §12）の `feat/leave-range` は、本番 DB に適用したあと 2026-12-17 に main にマージした。
 
 休みの入り口の統合（`paid-leave.md` §11）の `feat/leave-unify` は、本番 DB に適用したあと 2026-12-17 に main にマージした。
 
