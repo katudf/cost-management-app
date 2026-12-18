@@ -60,8 +60,9 @@ const formatNow = (d) => {
  *   deadline:string, takenDays:number, shortfallDays:number}> }} [props.paidLeaveAlert]
  *   有給の知らせ（自分が決める承認待ち・承認者なしの承認待ち・年 5 日に届かない人。docs/specs/paid-leave.md §4.5）
  * @param {() => void} [props.onOpenMyPaidLeave] - 「自分の休み」を開く
+ * @param {React.ReactNode} [props.feed] - 「お知らせ」の欄（有給の欄の下、タイルの上。§15）
  */
-const HomeLanding = ({ onNavigate, staffName, onSignOut, systemName = 'CostNavi', certAlert, certAlertDays, paidLeaveAlert, onOpenMyPaidLeave }) => {
+const HomeLanding = ({ onNavigate, staffName, onSignOut, systemName = 'CostNavi', certAlert, certAlertDays, paidLeaveAlert, onOpenMyPaidLeave, feed }) => {
     const { companyInfo } = useCompanyInfo('company_name');
     const companyName = companyInfo?.company_name || '';
     const [now, setNow] = useState(() => new Date());
@@ -233,6 +234,8 @@ const HomeLanding = ({ onNavigate, staffName, onSignOut, systemName = 'CostNavi'
                         )}
                     </section>
                 )}
+
+                {feed}
 
                 <nav aria-label="メインメニュー">
                     <ul className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 md:gap-6">

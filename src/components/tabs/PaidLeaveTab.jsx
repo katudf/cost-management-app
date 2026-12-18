@@ -57,11 +57,24 @@ const inputClass = 'border border-slate-200 rounded-lg px-2 py-1.5 text-sm font-
 
 /**
  * 管理者画面「従業員」タブの「有給」（docs/specs/paid-leave.md §4.1: 一覧・申請・付与の案・移行・管理簿・社員の詳細）
- * @param {{ workers: Array<object> }} props 自社の社員（下請けを除いた Workers）
+ * @param {object} props
+ * @param {Array<object>} props.workers 自社の社員（下請けを除いた Workers）
+ * @param {boolean} [props.openRequests] 「申請」を、状態で絞り込まずに開く（トップ画面の「お知らせ」から。§15 T5）
+ * @param {() => void} [props.onOpenedRequests] openRequests を受け取った（次に開くときは、いつもどおり「一覧」から）
  */
-export default function PaidLeaveTab({ workers }) {
+export default function PaidLeaveTab({ workers, openRequests = false, onOpenedRequests }) {
     const { showToast } = useToast();
-    const [subTab, setSubTab] = useState('list');
+    const [subTab, setSubTab] = useState(openRequests ? 'requests' : 'list');
+    // 「申請」を初めに「すべての状態」で開くか（お知らせから開いた最初の 1 回だけ）
+    const [requestsShowAll, setRequestsShowAll] = useState(openRequests);
+    useEffect(() => {
+        if (openRequests) onOpenedRequests?.();
+        // 受け取るのは作られたときの 1 回だけ
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, []);
+    useEffect(() => {
+        if (subTab !== 'requests') setRequestsShowAll(false);
+    }, [subTab]);
     const [grants, setGrants] = useState([]);
     const [adjustments, setAdjustments] = useState([]);
     const [balances, setBalances] = useState([]);
@@ -144,7 +157,7 @@ export default function PaidLeaveTab({ workers }) {
                         />
                     )}
                     {subTab === 'requests' && (
-                        <RequestsPanel employees={employees} today={today} onChanged={load} />
+                        <RequestsPanel employees={employees} today={today} onChanged={load} showAll={requestsShowAll} />
                     )}
                     {subTab === 'proposals' && (
                         <GrantProposals rows={proposalRows} onSaved={load} />
@@ -743,12 +756,13 @@ const REQUEST_STATUS_STYLE = {
 };
 
 /** 申請: 承認者なしの承認待ち（代わりに決める）・承認待ち・すべて（承認済みの取り消し） */
-const RequestsPanel = ({ employees, today, onChanged }) => {
+const RequestsPanel = ({ employees, today, onChanged, showAll = false }) => {
     const { showToast } = useToast();
     const { confirm, prompt } = useConfirm();
     const [requests, setRequests] = useState([]);
     const [queue, setQueue] = useState([]);
-    const [statusFilter, setStatusFilter] = useState(PAID_LEAVE_REQUEST_STATUS.PENDING);
+    // 初めは承認待ち。お知らせから開いたときは、決まった申請も見えるよう「すべての状態」
+    const [statusFilter, setStatusFilter] = useState(showAll ? '' : PAID_LEAVE_REQUEST_STATUS.PENDING);
     const [isLoading, setIsLoading] = useState(true);
     const [hasLoaded, setHasLoaded] = useState(false);
     const [busy, setBusy] = useState(false);
