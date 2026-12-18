@@ -1123,6 +1123,53 @@ export type Database = {
           },
         ]
       }
+      paid_leave_events: {
+        Row: {
+          decided_by_worker_id: number | null
+          id: number
+          kind: string
+          occurred_at: string
+          request_id: number
+        }
+        ComputedFields: never
+        Insert: {
+          decided_by_worker_id?: number | null
+          id?: never
+          kind: string
+          occurred_at?: string
+          request_id: number
+        }
+        Update: {
+          decided_by_worker_id?: number | null
+          id?: never
+          kind?: string
+          occurred_at?: string
+          request_id?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "paid_leave_events_decided_by_worker_id_fkey"
+            columns: ["decided_by_worker_id"]
+            isOneToOne: false
+            referencedRelation: "Workers"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "paid_leave_events_decided_by_worker_id_fkey"
+            columns: ["decided_by_worker_id"]
+            isOneToOne: false
+            referencedRelation: "workers_directory"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "paid_leave_events_request_id_fkey"
+            columns: ["request_id"]
+            isOneToOne: false
+            referencedRelation: "paid_leave_requests"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       paid_leave_grants: {
         Row: {
           basis: Json | null
@@ -3243,6 +3290,10 @@ export type Database = {
         Args: { p_request_id: number }
         Returns: number
       }
+      _paid_leave_event_decider: {
+        Args: { p_approver: number; p_decided_by: number }
+        Returns: number
+      }
       _paid_leave_grant_remaining: {
         Args: { p_exclude_request?: number; p_grant_id: number }
         Returns: number
@@ -3699,6 +3750,21 @@ export type Database = {
           state: string
           used_days: number
           worker_id: number
+        }[]
+      }
+      get_paid_leave_feed: {
+        Args: { p_days?: number }
+        Returns: {
+          decided_by_name: string
+          group_id: string
+          id: number
+          kind: string
+          leave_date: string
+          occurred_at: string
+          part: string
+          request_id: number
+          worker_id: number
+          worker_name: string
         }[]
       }
       get_paid_leave_form_data: {
