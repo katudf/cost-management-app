@@ -3,7 +3,7 @@ import { LEAVE_PART, LEAVE_AM_END, LEAVE_PM_START, formatShortDateWithDow } from
 import { isNonWorkingDay } from './holidayUtils';
 import { getSeasonConfig, minutesToTime } from './workTimeUtils';
 import { todayInJapan } from './resignation';
-import { describeRequestOrigin, datesBetween } from './leaveScreenUtils';
+import { datesBetween } from './leaveScreenUtils';
 
 /**
  * 有給の申請書（年次有給休暇取得申請書）の中身を、システムの申請から組み立てる（docs/specs/paid-leave.md §13）。
@@ -128,7 +128,8 @@ export const buildLeaveFormApprovals = (unit, { departments, deciderNames, worke
 };
 
 /**
- * 期間でまとめた申請の注記（「有給 4 日。12/27(日)・12/28(月) は会社の休み、12/25(金) は出勤」。R3）
+ * 期間でまとめた申請の注記（「12/27(日)・12/28(月) は会社の休み、12/25(金) は出勤」。R3）。
+ * 有給の日数は出さない。期間の中に有給でない日が無ければ null
  * @param {string[]} dates 有給の日（昇順）
  * @param {Array<{ date: string, description?: string|null }>} holidays
  */
@@ -145,7 +146,7 @@ export const rangeLeaveNote = (dates, holidays) => {
     const parts = [];
     if (off.length) parts.push(`${off.join('・')} は会社の休み`);
     if (work.length) parts.push(`${work.join('・')} は出勤`);
-    return `有給 ${dates.length} 日${parts.length ? `。${parts.join('、')}` : ''}`;
+    return parts.length ? parts.join('、') : null;
 };
 
 /**
@@ -166,7 +167,6 @@ export const buildLeaveForm = (unit, ctx) => {
     const applicant = ctx.applicants?.get(first.id) || {};
     const createdOn = unit.map(r => r.created_at).filter(Boolean).sort()[0];
     const defaultAppliedOn = createdOn ? todayInJapan(new Date(createdOn)) : null;
-    const origin = describeRequestOrigin({ ...first, created_at: createdOn });
 
     let line;
     let note = null;
@@ -191,8 +191,6 @@ export const buildLeaveForm = (unit, ctx) => {
         departmentPath: departmentPath(applicant.department_id, ctx.departments),
         appliedOn: ctx.appliedOn || defaultAppliedOn,
         defaultAppliedOn,
-        late: origin.timing !== '事前',
-        proxyName: origin.proxy ? (first.requested_by_name || '事務所') : null,
         line,
         note,
         reason: unit.map(r => r.reason).find(r => r && r.trim())?.trim() || '',

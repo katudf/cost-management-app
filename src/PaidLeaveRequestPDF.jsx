@@ -26,11 +26,9 @@ const S = StyleSheet.create({
   title: { fontSize: 21, textAlign: 'center', letterSpacing: 1, marginBottom: 44 },
   rightBlock: { alignSelf: 'flex-end', width: 190 },
   dateRow: { flexDirection: 'row', justifyContent: 'flex-end', alignItems: 'flex-end', marginBottom: 26 },
-  late: { fontSize: 8.5, marginLeft: 4 },
   labelRow: { flexDirection: 'row', marginBottom: 6 },
   label: { width: 36 },
   value: { flex: 1 },
-  proxy: { fontSize: 8.5, marginLeft: 36, marginTop: -2 },
   lead: { textAlign: 'center', marginTop: 44, marginBottom: 52 },
   heading: { marginBottom: 6 },
   lineRow: { flexDirection: 'row', alignItems: 'flex-end', marginLeft: 14, height: 20 },
@@ -139,12 +137,10 @@ const LeaveFormPage = ({ form }) => {
         <Slot value={applied.y} width={40} /><Text>年</Text>
         <Slot value={applied.m} width={26} /><Text>月</Text>
         <Slot value={applied.d} width={26} /><Text>日</Text>
-        {form.late && <Text style={S.late}>（事後）</Text>}
       </View>
       <View style={S.rightBlock}>
         <View style={S.labelRow}><Text style={S.label}>所属：</Text><Text style={S.value}>{form.departmentPath}</Text></View>
         <View style={S.labelRow}><Text style={S.label}>氏名：</Text><Text style={S.value}>{form.workerName}</Text></View>
-        {form.proxyName && <Text style={S.proxy}>（代理入力：{form.proxyName}）</Text>}
       </View>
 
       <Text style={S.lead}>下記のとおり年次有給休暇を取得しますのでお届けします。</Text>

@@ -106,8 +106,8 @@ describe('所属と承認欄（R2・R6）', () => {
 describe('期間の注記（R3）', () => {
     it('会社の休みと、自分で外した平日を分けて出す', () => {
         expect(rangeLeaveNote(['2026-12-24', '2026-12-26', '2026-12-28', '2026-12-29'], [{ date: '2026-12-28', description: '会議' }]))
-            .toBe('有給 4 日。12/27(日) は会社の休み、12/25(金) は出勤');
-        expect(rangeLeaveNote(['2026-12-24', '2026-12-25'], [])).toBe('有給 2 日');
+            .toBe('12/27(日) は会社の休み、12/25(金) は出勤');
+        expect(rangeLeaveNote(['2026-12-24', '2026-12-25'], [])).toBeNull();
     });
 });
 
@@ -120,7 +120,7 @@ describe('申請書 1 枚の中身', () => {
         expect(form.appliedOn).toBe('2026-12-01');
         expect(form.reason).toBe('通院');
         expect(form.pending).toBe(true);
-        expect(form.late).toBe(false);
+        expect(form).not.toHaveProperty('late');
         expect(buildLeaveForm([req(1, '2026-12-24')], ctx({ appliedOn: '2026-12-05' })).appliedOn).toBe('2026-12-05');
     });
 
@@ -131,16 +131,16 @@ describe('申請書 1 枚の中身', () => {
         expect(buildLeaveForm([req(1, '2026-07-24', { part: 'pm', days: 0.5 })], ctx()).line.endTime).toBe('17:30');
     });
 
-    it('期間でまとめた申請は ② と注記。代理入力と事後の印', () => {
+    it('期間でまとめた申請は ②。有給の日数・代理入力・事後は出さない', () => {
         const unit = [
             req(20, '2026-12-24', { group_id: 'g', source: 'admin', requested_by_name: '佐藤', created_at: '2026-12-24T03:00:00Z' }),
             req(30, '2026-12-25', { group_id: 'g', source: 'admin', requested_by_name: '佐藤', created_at: '2026-12-24T03:00:00Z' }),
         ];
         const form = buildLeaveForm(unit, ctx());
         expect(form.line).toEqual({ type: LEAVE_FORM_LINE.RANGE, date: '2026-12-24', to: '2026-12-25' });
-        expect(form.note).toBe('有給 2 日');
-        expect(form.proxyName).toBe('佐藤');
-        expect(form.late).toBe(true);
+        expect(form.note).toBeNull();
+        expect(form).not.toHaveProperty('proxyName');
+        expect(form).not.toHaveProperty('late');
     });
 
     it('様式の日付・時刻の部品', () => {
