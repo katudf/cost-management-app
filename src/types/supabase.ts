@@ -3666,6 +3666,7 @@ export type Database = {
         Args: { p_adjustment_id: number }
         Returns: undefined
       }
+      delete_paid_leave_events: { Args: { p_ids: number[] }; Returns: number }
       delete_paid_leave_grant: {
         Args: { p_grant_id: number }
         Returns: undefined
