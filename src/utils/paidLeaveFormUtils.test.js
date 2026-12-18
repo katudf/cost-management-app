@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
     leaveFormUnits, leaveFormUnitOf, departmentPath, approverTitle, buildLeaveFormApprovals, rangeLeaveNote,
-    buildLeaveForm, LEAVE_FORM_LINE, formDateParts, formTimeParts, isLeaveFormPrintable,
+    buildLeaveForm, LEAVE_FORM_LINE, formDateParts, formTimeParts, isLeaveFormPrintable, stampName,
 } from './paidLeaveFormUtils';
 
 const departments = [
@@ -67,14 +67,22 @@ describe('所属と承認欄（R2・R6）', () => {
         expect(approverTitle(5, deps, '課長', 4)).toBe('課長代理');
     });
 
-    it('全部の日が承認した段だけ、名前と承認した日を印字する', () => {
+    it('印鑑の字は姓（空白まで）。空白が無ければ名前、長ければ先頭 4 字', () => {
+        expect(stampName('鈴木 次郎')).toBe('鈴木');
+        expect(stampName('佐々木\u3000一郎')).toBe('佐々木');
+        expect(stampName('五郎')).toBe('五郎');
+        expect(stampName('勅使河原長太郎')).toBe('勅使河原');
+        expect(stampName(null)).toBe('');
+    });
+
+    it('全部の日が承認した段だけ、印鑑を押す（日付は入れない）', () => {
         const unit = [
             req(10, '2026-12-24', { steps: [approved(1, 2, '2026-12-02T01:00:00Z'), step(2, 5)] }),
             req(11, '2026-12-25', { steps: [approved(1, 2, '2026-12-03T01:00:00Z'), step(2, 5)] }),
         ];
-        expect(buildLeaveFormApprovals(unit, ctx())).toEqual([{ title: '課長', text: '鈴木 次郎 12/3' }, { title: '部長', text: '' }]);
+        expect(buildLeaveFormApprovals(unit, ctx())).toEqual([{ title: '課長', stamp: { name: '鈴木', proxy: false } }, { title: '部長', stamp: null }]);
         unit[1].steps[0] = step(1, 2);
-        expect(buildLeaveFormApprovals(unit, ctx())[0].text).toBe('');
+        expect(buildLeaveFormApprovals(unit, ctx())[0].stamp).toBeNull();
     });
 
     it('まとまりで日によって決めた人が違えば、最後に決めた日の人（代理承認ならその印）を出す', () => {
@@ -83,14 +91,14 @@ describe('所属と承認欄（R2・R6）', () => {
             req(20, '2026-12-25', { steps: [approved(1, 2, '2026-12-05T01:00:00Z', null), step(2, 5)] }),
         ];
         const c = ctx({ deciderNames: new Map([['10|1', '鈴木 次郎'], ['20|1', '事務 花子']]) });
-        expect(buildLeaveFormApprovals(unit, c)[0].text).toBe('代理承認 事務 花子（事務所） 12/5');
+        expect(buildLeaveFormApprovals(unit, c)[0].stamp).toEqual({ name: '事務', proxy: true });
     });
 
     it('承認者以外（事務所）が決めた段は代理承認。1 段目が部長なら右の枠の見出しが部長', () => {
         const unit = [req(10, '2026-12-24', { steps: [approved(1, 5, '2026-12-02T01:00:00Z'), approved(2, null, '2026-12-04T01:00:00Z', null)] })];
         expect(buildLeaveFormApprovals(unit, ctx())).toEqual([
-            { title: '部長', text: '鈴木 次郎 12/2' },
-            { title: '部長', text: '代理承認 事務 花子（事務所） 12/4' },
+            { title: '部長', stamp: { name: '鈴木', proxy: false } },
+            { title: '部長', stamp: { name: '事務', proxy: true } },
         ]);
     });
 });

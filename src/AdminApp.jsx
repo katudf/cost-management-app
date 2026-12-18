@@ -42,7 +42,7 @@ import PaidLeaveTab from './components/tabs/PaidLeaveTab';
 import EmployeesSection, { EMPLOYEES_SUB_TAB, EMPLOYEES_SUB_TAB_KEYS } from './components/tabs/EmployeesSection';
 import MyLeaveDialog from './components/paidLeave/MyLeaveDialog';
 import { isLeaveUnrestrictedRole } from './utils/leaveScreenUtils';
-import { usePaidLeaveAlerts } from './hooks/usePaidLeave';
+import { usePaidLeaveAlerts, useLeaveNotices } from './hooks/usePaidLeave';
 import { collectObligationAlerts } from './utils/paidLeaveUtils';
 import MasterTab from './components/tabs/MasterTab';
 // 開いたときだけ読み込むタブ（docs/roadmap.md P1-1）。ホーム・工事詳細のタブは最初から読み込む
@@ -343,6 +343,14 @@ const App = () => {
     }, [employeeWorkers, japanToday]);
     // 有給の知らせ（docs/specs/paid-leave.md §4.5）: 自分が決める承認待ち・承認者なしの承認待ち・年 5 日に届かない人
     const paidLeaveAlerts = usePaidLeaveAlerts({ enabled: hasAdminAccess, includeObligations: true });
+    // 「自分の休み」に付ける目印（承認のお願い・承認の結果。§14）
+    const leaveNotices = useLeaveNotices({ enabled: hasAdminAccess });
+    const reloadLeaveNotices = leaveNotices.reload;
+    const markLeaveNoticesSeen = leaveNotices.markSeen;
+    const openMyPaidLeave = useCallback(() => {
+        markLeaveNoticesSeen();
+        setShowMyPaidLeave(true);
+    }, [markLeaveNoticesSeen]);
     const paidLeaveAlert = useMemo(() => {
         const names = new Map(employeeWorkers.map(w => [w.id, w.name]));
         return {
@@ -356,7 +364,8 @@ const App = () => {
     const closeMyPaidLeave = useCallback(() => {
         setShowMyPaidLeave(false);
         reloadPaidLeaveAlerts();
-    }, [reloadPaidLeaveAlerts]);
+        reloadLeaveNotices();
+    }, [reloadPaidLeaveAlerts, reloadLeaveNotices]);
 
     const dashboardStats = useDashboardStats({ projects, activeProject: projectOps.activeProject, hourlyWage });
 
@@ -664,7 +673,7 @@ const App = () => {
                     certAlert={certAlert}
                     certAlertDays={CERT_EXPIRY_WARNING_DAYS}
                     paidLeaveAlert={paidLeaveAlert}
-                    onOpenMyPaidLeave={() => setShowMyPaidLeave(true)}
+                    onOpenMyPaidLeave={openMyPaidLeave}
                     onNavigate={(key, options) => {
                         setActiveTab(key);
                         if (key === 'estimate') setEstimateEditId(undefined);
@@ -738,17 +747,17 @@ const App = () => {
                                     <span className="text-sm font-bold text-slate-500 whitespace-nowrap">{currentStaff.name} </span>
                                 )}
                                 <button
-                                    onClick={() => setShowMyPaidLeave(true)}
-                                    aria-label="自分の休み"
-                                    title="自分の休み（有給・振休の入力・承認）"
+                                    onClick={openMyPaidLeave}
+                                    aria-label={leaveNotices.total > 0 ? `自分の休み: ${leaveNotices.label}` : '自分の休み'}
+                                    title={leaveNotices.total > 0 ? `自分の休み（${leaveNotices.label}）` : '自分の休み（有給・振休の入力・承認）'}
                                     className="flex items-center gap-1.5 px-3 py-2 rounded-lg transition shadow-sm border font-bold text-sm whitespace-nowrap text-slate-600 bg-white border-slate-200 hover:bg-slate-50"
                                 >
                                     <CalendarCheck size={18} />
                                     自分の休み
-                                    {paidLeaveAlert.mine > 0 && (
+                                    {leaveNotices.total > 0 && (
                                         <span className="min-w-[18px] h-[18px] px-1 flex items-center justify-center rounded-full bg-red-500 text-white text-[10px] font-bold leading-none"
-                                            aria-label={`あなたが決める有給の承認待ち ${paidLeaveAlert.mine}件`}>
-                                            {paidLeaveAlert.mine}
+                                            aria-hidden="true">
+                                            {leaveNotices.total}
                                         </span>
                                     )}
                                 </button>

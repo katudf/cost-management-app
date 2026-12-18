@@ -83,16 +83,19 @@ export const approverTitle = (workerId, departments, fallback, applicantDepartme
     return active ? active.head_title.trim() : fallback;
 };
 
-const monthDay = (iso) => {
-    if (!iso) return '';
-    const d = todayInJapan(new Date(iso));
-    const [, m, day] = d.split('-').map(Number);
-    return `${m}/${day}`;
+/** 印鑑に入れる字数の上限（これより長い名前は先頭だけ） */
+export const STAMP_MAX_CHARS = 4;
+
+/** 印鑑に入れる名前: 姓（名前の最初の空白まで）。空白が無ければ名前のまま。長ければ先頭 STAMP_MAX_CHARS 字 */
+export const stampName = (name) => {
+    const surname = String(name || '').trim().split(/[\s\u3000]+/)[0] || '';
+    return [...surname].slice(0, STAMP_MAX_CHARS).join('');
 };
 
 /**
- * 承認欄（右の枠から 1 段目・2 段目）。1 枚のすべての日が承認した段だけ印字する（R2・R5）。
- * @returns {Array<{ title: string, text: string }>} [0] が右の枠（1 段目）
+ * 承認欄（右の枠から 1 段目・2 段目）。1 枚のすべての日が承認した段だけ、印鑑風に押す（R2・R5。日付は入れない）。
+ * @returns {Array<{ title: string, stamp: { name: string, proxy: boolean }|null }>} [0] が右の枠（1 段目）。
+ *   stamp.name は印鑑の字（姓。事務所が代わりに決めて名前が分からなければ「事務所」）、proxy は代理承認
  */
 export const buildLeaveFormApprovals = (unit, { departments, deciderNames, workerNames, applicants }) => {
     const first = unit[0];
@@ -104,28 +107,22 @@ export const buildLeaveFormApprovals = (unit, { departments, deciderNames, worke
         const step = steps[i];
         const title = approverTitle(step?.approver_worker_id, departments, LEAVE_FORM_DEFAULT_TITLES[i], applicantDepartmentId);
         if (!step) {
-            out.push({ title, text: '' });
+            out.push({ title, stamp: null });
             continue;
         }
         const decided = unit.map(r => ({ request: r, step: (r.steps || []).find(s => s.step === step.step) }));
         const allApproved = decided.every(d => d.step?.decision === PAID_LEAVE_DECISION.APPROVED);
         if (!allApproved) {
-            out.push({ title, text: '' });
+            out.push({ title, stamp: null });
             continue;
         }
-        // 名前・代理かどうか・日付は、まとまりの中で最後に決めた日の段で決める（日によって決めた人が違うことがある）
+        // 名前・代理かどうかは、まとまりの中で最後に決めた日の段で決める（日によって決めた人が違うことがある）
         const latest = decided.reduce((a, b) => ((b.step.decided_at || '') > (a.step.decided_at || '') ? b : a));
-        const last = latest.step.decided_at;
         const name = deciderNames?.get(`${latest.request.id}|${step.step}`)
             || workerNames?.get(latest.step.decided_by_worker_id) || '';
         // 承認者なし・承認者以外（事務・管理者）が決めた段は代理承認
         const proxy = !latest.step.approver_worker_id || latest.step.decided_by_worker_id !== latest.step.approver_worker_id;
-        out.push({
-            title,
-            text: proxy
-                ? `代理承認 ${name ? `${name}（事務所）` : '（事務所）'} ${monthDay(last)}`.replace(/\s+/g, ' ').trim()
-                : `${name} ${monthDay(last)}`.trim(),
-        });
+        out.push({ title, stamp: { name: stampName(name) || (proxy ? '事務所' : ''), proxy } });
     }
     return out;
 };

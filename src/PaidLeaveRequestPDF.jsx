@@ -17,6 +17,9 @@ Font.register({
 });
 Font.registerHyphenationCallback((word) => [word]);
 
+// 印鑑の朱色
+const STAMP_RED = '#d22d2d';
+
 const S = StyleSheet.create({
   page: { fontFamily: 'NotoSansJP', fontSize: 10.5, paddingTop: 64, paddingBottom: 48, paddingHorizontal: 72, color: '#111' },
   pendingMark: { position: 'absolute', top: 28, right: 40, fontSize: 9, color: '#b45309', borderWidth: 1, borderColor: '#b45309', paddingHorizontal: 6, paddingVertical: 2 },
@@ -41,10 +44,38 @@ const S = StyleSheet.create({
   colBorder: { borderLeftWidth: 0.8, borderLeftColor: '#111' },
   cellHead: { height: 26, borderBottomWidth: 0.8, borderBottomColor: '#111', justifyContent: 'center' },
   cellHeadText: { textAlign: 'center', letterSpacing: 4 },
-  cellBody: { height: 50, justifyContent: 'center', paddingHorizontal: 3 },
-  cellBodyText: { textAlign: 'center', fontSize: 8 },
+  cellBody: { height: 58, justifyContent: 'center', alignItems: 'center' },
+  stampWrap: { alignItems: 'center' },
+  stampProxy: { fontSize: 6.5, color: STAMP_RED, marginBottom: 1 },
+  stamp: { width: 38, height: 38, borderRadius: 19, borderWidth: 1.3, borderColor: STAMP_RED, alignItems: 'center', justifyContent: 'center' },
+  stampChar: { color: STAMP_RED, fontWeight: 'bold', textAlign: 'center' },
   conditions: { fontSize: 10, lineHeight: 1.7 },
 });
+
+/** 印鑑の字の大きさ（字数が多いほど小さくして丸に収める） */
+const STAMP_FONT = { 1: 15, 2: 12.5, 3: 9.5, 4: 7.5 };
+/** 字の行の下側の余白の分だけ字が下に寄るので、字数ごとに上げる量（pt。PDF にして測った値） */
+const STAMP_LIFT = { 1: 3.8, 2: 3.2, 3: 2.4, 4: 1.6 };
+
+/**
+ * 印鑑風の承認（朱色の丸に姓を縦に。日付は入れない）。代理承認は丸の上に「代理」と添える。
+ * @param {{ stamp: { name: string, proxy: boolean } }} props
+ */
+const Stamp = ({ stamp }) => {
+  const chars = [...stamp.name];
+  const size = STAMP_FONT[chars.length] || STAMP_FONT[4];
+  const lift = STAMP_LIFT[chars.length] || STAMP_LIFT[4];
+  return (
+    <View style={S.stampWrap}>
+      {stamp.proxy && <Text style={S.stampProxy}>代理</Text>}
+      <View style={S.stamp}>
+        <View style={{ position: 'relative', top: -lift }}>
+          {chars.map((c, i) => <Text key={i} style={[S.stampChar, { fontSize: size, lineHeight: 1.05 }]}>{c}</Text>)}
+        </View>
+      </View>
+    </View>
+  );
+};
 
 /** 様式の空欄。値があれば印字し、無ければ幅だけ空ける */
 const Slot = ({ value, width }) => <Text style={[S.slot, { width }]}>{value || ' '}</Text>;
@@ -98,7 +129,7 @@ const LeaveFormPage = ({ form }) => {
   const { line } = form;
   const applied = formDateParts(form.appliedOn);
   // 承認欄は左から「見出しの空いた枠」「2 段目」「1 段目」
-  const columns = [{ title: '', text: '' }, form.approvals[1] || { title: '部長', text: '' }, form.approvals[0] || { title: '課長', text: '' }];
+  const columns = [{ title: '', stamp: null }, form.approvals[1] || { title: '部長', stamp: null }, form.approvals[0] || { title: '課長', stamp: null }];
   return (
     <Page size="A4" style={S.page}>
       {form.pending && <Text style={S.pendingMark}>承認待ち（{formatPrinted(form.printedOn)} 印刷）</Text>}
@@ -147,7 +178,7 @@ const LeaveFormPage = ({ form }) => {
         {columns.map((c, i) => (
           <View key={i} style={i > 0 ? [S.col, S.colBorder] : S.col}>
             <View style={S.cellHead}><Text style={S.cellHeadText}>{c.title || ' '}</Text></View>
-            <View style={S.cellBody}><Text style={S.cellBodyText}>{c.text || ' '}</Text></View>
+            <View style={S.cellBody}>{c.stamp?.name ? <Stamp stamp={c.stamp} /> : <Text> </Text>}</View>
           </View>
         ))}
       </View>
