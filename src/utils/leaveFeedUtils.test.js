@@ -42,6 +42,7 @@ describe('お知らせを 1 件にまとめる（T2）', () => {
         expect(leaveFeedMessage(items[0])).toBe('田中 太郎の12月24日〜12月26日の有給申請は許可されました');
         expect(items[0].occurredAt).toBe('2026-12-18T03:00:00Z');
         expect(leaveFeedDecider(items[0])).toBe('佐藤');
+        expect(items[0].eventIds.sort()).toEqual([1, 2, 3]);
     });
 
     it('まとまりの無い申請は、時刻が同じでも申請ごと。半日は（午前）（午後）', () => {

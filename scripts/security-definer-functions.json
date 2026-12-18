@@ -164,6 +164,7 @@
     "_leave_target_worker",
     "save_worker_leave_range",
     "decide_paid_leave_group",
+    "delete_paid_leave_events",
     "cancel_paid_leave_group",
     "get_paid_leave_form_data"
   ],

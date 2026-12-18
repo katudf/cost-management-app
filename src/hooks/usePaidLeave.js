@@ -347,6 +347,13 @@ export async function fetchPaidLeaveFeed(days = LEAVE_FEED_DAYS) {
     return data || [];
 }
 
+/** お知らせの出来事を消す（システム管理者だけ。申請そのものは変えない。§15 T8）。消した件数を返す */
+export async function deletePaidLeaveEvents(eventIds) {
+    const { data, error } = await supabase.rpc('delete_paid_leave_events', { p_ids: eventIds });
+    if (error) throw error;
+    return data ?? 0;
+}
+
 /**
  * トップ画面の「お知らせ」（docs/specs/paid-leave.md §15）。開いたとき・5 分おき・画面に戻ったときに取り直す（T7）。
  * 「新」の基準は、開いた時点で残っていた「前回見た時刻」（開いているあいだは変えない）。
@@ -380,5 +387,5 @@ export function useLeaveFeed({ userKey }) {
             document.removeEventListener('visibilitychange', onVisible);
         };
     }, [reload]);
-    return { items, seenAt };
+    return { items, seenAt, reload };
 }

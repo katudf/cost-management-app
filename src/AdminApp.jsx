@@ -692,6 +692,7 @@ const App = () => {
                     feed={(
                         <LeaveFeedPanel
                             userKey={currentStaff?.id ?? null}
+                            canDelete={isSystemAdminRole(currentStaff?.role)}
                             onOpen={() => navigateFromHome('workers', { subTab: EMPLOYEES_SUB_TAB.PAID_LEAVE, paidLeaveRequests: true })}
                         />
                     )}

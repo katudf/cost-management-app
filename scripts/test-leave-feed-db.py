@@ -280,6 +280,25 @@ try:
         expect(admin_sql(f"SELECT has_function_privilege('authenticated', 'public.{fn}', 'EXECUTE')"), 't', 'authenticated')
     check('読めるのは事務・管理者だけ。30 日より前は出さないが消さない。表に直接は書けない', read_checks)
 
+    DELETE_MIG = 'supabase/migrations/20261221010000_leave_feed_delete.sql'
+    apply(DELETE_MIG)
+    apply(DELETE_MIG)
+
+    def delete_checks():
+        ids = admin_sql(f"SELECT string_agg(id::text, ',' ORDER BY id) FROM paid_leave_events WHERE request_id = {old}")
+        arr = f"ARRAY[{ids}]::bigint[]"
+        run(f"SELECT delete_paid_leave_events({arr})", OFFICE, fail='システム管理者だけ')
+        run(f"SELECT delete_paid_leave_events({arr})", ADMIN_A, fail='システム管理者だけ')
+        run(f"SELECT delete_paid_leave_events({arr})", TANAKA, fail='システム管理者だけ')
+        before = admin_sql("SELECT count(*) FROM paid_leave_events")
+        expect(run(f"SELECT delete_paid_leave_events({arr})", SYSADMIN), '2', 'system admin deletes')
+        expect(admin_sql("SELECT count(*) FROM paid_leave_events"), str(int(before) - 2), 'only those')
+        expect(admin_sql(f"SELECT count(*) FROM paid_leave_requests WHERE id = {old}"), '1', 'request kept')
+        expect(run("SELECT delete_paid_leave_events(NULL)", SYSADMIN), '0', 'empty')
+        fn = 'delete_paid_leave_events(bigint[])'
+        expect(admin_sql(f"SELECT has_function_privilege('anon', 'public.{fn}', 'EXECUTE')"), 'f', 'anon')
+    check('お知らせを消せるのはシステム管理者だけ（管理者・事務は断る）。申請そのものは残る', delete_checks)
+
     print(f'{len(passed)} checks passed')
 finally:
     raw(f'DROP DATABASE IF EXISTS {database} WITH (FORCE)', db='postgres')

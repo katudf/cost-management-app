@@ -58,6 +58,7 @@ export const groupLeaveFeed = (rows) => {
             to: rows[rows.length - 1].leave_date,
             part: rows.length === 1 ? first.part : LEAVE_PART.FULL,
             deciderName: latest.decided_by_name || null,
+            eventIds: item.rows.map(r => r.id),
         };
     }).sort((a, b) => Date.parse(b.occurredAt) - Date.parse(a.occurredAt) || (a.from < b.from ? -1 : 1));
 };
