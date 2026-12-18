@@ -3701,6 +3701,17 @@ export type Database = {
           worker_id: number
         }[]
       }
+      get_paid_leave_form_data: {
+        Args: { p_request_ids: number[] }
+        Returns: {
+          decided_by_name: string
+          department_id: number
+          request_id: number
+          step: number
+          worker_id: number
+          worker_name: string
+        }[]
+      }
       get_paid_leave_obligations: {
         Args: { p_on?: string }
         Returns: {

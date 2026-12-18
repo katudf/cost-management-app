@@ -1,8 +1,9 @@
-import { useState, useEffect, useMemo, useCallback } from 'react';
+import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { supabase } from '../lib/supabase';
 import { fetchAllPages } from '../lib/fetchAllPages';
 import { PAID_LEAVE_REQUEST_STATUS } from '../utils/constants';
 import { buildPendingLeaveLookup } from '../utils/paidLeaveUtils';
+import { readLeaveNoticeSeenAt, writeLeaveNoticeSeenAt, unseenLeaveResults, summarizeLeaveNotices, latestDecidedAt } from '../utils/leaveNoticeUtils';
 
 /**
  * 有給管理のデータアクセス（docs/specs/paid-leave.md §4.6）。
@@ -97,7 +98,7 @@ export async function countAssignmentPaidLeaveDays(workerId, from, to) {
 // ---------- 申請と承認（第 2 段階） ----------
 
 const REQUEST_COLUMNS = 'id, worker_id, leave_date, part, days, source, status, current_step, assignment_id, '
-    + 'insufficient_balance, reason, cancel_reason, requested_by_name, group_id, created_at, decided_at, '
+    + 'insufficient_balance, reason, cancel_reason, requested_by_name, group_id, created_at, decided_at, cancelled_by, ended_by_removal, '
     + 'paid_leave_request_steps(step, approver_worker_id, decision, decided_by_worker_id, decided_at, comment)';
 
 const sortSteps = (rows) => (rows || []).map(r => ({
@@ -115,7 +116,7 @@ export async function fetchMyEmployeeId() {
 /**
  * 有給の申請（承認の流れつき）。RLS で、事務・管理者は全員、ほかは自分と自分が承認者の申請だけが返る。
  * 取得の上限（1000 行）を超えても管理簿などで抜けないよう、ページを分けて全件取る（並びは一意: 取得日・id）
- * @param {{ workerId?: number, from?: string, to?: string, statuses?: string[], groupId?: string }} [filter]
+ * @param {{ workerId?: number, from?: string, to?: string, statuses?: string[], groupId?: string, decidedAfter?: string }} [filter]
  */
 export async function fetchPaidLeaveRequests(filter = {}) {
     const { data, error } = await fetchAllPages(() => {
@@ -125,6 +126,7 @@ export async function fetchPaidLeaveRequests(filter = {}) {
         if (filter.to) query = query.lte('leave_date', filter.to);
         if (filter.statuses?.length) query = query.in('status', filter.statuses);
         if (filter.groupId) query = query.eq('group_id', filter.groupId);
+        if (filter.decidedAfter) query = query.gt('decided_at', filter.decidedAfter);
         return query;
     });
     if (error) throw error;
@@ -167,6 +169,17 @@ export async function decidePaidLeaveGroup(groupId, decision, comment) {
     const { data, error } = await supabase.rpc('decide_paid_leave_group', { p_group_id: groupId, p_decision: decision, p_comment: comment || null });
     if (error) throw error;
     return data;
+}
+
+/**
+ * 申請書（§13）に載せる申請者の所属と、段ごとに決めた人の名前。事務・管理者はどの申請も、ほかの人は自分の申請だけ返る。
+ * @param {number[]} requestIds
+ * @returns {Promise<Array<{ request_id: number, worker_id: number, worker_name: string, department_id: number|null, step: number, decided_by_name: string|null }>>}
+ */
+export async function fetchPaidLeaveFormData(requestIds) {
+    const { data, error } = await supabase.rpc('get_paid_leave_form_data', { p_request_ids: requestIds });
+    if (error) throw error;
+    return data || [];
 }
 
 /** 承認待ちの取り下げ（本人） */
@@ -257,4 +270,71 @@ export function usePaidLeaveAlerts({ enabled = true, includeObligations = false 
         return () => clearInterval(timer);
     }, [reload, enabled]);
     return { ...state, reload };
+}
+
+/**
+ * 「休み」の入り口に付ける目印（docs/specs/paid-leave.md §14）。承認のお願いと、まだ見ていない承認の結果を数える。
+ * 5 分おき・画面に戻ったとき・reload() で取り直す。markSeen() で結果を見たことにする（休みの画面を開いたとき）。
+ * 社員でないログイン（共有の端末など）では何も出さない。読めなくても画面は止めない。
+ * @param {{ enabled?: boolean }} [options]
+ */
+export function useLeaveNotices({ enabled = true } = {}) {
+    const [state, setState] = useState({ employeeId: null, queue: [], results: [] });
+    // 最後に数えた社員と結果（markSeen はここから見たことにする時刻を決める）
+    const latestRef = useRef({ employeeId: null, results: [] });
+    // 社員が分かる前に休みの画面を開いた（読み込みが終わったら、そのとき数えた結果を見たことにする）
+    const seenPendingRef = useRef(false);
+
+    const reload = useCallback(async () => {
+        if (!enabled) return;
+        try {
+            const [employeeId, queue, { data: auth }] = await Promise.all([
+                fetchMyEmployeeId(),
+                fetchPaidLeaveApprovalQueue(),
+                supabase.auth.getUser(),
+            ]);
+            let results = [];
+            if (employeeId) {
+                const rows = await fetchPaidLeaveRequests({ workerId: employeeId, decidedAfter: readLeaveNoticeSeenAt(employeeId) });
+                if (seenPendingRef.current) {
+                    seenPendingRef.current = false;
+                    writeLeaveNoticeSeenAt(employeeId, latestDecidedAt(unseenLeaveResults(rows, readLeaveNoticeSeenAt(employeeId), auth?.user?.id ?? null)));
+                }
+                // 取っているあいだに markSeen されていても戻らないよう、見た時刻は取り終えてから読み直して数える
+                results = unseenLeaveResults(rows, readLeaveNoticeSeenAt(employeeId), auth?.user?.id ?? null);
+            }
+            latestRef.current = { employeeId, results };
+            setState({ employeeId, queue, results });
+        } catch (error) {
+            console.error('休みの目印の取得エラー:', error);
+        }
+    }, [enabled]);
+    useEffect(() => {
+        if (!enabled) {
+            latestRef.current = { employeeId: null, results: [] };
+            setState({ employeeId: null, queue: [], results: [] });
+            return undefined;
+        }
+        reload();
+        const timer = setInterval(reload, ALERT_REFRESH_MS);
+        const onVisible = () => { if (document.visibilityState === 'visible') reload(); };
+        document.addEventListener('visibilitychange', onVisible);
+        return () => {
+            clearInterval(timer);
+            document.removeEventListener('visibilitychange', onVisible);
+        };
+    }, [reload, enabled]);
+    const markSeen = useCallback(() => {
+        const { employeeId, results } = latestRef.current;
+        if (!employeeId) {
+            // まだ読み込み中。終わったら、そのとき数えた結果を見たことにする
+            seenPendingRef.current = true;
+            return;
+        }
+        writeLeaveNoticeSeenAt(employeeId, latestDecidedAt(results));
+        latestRef.current = { employeeId, results: [] };
+        setState(prev => ({ ...prev, results: [] }));
+    }, []);
+    const summary = useMemo(() => summarizeLeaveNotices(state), [state]);
+    return { ...summary, reload, markSeen };
 }

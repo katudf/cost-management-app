@@ -64,6 +64,7 @@ import { selectableWorkersOf, assignmentWorkersOf, chooseStaffWorker, freshWorke
 import { getSubmitStatus, submitTargetKey, latestUpdatedAt, undeliveredReportsLabel } from './utils/workerSubmitStatus';
 import SubmitStatusBadge from './components/worker/SubmitStatusBadge';
 import OfflineBanner from './components/worker/OfflineBanner';
+import { useLeaveNotices } from './hooks/usePaidLeave';
 
 // 現場一覧の先頭に出す社内業務用の共通現場
 const COMPANY_TASK_PROJECT_NAME = '【会社】社内業務・雑務';
@@ -173,6 +174,8 @@ const WorkerApp = () => {
     const [draftQueue, setDraftQueue] = useState([]);
     const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
     const [isOnline, setIsOnline] = useState(navigator.onLine);
+    // 「休み」に付ける目印（承認のお願い・承認の結果。docs/specs/paid-leave.md §14）。ログインしている社員本人の分
+    const leaveNotices = useLeaveNotices({ enabled: isOnline && !!authUserId });
     const [isSyncingQueue, setIsSyncingQueue] = useState(false);
     // 下書き復元の世代番号。読み込み開始後に復元された場合は、その読み込み結果で入力内容を上書きしない。
     const restoreSeqRef = useRef(0);
@@ -1901,17 +1904,31 @@ const WorkerApp = () => {
                             <AlertCircle size={14} aria-hidden="true" /> {notifiableDraftQueue.length}
                         </div>
                     )}
-                    {isOnline && (
-                        <button
-                            onClick={() => setLeaveDialog({ date: null })}
-                            aria-label="休み（有給・振休）"
-                            title="休み（有給・振休）"
-                            className="flex items-center justify-center gap-1 bg-blue-700 hover:bg-blue-800 w-10 h-10 sm:w-auto sm:h-auto sm:px-3 sm:py-1.5 rounded-lg text-sm font-bold transition shrink-0"
-                        >
-                            <CalendarCheck size={18} />
-                            <span className="hidden sm:inline">休み</span>
-                        </button>
-                    )}
+                    {isOnline && (() => {
+                        // 代理入力中は代理先の休みを開くので、自分あての目印は出さない
+                        const notice = !isProxyMode && leaveNotices.total > 0 ? leaveNotices : null;
+                        const label = notice ? `休み（有給・振休）: ${notice.label}` : '休み（有給・振休）';
+                        return (
+                            <button
+                                onClick={() => {
+                                    if (!isProxyMode) leaveNotices.markSeen();
+                                    setLeaveDialog({ date: null });
+                                }}
+                                aria-label={label}
+                                title={label}
+                                className="relative flex items-center justify-center gap-1 bg-blue-700 hover:bg-blue-800 w-10 h-10 sm:w-auto sm:h-auto sm:px-3 sm:py-1.5 rounded-lg text-sm font-bold transition shrink-0"
+                            >
+                                <CalendarCheck size={18} />
+                                <span className="hidden sm:inline">休み</span>
+                                {notice && (
+                                    <span aria-hidden="true"
+                                        className="absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] px-1 flex items-center justify-center rounded-full bg-red-500 text-white text-[10px] font-bold leading-none ring-2 ring-blue-600">
+                                        {notice.total}
+                                    </span>
+                                )}
+                            </button>
+                        );
+                    })()}
                     {isPersonalWorker && (
                         <button
                             onClick={() => setShowPasswordChange(true)}
@@ -2728,7 +2745,10 @@ const WorkerApp = () => {
             {/* 「休み」画面。代理入力中は代理先の作業員の休みを開き、その人の分として入れる（§11 G3） */}
             {leaveDialog && (
                 <MyLeaveDialog
-                    onClose={() => setLeaveDialog(null)}
+                    onClose={() => {
+                        setLeaveDialog(null);
+                        leaveNotices.reload();
+                    }}
                     worker={loggedInWorker}
                     proxy={isProxyMode}
                     unrestricted={isStaff}

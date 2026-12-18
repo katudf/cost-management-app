@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
-import { CalendarCheck, ListChecks, Gift, Import, Loader2, ChevronRight, ChevronDown, ChevronUp, X, Plus, Calculator, AlertTriangle, Inbox, Trash2, BookOpen } from 'lucide-react';
+import { CalendarCheck, ListChecks, Gift, Import, Loader2, ChevronRight, ChevronDown, ChevronUp, FileText, X, Plus, Calculator, AlertTriangle, Inbox, Trash2, BookOpen } from 'lucide-react';
 import { useToast } from '../Toast';
 import { useConfirm } from '../ConfirmProvider';
 import {
@@ -21,6 +21,10 @@ import {
     requestOriginText, groupEntries, summarizeLeaveGroup, formatGroupCounts, formatLeaveRange, groupAvailableDays,
 } from '../../utils/leaveScreenUtils';
 import { askGroupDecision, groupDecisionMessage } from '../paidLeave/leaveGroupDecision';
+import LeaveFormDialog from '../paidLeave/LeaveFormDialog';
+import { exportLeaveForms } from '../paidLeave/leaveFormExport';
+import { isLeaveFormPrintable, leaveFormUnitOf, leaveFormUnits } from '../../utils/paidLeaveFormUtils';
+import { openPdfPreviewWindow, showPdfPreviewError } from '../../utils/pdfPreviewWindow';
 import { fetchDepartments } from '../../hooks/useOrganization';
 import PaidLeaveLedger from '../paidLeave/PaidLeaveLedger';
 
@@ -750,6 +754,9 @@ const RequestsPanel = ({ employees, today, onChanged }) => {
     const [busy, setBusy] = useState(false);
     // 開いているまとまり（期間でまとめて入れた有給。§12 C9）
     const [openGroups, setOpenGroups] = useState(() => new Set());
+    // 申請書（§13）: 1 枚出す前の画面と、まとめて出している最中
+    const [formUnit, setFormUnit] = useState(null);
+    const [isExporting, setIsExporting] = useState(false);
     const names = useMemo(() => new Map(employees.map(w => [w.id, w.name])), [employees]);
     const toggleGroup = (key) => setOpenGroups(prev => {
         const next = new Set(prev);
@@ -842,6 +849,30 @@ const RequestsPanel = ({ employees, today, onChanged }) => {
     const shown = requests.filter(r => !statusFilter || r.status === statusFilter);
     const queueEntries = groupEntries(queue, q => q.group_id || null, q => `request-${q.request_id}`);
     const shownEntries = groupEntries(shown, r => r.group_id || null, r => `request-${r.id}`);
+    // 表示中の申請の申請書（まとまりは、表示中に 1 日でもあれば全部の日で 1 枚。R4）
+    const shownUnits = leaveFormUnits(requests.filter(r => shown.some(s => s.id === r.id || (s.group_id && s.group_id === r.group_id))));
+
+    const handleExportAll = async () => {
+        if (isExporting || shownUnits.length === 0) return;
+        setIsExporting(true);
+        const previewWindow = openPdfPreviewWindow('申請書を生成中...');
+        try {
+            await exportLeaveForms(shownUnits, {}, previewWindow);
+        } catch (error) {
+            console.error('申請書の出力エラー:', error);
+            showPdfPreviewError(previewWindow, error?.message || '');
+            showToast(error?.message || '申請書を出せませんでした', 'error');
+        } finally {
+            setIsExporting(false);
+        }
+    };
+
+    const printButton = (request) => (
+        <button type="button" onClick={() => setFormUnit(leaveFormUnitOf(request, requests))} title="申請書を出す"
+            className="px-2 py-1 rounded-md text-xs font-bold border border-blue-200 text-blue-700 flex items-center gap-1">
+            <FileText size={14} aria-hidden="true" /> 申請書
+        </button>
+    );
 
     const renderQueueItem = (item) => (
         <li key={item.request_id} className="bg-white border border-amber-200 rounded-lg px-3 py-2 flex flex-wrap items-center gap-2 text-sm">
@@ -860,7 +891,7 @@ const RequestsPanel = ({ employees, today, onChanged }) => {
         </li>
     );
 
-    const renderRequest = (r) => (
+    const renderRequest = (r, inGroup = false) => (
         <li key={r.id} className="px-4 py-2.5 flex flex-wrap items-center gap-2 text-sm">
             <span className="font-bold text-slate-800 min-w-[7rem]">{names.get(r.worker_id) || `#${r.worker_id}`}</span>
             <span className="font-bold text-slate-700">{r.leave_date}（{LEAVE_PART_LABEL[r.part]}）</span>
@@ -868,12 +899,15 @@ const RequestsPanel = ({ employees, today, onChanged }) => {
             <span className="text-xs text-slate-400">{requestOriginText(r)}</span>
             {r.insufficient_balance && <span className="text-xs font-bold text-red-600">残日数不足で申請</span>}
             {r.status === PAID_LEAVE_REQUEST_STATUS.PENDING && <span className="text-xs text-amber-700">{describeApprovalProgress(r, names)}</span>}
-            {r.status === PAID_LEAVE_REQUEST_STATUS.APPROVED && (
-                <button type="button" disabled={busy} onClick={() => handleCancel(r)}
-                    className="ml-auto px-2 py-1 rounded-md text-xs font-bold border border-red-200 text-red-600 disabled:opacity-50">
-                    取り消す
-                </button>
-            )}
+            <div className="ml-auto flex gap-2">
+                {!inGroup && isLeaveFormPrintable(r) && printButton(r)}
+                {r.status === PAID_LEAVE_REQUEST_STATUS.APPROVED && (
+                    <button type="button" disabled={busy} onClick={() => handleCancel(r)}
+                        className="px-2 py-1 rounded-md text-xs font-bold border border-red-200 text-red-600 disabled:opacity-50">
+                        取り消す
+                    </button>
+                )}
+            </div>
         </li>
     );
 
@@ -890,6 +924,7 @@ const RequestsPanel = ({ employees, today, onChanged }) => {
 
     return (
         <div className="space-y-4">
+            {formUnit && <LeaveFormDialog unit={formUnit} onClose={() => setFormUnit(null)} />}
             {queue.length > 0 && (
                 <div className="bg-amber-50 rounded-xl border border-amber-200 p-4">
                     <h4 className="font-bold text-amber-900 mb-1">承認者のいない承認待ち（{queueEntries.length}件）</h4>
@@ -935,6 +970,11 @@ const RequestsPanel = ({ employees, today, onChanged }) => {
                         {Object.values(PAID_LEAVE_REQUEST_STATUS).map(s => <option key={s} value={s}>{PAID_LEAVE_REQUEST_STATUS_LABEL[s]}</option>)}
                     </select>
                     <span className="text-xs text-slate-400">取得日が {addDays(today, -400)} 以後の申請</span>
+                    <button type="button" onClick={handleExportAll} disabled={isExporting || shownUnits.length === 0}
+                        className="ml-auto px-3 py-1.5 rounded-lg text-sm font-bold border border-blue-200 text-blue-700 disabled:opacity-50 flex items-center gap-1">
+                        {isExporting ? <Loader2 className="w-4 h-4 animate-spin" /> : <FileText size={16} aria-hidden="true" />}
+                        表示中の申請書をまとめて出す（{shownUnits.length} 枚）
+                    </button>
                 </div>
                 {shown.length === 0 ? (
                     <p className="px-4 py-8 text-center text-slate-400 font-bold">該当する申請はありません</p>
@@ -942,6 +982,7 @@ const RequestsPanel = ({ employees, today, onChanged }) => {
                     <ul className="divide-y divide-slate-100">
                         {shownEntries.map(entry => {
                             if (entry.type === 'item') return renderRequest(entry.item);
+                            const printable = entry.items.find(isLeaveFormPrintable);
                             // 取得日の新しい順に並んでいるので、見出しは古い日から新しい日へ
                             const items = [...entry.items].sort((a, b) => (a.leave_date < b.leave_date ? -1 : 1));
                             const summary = summarizeLeaveGroup(items, r => r.leave_date, r => r.status, r => r.days);
@@ -954,9 +995,9 @@ const RequestsPanel = ({ employees, today, onChanged }) => {
                                         <span className="font-bold text-slate-700">有給 {formatDays(summary.days)} 日</span>
                                         <span className="text-xs font-bold text-slate-500">{formatGroupCounts(summary.counts, PAID_LEAVE_REQUEST_STATUS_LABEL)}</span>
                                         <span className="text-xs text-slate-400">{requestOriginText(first)}・期間でまとめて申請</span>
-                                        <div className="ml-auto">{groupToggle(entry.key)}</div>
+                                        <div className="ml-auto flex gap-2">{printable && printButton(printable)}{groupToggle(entry.key)}</div>
                                     </div>
-                                    {openGroups.has(entry.key) && <ul className="mt-2 border-t border-slate-100 divide-y divide-slate-100">{items.map(renderRequest)}</ul>}
+                                    {openGroups.has(entry.key) && <ul className="mt-2 border-t border-slate-100 divide-y divide-slate-100">{items.map(r => renderRequest(r, true))}</ul>}
                                 </li>
                             );
                         })}
