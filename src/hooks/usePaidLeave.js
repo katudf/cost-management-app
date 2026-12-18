@@ -4,6 +4,7 @@ import { fetchAllPages } from '../lib/fetchAllPages';
 import { PAID_LEAVE_REQUEST_STATUS } from '../utils/constants';
 import { buildPendingLeaveLookup } from '../utils/paidLeaveUtils';
 import { readLeaveNoticeSeenAt, writeLeaveNoticeSeenAt, unseenLeaveResults, summarizeLeaveNotices, latestDecidedAt } from '../utils/leaveNoticeUtils';
+import { groupLeaveFeed, readLeaveFeedSeenAt, writeLeaveFeedSeenAt, latestLeaveFeedAt, LEAVE_FEED_DAYS } from '../utils/leaveFeedUtils';
 
 /**
  * 有給管理のデータアクセス（docs/specs/paid-leave.md §4.6）。
@@ -337,4 +338,54 @@ export function useLeaveNotices({ enabled = true } = {}) {
     }, []);
     const summary = useMemo(() => summarizeLeaveNotices(state), [state]);
     return { ...summary, reload, markSeen };
+}
+
+/** トップ画面の「お知らせ」の出来事（最近 days 日。事務・管理者だけ読める。§15） */
+export async function fetchPaidLeaveFeed(days = LEAVE_FEED_DAYS) {
+    const { data, error } = await supabase.rpc('get_paid_leave_feed', { p_days: days });
+    if (error) throw error;
+    return data || [];
+}
+
+/** お知らせの出来事を消す（システム管理者だけ。申請そのものは変えない。§15 T8）。消した件数を返す */
+export async function deletePaidLeaveEvents(eventIds) {
+    const { data, error } = await supabase.rpc('delete_paid_leave_events', { p_ids: eventIds });
+    if (error) throw error;
+    return data ?? 0;
+}
+
+/**
+ * トップ画面の「お知らせ」（docs/specs/paid-leave.md §15）。開いたとき・5 分おき・画面に戻ったときに取り直す（T7）。
+ * 「新」の基準は、開いた時点で残っていた「前回見た時刻」（開いているあいだは変えない）。
+ * 取るたびに、取った出来事のうち最も新しい時刻を「見た時刻」として残す（次に開いたときの基準。T5）。
+ * 読めなくても画面は止めない（欄を出さないだけ）。
+ * @param {{ userKey: string|number|null }} options ログインしている人ごと（見た時刻を分ける）
+ */
+export function useLeaveFeed({ userKey }) {
+    const [items, setItems] = useState([]);
+    const [seenAt, setSeenAt] = useState(() => readLeaveFeedSeenAt(userKey));
+    useEffect(() => { setSeenAt(readLeaveFeedSeenAt(userKey)); }, [userKey]);
+
+    const reload = useCallback(async () => {
+        try {
+            const next = groupLeaveFeed(await fetchPaidLeaveFeed(LEAVE_FEED_DAYS));
+            setItems(next);
+            const latest = latestLeaveFeedAt(next);
+            const saved = readLeaveFeedSeenAt(userKey);
+            if (latest && (!saved || Date.parse(latest) > Date.parse(saved))) writeLeaveFeedSeenAt(userKey, latest);
+        } catch (error) {
+            console.error('お知らせの取得エラー:', error);
+        }
+    }, [userKey]);
+    useEffect(() => {
+        reload();
+        const timer = setInterval(reload, ALERT_REFRESH_MS);
+        const onVisible = () => { if (document.visibilityState === 'visible') reload(); };
+        document.addEventListener('visibilitychange', onVisible);
+        return () => {
+            clearInterval(timer);
+            document.removeEventListener('visibilitychange', onVisible);
+        };
+    }, [reload]);
+    return { items, seenAt, reload };
 }

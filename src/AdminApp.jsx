@@ -41,6 +41,7 @@ import InputTab from './components/tabs/InputTab';
 import PaidLeaveTab from './components/tabs/PaidLeaveTab';
 import EmployeesSection, { EMPLOYEES_SUB_TAB, EMPLOYEES_SUB_TAB_KEYS } from './components/tabs/EmployeesSection';
 import MyLeaveDialog from './components/paidLeave/MyLeaveDialog';
+import LeaveFeedPanel from './components/home/LeaveFeedPanel';
 import { isLeaveUnrestrictedRole } from './utils/leaveScreenUtils';
 import { usePaidLeaveAlerts, useLeaveNotices } from './hooks/usePaidLeave';
 import { collectObligationAlerts } from './utils/paidLeaveUtils';
@@ -88,6 +89,8 @@ const App = () => {
         const sub = ADMIN_TAB_ALIASES[params.get('tab')]?.sub ?? params.get('sub');
         return initialTab === 'workers' && EMPLOYEES_SUB_TAB_KEYS.includes(sub) ? sub : EMPLOYEES_SUB_TAB.LIST;
     });
+    // トップ画面の「お知らせ」から有給タブの「申請」を開く（有給タブが受け取ったら戻す。§15 T5）
+    const [openPaidLeaveRequests, setOpenPaidLeaveRequests] = useState(false);
     const [activeTab, setActiveTab] = useState(initialTab ?? 'dashboard');
     // ログイン直後はトップページ（タイル画面）を表示し、タイル選択で各タブへ入る。
     // ヘッダーのロゴ／システム名クリックでトップページへ戻る。
@@ -351,6 +354,17 @@ const App = () => {
         markLeaveNoticesSeen();
         setShowMyPaidLeave(true);
     }, [markLeaveNoticesSeen]);
+    // トップ画面からタブへ移る。subTab は設定・従業員の中のタブ。paidLeaveRequests で有給タブの「申請」を開く
+    const navigateFromHome = (key, options) => {
+        setActiveTab(key);
+        if (key === 'estimate') setEstimateEditId(undefined);
+        if (key === 'settings') setSettingsSubTab(options?.subTab ?? null);
+        if (key === 'workers') {
+            setWorkersSubTab(options?.subTab ?? EMPLOYEES_SUB_TAB.LIST);
+            setOpenPaidLeaveRequests(!!options?.paidLeaveRequests);
+        }
+        setShowHome(false);
+    };
     const paidLeaveAlert = useMemo(() => {
         const names = new Map(employeeWorkers.map(w => [w.id, w.name]));
         return {
@@ -674,13 +688,14 @@ const App = () => {
                     certAlertDays={CERT_EXPIRY_WARNING_DAYS}
                     paidLeaveAlert={paidLeaveAlert}
                     onOpenMyPaidLeave={openMyPaidLeave}
-                    onNavigate={(key, options) => {
-                        setActiveTab(key);
-                        if (key === 'estimate') setEstimateEditId(undefined);
-                        if (key === 'settings') setSettingsSubTab(options?.subTab ?? null);
-                        if (key === 'workers') setWorkersSubTab(options?.subTab ?? EMPLOYEES_SUB_TAB.LIST);
-                        setShowHome(false);
-                    }}
+                    onNavigate={navigateFromHome}
+                    feed={(
+                        <LeaveFeedPanel
+                            userKey={currentStaff?.id ?? null}
+                            canDelete={isSystemAdminRole(currentStaff?.role)}
+                            onOpen={() => navigateFromHome('workers', { subTab: EMPLOYEES_SUB_TAB.PAID_LEAVE, paidLeaveRequests: true })}
+                        />
+                    )}
                 />
                 {showMyPaidLeave && <MyLeaveDialog onClose={closeMyPaidLeave} unrestricted={isLeaveUnrestrictedRole(currentStaff?.role)} />}
             </>
@@ -1128,7 +1143,8 @@ const App = () => {
                     {activeTab === 'workers' && (
                         <EmployeesSection subTab={workersSubTab} onSubTabChange={setWorkersSubTab}>
                             {workersSubTab === EMPLOYEES_SUB_TAB.PAID_LEAVE ? (
-                                <PaidLeaveTab workers={employeeWorkers} />
+                                <PaidLeaveTab workers={employeeWorkers} openRequests={openPaidLeaveRequests}
+                                    onOpenedRequests={() => setOpenPaidLeaveRequests(false)} />
                             ) : (
                                 <WorkersTab
                                     isLoading={isLoading}

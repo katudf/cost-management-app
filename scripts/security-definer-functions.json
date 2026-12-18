@@ -41,6 +41,7 @@
     "_paid_leave_on_assignment_added",
     "_paid_leave_on_assignment_removed",
     "_paid_leave_requests_set_requester_name",
+    "_paid_leave_requests_log_event",
     "_paid_leave_requests_notify",
     "_paid_leave_steps_notify",
     "_project_label",
@@ -163,6 +164,7 @@
     "_leave_target_worker",
     "save_worker_leave_range",
     "decide_paid_leave_group",
+    "delete_paid_leave_events",
     "cancel_paid_leave_group",
     "get_paid_leave_form_data"
   ],
