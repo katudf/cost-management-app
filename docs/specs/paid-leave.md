@@ -574,7 +574,7 @@ DB の変更はない（今ある付与・修正・残日数・承認済みの�
 
 実装: `src/utils/leaveNoticeUtils.js`（判定。テストは `leaveNoticeUtils.test.js`）、`useLeaveNotices`（`src/hooks/usePaidLeave.js`）、`WorkerApp.jsx`・`AdminApp.jsx` のヘッダーのボタン。管理者画面の「自分の休み」の承認待ちの数字は、このとき目印に置き換えた（承認待ちと結果の合計）。
 
-## 15. トップ画面の「お知らせ」（2026-12-18、/grill-me で決定。ブランチ `feat/leave-feed` に実装。DB は 2026-12-18 に本番に適用済み）
+## 15. トップ画面の「お知らせ」（2026-12-18、/grill-me で決定。ブランチ `feat/leave-feed` に実装。DB は 2026-12-18 に本番に適用済み、2026-12-18 に main にマージ済み）
 
 管理者画面のトップ（`HomeLanding`）に、有給の申請の出来事を流す「お知らせ」の欄を置く。見えるのはトップ画面に入れる人全員（管理者・システム管理者・事務。この 3 つはもともと全員の有給の申請を読める）。
 
