@@ -1136,6 +1136,7 @@ const App = () => {
                                     isSystemAdmin={isSystemAdminRole(currentStaff?.role)}
                                     markWorkerLoginLinked={workerOps.markWorkerLoginLinked}
                                     toggleWorkerAssignmentVisibility={workerOps.toggleWorkerAssignmentVisibility}
+                                    toggleWorkerDailyReportExclusion={workerOps.toggleWorkerDailyReportExclusion}
                                     showToast={showToast}
                                 />
                             )}

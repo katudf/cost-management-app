@@ -2721,6 +2721,7 @@ export type Database = {
           department_id: number | null
           display_order: number | null
           employment_type: string | null
+          exclude_from_daily_report: boolean
           hireDate: string | null
           id: number
           kana: string | null
@@ -2748,6 +2749,7 @@ export type Database = {
           department_id?: number | null
           display_order?: number | null
           employment_type?: string | null
+          exclude_from_daily_report?: boolean
           hireDate?: string | null
           id?: number
           kana?: string | null
@@ -2774,6 +2776,7 @@ export type Database = {
           department_id?: number | null
           display_order?: number | null
           employment_type?: string | null
+          exclude_from_daily_report?: boolean
           hireDate?: string | null
           id?: number
           kana?: string | null
@@ -3134,6 +3137,7 @@ export type Database = {
           department_id: number | null
           display_order: number | null
           employment_type: string | null
+          exclude_from_daily_report: boolean
           hireDate: string | null
           id: number
           kana: string | null
@@ -3484,6 +3488,7 @@ export type Database = {
           department_id: number | null
           display_order: number | null
           employment_type: string | null
+          exclude_from_daily_report: boolean
           hireDate: string | null
           id: number
           kana: string | null
@@ -3538,6 +3543,7 @@ export type Database = {
           department_id: number | null
           display_order: number | null
           employment_type: string | null
+          exclude_from_daily_report: boolean
           hireDate: string | null
           id: number
           kana: string | null
@@ -3578,6 +3584,7 @@ export type Database = {
           department_id: number | null
           display_order: number | null
           employment_type: string | null
+          exclude_from_daily_report: boolean
           hireDate: string | null
           id: number
           kana: string | null

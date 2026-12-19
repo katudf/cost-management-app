@@ -91,6 +91,14 @@ describe('buildUnsubmittedList', () => {
         expect(list).toEqual([]);
     });
 
+    it('「日報を出さない」印の人は配置されていても対象外', () => {
+        const list = buildUnsubmittedList(base({
+            workers: [{ id: 7, name: '役員', worker_type: WORKER_TYPE.MANAGER, exclude_from_daily_report: true, resignation_date: null }],
+            assignments: [{ workerId: 7, projectId: 10, date: '2026-12-09' }],
+        }));
+        expect(list).toEqual([]);
+    });
+
     it('現場に配置されて日報が無い作業員を未提出にする', () => {
         const list = buildUnsubmittedList(base({
             assignments: [

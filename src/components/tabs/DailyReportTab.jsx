@@ -10,17 +10,25 @@ const DailyReportTab = ({
     setExportModalWorker,
 }) => {
     const [showResigned, setShowResigned] = useState(false);
+    const [showExcluded, setShowExcluded] = useState(false);
     const [checkedWorkers, setCheckedWorkers] = useState({});
+
+    const excludedCount = useMemo(
+        () => (workers || []).filter(w => w.exclude_from_daily_report && (showResigned || !w.resignation_date)).length,
+        [workers, showResigned]
+    );
 
     // 従業員マスターに登録されている従業員すべてを対象にする。
     // 作業実績の有無にかかわらず一覧へ表示し、実績データがあればマージする。
+    // 「日報を出さない」印の人（役員など）は、切り替えで表示するまで一覧・全選択の対象にしない。
     const filteredSummaryData = useMemo(() => {
         const summaryByName = new Map((workerSummaryData || []).map(d => [d.name, d]));
 
         return (workers || [])
             .filter(w => showResigned || !w.resignation_date)
+            .filter(w => showExcluded || !w.exclude_from_daily_report)
             .map(w => summaryByName.get(w.name) || { name: w.name, totalHours: 0, projects: [] });
-    }, [workerSummaryData, workers, showResigned]);
+    }, [workerSummaryData, workers, showResigned, showExcluded]);
 
     const allChecked = filteredSummaryData.length > 0 && filteredSummaryData.every(d => checkedWorkers[d.name]);
     const checkedCount = filteredSummaryData.filter(d => checkedWorkers[d.name]).length;
@@ -52,6 +60,20 @@ const DailyReportTab = ({
                     <FileText className="text-blue-600" /> 従業員別 日報出力
                 </h2>
                 <div className="flex items-center gap-3">
+                    {excludedCount > 0 && (
+                        <label
+                            className="flex items-center gap-2 cursor-pointer select-none bg-white px-3 py-2 rounded-lg border border-slate-200 shadow-sm"
+                            title="従業員画面で「日報を出さない」にした人も一覧に出します"
+                        >
+                            <input
+                                type="checkbox"
+                                checked={showExcluded}
+                                onChange={(e) => setShowExcluded(e.target.checked)}
+                                className="w-4 h-4 rounded accent-blue-600"
+                            />
+                            <span className="text-sm font-bold text-slate-600">日報を出さない人も表示（{excludedCount}名）</span>
+                        </label>
+                    )}
                     <button
                         onClick={handleBatchExport}
                         disabled={checkedCount === 0}
