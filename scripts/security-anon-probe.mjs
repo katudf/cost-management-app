@@ -81,6 +81,7 @@ const FORBIDDEN_READS = [
   { name: 'estimate_items', why: '見積明細' },
   { name: 'Customers', why: '顧客情報' },
   { name: 'PurchaseRecords', why: '仕入帳' },
+  { name: 'SupplierLedgerEntries', why: '仕入先台帳' },
   { name: 'departments', why: '部署・部署長（組織表）' },
   { name: 'organization_change_logs', why: '組織の変更の履歴' },
   { name: 'paid_leave_grants', why: '有給の付与' },

@@ -108,7 +108,8 @@ src/
 | `Customers` | 顧客情報 |
 | `office_staff` | 担当者（事務・営業） |
 | `system_settings` | システム設定（id=1 固定行） |
-| `PurchaseRecords` | 購買台帳・仕入帳 |
+| `SupplierLedgerEntries` | 仕入先台帳（仕入・支払。工事CDで現場に紐付く） |
+| `PurchaseRecords` | 旧仕入帳（閲覧のみ） |
 | `InventoryItems` / `Warehouses` | 資材在庫・保管場所 |
 | `workers_directory` | 作業員名簿ビュー（在庫アプリ等の参照用） |
 

@@ -112,7 +112,8 @@ AdminApp
 │   └── 下請け会社マスタ（SubcontractorMasterSection。現場ごとの契約は InputTab の SubcontractContractsPanel）
 ├── データベース (DatabaseTab)
 │   ├── 塗料データベース (PaintDatabaseTab)
-│   └── 仕入帳データベース (PurchaseLedgerTab。購入・外注費用の記録)
+│   ├── 仕入先台帳 (SupplierLedgerTab。元のシステムの仕入明細表・仕入先台帳を写したもの。docs/specs/supplier-ledger.md)
+│   └── 旧仕入帳（閲覧のみ） (PurchaseLedgerTab)
 └── 設定 (SystemSettingsTab)
     ├── 基本設定（人工単価）
     ├── 休日設定 (HolidayCalendar)
@@ -196,7 +197,8 @@ Supabase (PostgreSQL)
 ├── estimates              # 見積書ヘッダー（deleted_at によるソフト削除）
 ├── estimate_items         # 見積書明細
 │
-├── PurchaseRecords        # 購買台帳・仕入帳（project_id で現場に紐付け。NULL は未紐付け、現場を消すと NULL に戻る）
+├── SupplierLedgerEntries  # 仕入先台帳（仕入・支払の行。工事CD＝Projects.project_code の現場にトリガーで紐付く）
+├── PurchaseRecords        # 旧仕入帳（閲覧のみ。project_id で現場に紐付け。NULL は未紐付け、現場を消すと NULL に戻る）
 ├── InventoryItems         # 資材在庫マスタ
 ├── Warehouses             # 倉庫・保管場所
 ├── workers_directory      # 作業員名簿ビュー（在庫アプリ等の参照用）
@@ -543,7 +545,7 @@ window.addEventListener('beforeunload', (e) => {
   全体進捗   = Σ(進捗率 × 目標時間) ÷ Σ目標時間
 ```
 
-- 購買費（`PurchaseRecords`）は損益の計算に入れていない。
+- 購買費（仕入先台帳 `SupplierLedgerEntries`・旧仕入帳 `PurchaseRecords`）は損益の計算に入れていない。
 - 見積金額（`ProjectTasks.estimated_amount`）は管理シートに表示するだけで、損益の計算には使わない。
 - 明細（工種・日報）をまだ読み込んでいない現場は、損益を 0 ではなく「未集計」と表示する（`predictedProfitLoss: null`）。
 - 人工の表示は、実績は日報ごとの日付の季節で換算して足し、目標は日付を持たないので夏季（7.5時間）で換算する。

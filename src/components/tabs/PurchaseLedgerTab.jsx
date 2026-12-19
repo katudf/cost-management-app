@@ -38,6 +38,12 @@ const initialFormData = {
 /** 現場の選択肢の表示名（状態があれば添える） */
 const projectOptionLabel = (p) => `${p.name || '（名称未設定）'}${p.status ? `（${p.status}）` : ''}`;
 
+/**
+ * 旧仕入帳は閲覧のみ（2026-12 仕入先台帳 SupplierLedgerEntries に全件を取り込み直すため。
+ * DB の RLS も SELECT だけ: 20261224000000_supplier_ledger.sql）。登録・取込・編集・削除の操作は出さない
+ */
+const READ_ONLY = true;
+
 const PurchaseLedgerTab = () => {
     const { showToast } = useToast();
     // 一覧の取得・保持は usePurchaseLedger に集約（従来の data / isLoading と同じ役割）
@@ -773,10 +779,14 @@ const PurchaseLedgerTab = () => {
             <div className="p-4 border-b border-slate-200 bg-slate-50 flex flex-col md:flex-row md:items-center justify-between gap-4">
                 <div className="flex items-center gap-2">
                     <Database className="text-blue-600" />
-                    <h2 className="text-lg font-bold text-slate-800">仕入帳データ (DB)</h2>
+                    <h2 className="text-lg font-bold text-slate-800">旧仕入帳（閲覧のみ）</h2>
                     <span className="text-sm text-slate-500 bg-slate-200 px-2 py-0.5 rounded-full ml-2">
                         {filteredData.length.toLocaleString()} 件
                     </span>
+                    {READ_ONLY && (
+                        <span className="ml-2 text-xs text-slate-500">新しい仕入は「仕入先台帳」に入れてください</span>
+                    )}
+                    {!READ_ONLY && (<>
                     <button
                         onClick={() => setIsAddModalOpen(true)}
                         className="ml-4 bg-blue-600 hover:bg-blue-700 text-white px-3 py-1.5 rounded flex items-center gap-1 text-sm font-bold transition shadow-sm"
@@ -830,6 +840,7 @@ const PurchaseLedgerTab = () => {
                             選択した {selectedIds.size} 件を削除
                         </button>
                     )}
+                    </>)}
                 </div>
                 
                 <div className="flex items-center gap-2">
@@ -1006,6 +1017,7 @@ const PurchaseLedgerTab = () => {
                 <table className="w-full text-sm text-left">
                     <thead className="text-xs text-slate-600 bg-slate-100 uppercase sticky top-0 shadow-sm z-10">
                         <tr>
+                            {!READ_ONLY && (<>
                             <th className="px-3 py-3 font-bold whitespace-nowrap border-b border-slate-200 text-center w-10">
                                 <button
                                     type="button"
@@ -1023,6 +1035,7 @@ const PurchaseLedgerTab = () => {
                                 </button>
                             </th>
                             <th className="px-4 py-3 font-bold whitespace-nowrap border-b border-slate-200 text-center w-24">操作</th>
+                            </>)}
                             {headers.map((h, i) => {
                                 const active = sortConfig.key === h.key;
                                 const dir = active ? sortConfig.direction : null;
@@ -1053,7 +1066,7 @@ const PurchaseLedgerTab = () => {
                     <tbody>
                         {paginatedData.length === 0 ? (
                             <tr>
-                                <td colSpan={headers.length + 2} className="px-4 py-8 text-center text-slate-500 font-bold">
+                                <td colSpan={headers.length + (READ_ONLY ? 0 : 2)} className="px-4 py-8 text-center text-slate-500 font-bold">
                                     データがありません
                                 </td>
                             </tr>
@@ -1065,6 +1078,7 @@ const PurchaseLedgerTab = () => {
                                 const isChecked = selectedIds.has(row.id);
                                 return (
                                 <tr key={row.id} className={`border-b border-slate-100 transition-colors ${isEditing ? 'bg-blue-50/30' : isChecked ? 'bg-amber-50' : 'hover:bg-slate-50'}`}>
+                                    {!READ_ONLY && (<>
                                     <td className="px-3 py-2 whitespace-nowrap text-center">
                                         <input
                                             type="checkbox"
@@ -1095,6 +1109,7 @@ const PurchaseLedgerTab = () => {
                                             </div>
                                         )}
                                     </td>
+                                    </>)}
                                     {headers.map((h, i) => (
                                         <td key={i} className="px-4 py-2 text-slate-700 whitespace-nowrap">
                                             {isEditing && h.type === 'project' ? (

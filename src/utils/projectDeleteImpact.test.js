@@ -28,5 +28,7 @@ describe('buildProjectDeleteMessage', () => {
     it('紐付いた仕入は消えず、紐付けが外れることを示す（0 件なら出さない）', () => {
         expect(buildProjectDeleteMessage('現場A', { linked_purchase_records: 3 })).toContain('仕入 3 件は消えず');
         expect(buildProjectDeleteMessage('現場A', { linked_purchase_records: 0 })).not.toContain('仕入');
+        expect(buildProjectDeleteMessage('現場A', { linked_supplier_ledger_entries: 12 })).toContain('仕入先台帳の 12 行は消えず');
+        expect(buildProjectDeleteMessage('現場A', { linked_supplier_ledger_entries: 0 })).not.toContain('仕入先台帳');
     });
 });

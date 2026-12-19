@@ -254,6 +254,21 @@ export const DEFAULT_COLORS = [
     '#5DADE2'
 ];
 
+// === 仕入先台帳（SupplierLedgerEntries）の区分 ===
+// DB の CHECK 制約 supplier_ledger_entry_type_check（20261224000000_supplier_ledger.sql）と同じ値にすること
+export const SUPPLIER_LEDGER_ENTRY_TYPE = {
+    PURCHASE: '仕入',
+    TRANSFER: '振込',
+    CASH: '現金',
+    BILL: '手形',
+    OFFSET: '相殺',
+    DISCOUNT: '値引き',
+    OTHER: 'その他',
+};
+export const SUPPLIER_LEDGER_ENTRY_TYPE_LIST = Object.values(SUPPLIER_LEDGER_ENTRY_TYPE);
+// 要素（原文のまま持つので、ここは入力候補）
+export const SUPPLIER_LEDGER_COST_ELEMENT_LIST = ['材料費', '経費', '外注費', '塗料費用'];
+
 // === 配置表 スケジュール種別 ===
 // 有給・振休（半日を含む 6 種別）は作業員も日報画面から入力する（src/utils/leaveUtils.js）。
 // title は DB 関数 save_worker_day_leave / _leave_part と同じ文字列にすること。

@@ -1814,6 +1814,7 @@ export type Database = {
           isPaid: boolean | null
           name: string | null
           order: number
+          project_code: string | null
           short_name: string | null
           show_on_home: boolean | null
           site_address: string | null
@@ -1847,6 +1848,7 @@ export type Database = {
           isPaid?: boolean | null
           name?: string | null
           order: number
+          project_code: string | null
           short_name?: string | null
           show_on_home?: boolean | null
           site_address?: string | null
@@ -1879,6 +1881,7 @@ export type Database = {
           isPaid?: boolean | null
           name?: string | null
           order?: number
+          project_code?: string | null
           short_name?: string | null
           show_on_home?: boolean | null
           site_address?: string | null
@@ -2332,6 +2335,116 @@ export type Database = {
           standard_unit_price?: number
         }
         Relationships: []
+      }
+      SupplierLedgerEntries: {
+        Row: {
+          amount_excl_tax: number | null
+          amount_incl_tax: number | null
+          cost_element: string | null
+          created_at: string
+          entry_date: string
+          entry_type: string
+          id: number
+          item_name: string | null
+          note: string | null
+          paint_product_id: number | null
+          payment_amount: number | null
+          project_code: string | null
+          project_id: number | null
+          project_name: string | null
+          quantity: number | null
+          sort_order: number
+          source_balance: number | null
+          source_file: string | null
+          source_row: number | null
+          spec: string | null
+          supplier_code: string | null
+          supplier_name: string
+          tax_amount: number | null
+          unit: string | null
+          unit_price: number | null
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          amount_excl_tax?: number | null
+          amount_incl_tax?: number | null
+          cost_element?: string | null
+          created_at?: string
+          entry_date: string
+          entry_type?: string
+          id?: number
+          item_name?: string | null
+          note?: string | null
+          paint_product_id?: number | null
+          payment_amount?: number | null
+          project_code?: string | null
+          project_id?: number | null
+          project_name?: string | null
+          quantity?: number | null
+          sort_order?: number
+          source_balance?: number | null
+          source_file?: string | null
+          source_row?: number | null
+          spec?: string | null
+          supplier_code?: string | null
+          supplier_name: string
+          tax_amount?: number | null
+          unit?: string | null
+          unit_price?: number | null
+          updated_at?: string
+        }
+        Update: {
+          amount_excl_tax?: number | null
+          amount_incl_tax?: number | null
+          cost_element?: string | null
+          created_at?: string
+          entry_date?: string
+          entry_type?: string
+          id?: number
+          item_name?: string | null
+          note?: string | null
+          paint_product_id?: number | null
+          payment_amount?: number | null
+          project_code?: string | null
+          project_id?: number | null
+          project_name?: string | null
+          quantity?: number | null
+          sort_order?: number
+          source_balance?: number | null
+          source_file?: string | null
+          source_row?: number | null
+          spec?: string | null
+          supplier_code?: string | null
+          supplier_name?: string
+          tax_amount?: number | null
+          unit?: string | null
+          unit_price?: number | null
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "SupplierLedgerEntries_paint_product_id_fkey"
+            columns: ["paint_product_id"]
+            isOneToOne: false
+            referencedRelation: "paint_products"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "SupplierLedgerEntries_project_id_fkey"
+            columns: ["project_id"]
+            isOneToOne: false
+            referencedRelation: "Projects"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "SupplierLedgerEntries_project_id_fkey"
+            columns: ["project_id"]
+            isOneToOne: false
+            referencedRelation: "projects_directory"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       system_settings: {
         Row: {
