@@ -129,9 +129,11 @@ export const buildUnsubmittedList = ({
 
     // 日報を出す人だけを対象にする。事務（作業員画面で入力する人に選べない）と下請け会社の配置行は除く
     // （作業員画面の selectableWorkersOf と同じ条件。退職者は切り替えで出す）
+    // 従業員画面で「日報を出さない」にした人（役員など）も除く
     const targetWorkers = (workers || []).filter(w => w?.name
         && w.worker_type !== WORKER_TYPE.OFFICE
         && !w.subcontractor_id
+        && !w.exclude_from_daily_report
         && (includeResigned || !isResigned(w.resignation_date, now)));
     const sortedDates = [...(dates || [])].filter(d => d < today).sort().reverse();
 

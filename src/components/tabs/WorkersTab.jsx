@@ -16,6 +16,7 @@ const WorkersTab = ({
     openEditWorkerModal,
     removeWorker,
     toggleWorkerAssignmentVisibility,
+    toggleWorkerDailyReportExclusion,
     showToast,
     // ログインIDの管理（admin / system_admin だけ。docs/specs/worker-login.md §4.4）
     canManageLogins = false,
@@ -223,6 +224,21 @@ const WorkersTab = ({
                                     />
                                     <span className="text-xs font-bold text-slate-600">配置表に表示</span>
                                 </label>
+                                <label
+                                    className="flex items-center gap-1.5 cursor-pointer select-none bg-white px-2 py-1 rounded border border-slate-200 hover:border-blue-300"
+                                    title="チェックすると日報出力の一覧と日報の未提出者に表示されません（役員など日報を付けない人向け）"
+                                    onClick={(e) => e.stopPropagation()}
+                                    draggable={true}
+                                    onDragStart={(e) => { e.preventDefault(); e.stopPropagation(); }}
+                                >
+                                    <input
+                                        type="checkbox"
+                                        checked={!!worker.exclude_from_daily_report}
+                                        onChange={(e) => toggleWorkerDailyReportExclusion(worker.id, e.target.checked)}
+                                        className="w-4 h-4 rounded accent-blue-600"
+                                    />
+                                    <span className="text-xs font-bold text-slate-600">日報を出さない</span>
+                                </label>
                                 <div className="flex items-center text-slate-400 opacity-60 mr-2 group-hover:opacity-100 group-hover:text-blue-500 transition">
                                     <span className="text-xs font-bold mr-1 hidden sm:inline">詳細</span>
                                     <ChevronRight size={18} />
@@ -237,7 +253,8 @@ const WorkersTab = ({
                     </div>
                     <p className="text-xs text-slate-500 mt-4 leading-relaxed">
                         ※ここでの表示順（上から順）が、作業員アプリ（スマホ側）のログイン画面や実績入力時のリストの順番になります。<br />
-                        ※「配置表に表示」のチェックを外した従業員は、配置表および工程表閲覧に表示されません（従業員の属性に関係なく、このチェックで判定します）。
+                        ※「配置表に表示」のチェックを外した従業員は、配置表および工程表閲覧に表示されません（従業員の属性に関係なく、このチェックで判定します）。<br />
+                        ※「日報を出さない」にチェックした従業員（役員など）は、日報出力の一覧と日報の未提出者に表示されません。
                     </p>
                 </div>
 

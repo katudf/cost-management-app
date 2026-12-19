@@ -199,6 +199,18 @@ export function useWorkers({ workers, setWorkers, showToast }) {
         }
     };
 
+    // 「日報を出さない」の印を切り替える（楽観的更新、失敗時は元に戻す）
+    const toggleWorkerDailyReportExclusion = async (workerId, exclude) => {
+        setWorkers(prev => prev.map(w => w.id === workerId ? { ...w, exclude_from_daily_report: exclude } : w));
+
+        const { error } = await supabase.from('Workers').update({ exclude_from_daily_report: exclude }).eq('id', workerId);
+        if (error) {
+            console.error(error);
+            setWorkers(prev => prev.map(w => w.id === workerId ? { ...w, exclude_from_daily_report: !exclude } : w));
+            showToast('日報の対象設定の保存に失敗しました。', 'error');
+        }
+    };
+
     // 作業員マスタでログインを発行・紐付け・解除したあとに、手元の一覧のログイン有無を合わせる
     // （削除・退職日の保存で Edge Function を通すかの判定に使う。実際の値はサーバーにしか無いので有無だけ）
     const markWorkerLoginLinked = (workerId, linked) => {
@@ -222,6 +234,7 @@ export function useWorkers({ workers, setWorkers, showToast }) {
         saveWorker,
         removeWorker,
         handleWorkerReorder,
-        toggleWorkerAssignmentVisibility
+        toggleWorkerAssignmentVisibility,
+        toggleWorkerDailyReportExclusion
     };
 }
