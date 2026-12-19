@@ -17,7 +17,7 @@ import HomeLanding from './components/HomeLanding';
 import { collectCertExpiryAlerts, summarizeCertExpiryAlerts, CERT_EXPIRY_WARNING_DAYS } from './utils/certificationExpiry';
 import { useJapanToday } from './hooks/useJapanToday';
 import logoUrl from './img/kimura-logo.svg';
-import { Clipboard, BarChart3, Settings, Home, TrendingDown, TrendingUp, DollarSign, FolderGit2, PlusCircle, Loader2, User, Users, FileText, Calendar, Search, GripVertical, LogOut, Bell, Clock, Database, Upload, HelpCircle, Building2, CalendarCheck } from 'lucide-react';
+import { Clipboard, BarChart3, Settings, Home, TrendingDown, TrendingUp, DollarSign, FolderGit2, PlusCircle, Loader2, User, Users, FileText, Calendar, Search, GripVertical, LogOut, Bell, Clock, Database, Upload, HelpCircle, Building2 } from 'lucide-react';
 import { buildWeekDays, buildWeekPrefix, fetchWeeklyReportData, getBreakSettingsWarning } from './hooks/useWeeklyReportData';
 import { DEFAULT_MASTER_DATA, PROJECT_STATUS, PROJECT_STATUS_LIST, PROJECT_STATUS_COLOR, ITEM_TYPE, DASHBOARD_VIEW_MODE, DASHBOARD_VIEW_MODE_LIST, isSystemAdminRole, isAdminRole, canUseAdminApp } from './utils/constants';
 import { calculateAge, mondayStrOf } from './utils/dateUtils';
@@ -43,7 +43,7 @@ import EmployeesSection, { EMPLOYEES_SUB_TAB, EMPLOYEES_SUB_TAB_KEYS } from './c
 import MyLeaveDialog from './components/paidLeave/MyLeaveDialog';
 import LeaveFeedPanel from './components/home/LeaveFeedPanel';
 import { isLeaveUnrestrictedRole } from './utils/leaveScreenUtils';
-import { usePaidLeaveAlerts, useLeaveNotices } from './hooks/usePaidLeave';
+import { usePaidLeaveAlerts } from './hooks/usePaidLeave';
 import { collectObligationAlerts } from './utils/paidLeaveUtils';
 import MasterTab from './components/tabs/MasterTab';
 // 開いたときだけ読み込むタブ（docs/roadmap.md P1-1）。ホーム・工事詳細のタブは最初から読み込む
@@ -346,14 +346,9 @@ const App = () => {
     }, [employeeWorkers, japanToday]);
     // 有給の知らせ（docs/specs/paid-leave.md §4.5）: 自分が決める承認待ち・承認者なしの承認待ち・年 5 日に届かない人
     const paidLeaveAlerts = usePaidLeaveAlerts({ enabled: hasAdminAccess, includeObligations: true });
-    // 「自分の休み」に付ける目印（承認のお願い・承認の結果。§14）
-    const leaveNotices = useLeaveNotices({ enabled: hasAdminAccess });
-    const reloadLeaveNotices = leaveNotices.reload;
-    const markLeaveNoticesSeen = leaveNotices.markSeen;
-    const openMyPaidLeave = useCallback(() => {
-        markLeaveNoticesSeen();
-        setShowMyPaidLeave(true);
-    }, [markLeaveNoticesSeen]);
+    // 「自分の休み」の画面。ヘッダーのボタンは作業日報システムだけに置き、ここではトップ画面の
+    // 「あなたが決める有給の承認待ち」からだけ開く（承認者が承認するため。§14）
+    const openMyPaidLeave = useCallback(() => setShowMyPaidLeave(true), []);
     // トップ画面からタブへ移る。subTab は設定・従業員の中のタブ。paidLeaveRequests で有給タブの「申請」を開く
     const navigateFromHome = (key, options) => {
         setActiveTab(key);
@@ -378,8 +373,7 @@ const App = () => {
     const closeMyPaidLeave = useCallback(() => {
         setShowMyPaidLeave(false);
         reloadPaidLeaveAlerts();
-        reloadLeaveNotices();
-    }, [reloadPaidLeaveAlerts, reloadLeaveNotices]);
+    }, [reloadPaidLeaveAlerts]);
 
     const dashboardStats = useDashboardStats({ projects, activeProject: projectOps.activeProject, hourlyWage });
 
@@ -761,21 +755,6 @@ const App = () => {
                                 {currentStaff?.name && (
                                     <span className="text-sm font-bold text-slate-500 whitespace-nowrap">{currentStaff.name} </span>
                                 )}
-                                <button
-                                    onClick={openMyPaidLeave}
-                                    aria-label={leaveNotices.total > 0 ? `自分の休み: ${leaveNotices.label}` : '自分の休み'}
-                                    title={leaveNotices.total > 0 ? `自分の休み（${leaveNotices.label}）` : '自分の休み（有給・振休の入力・承認）'}
-                                    className="flex items-center gap-1.5 px-3 py-2 rounded-lg transition shadow-sm border font-bold text-sm whitespace-nowrap text-slate-600 bg-white border-slate-200 hover:bg-slate-50"
-                                >
-                                    <CalendarCheck size={18} />
-                                    自分の休み
-                                    {leaveNotices.total > 0 && (
-                                        <span className="min-w-[18px] h-[18px] px-1 flex items-center justify-center rounded-full bg-red-500 text-white text-[10px] font-bold leading-none"
-                                            aria-hidden="true">
-                                            {leaveNotices.total}
-                                        </span>
-                                    )}
-                                </button>
                                 <button
                                     onClick={() => setIsHelpOpen(v => !v)}
                                     aria-label="このタブのヘルプ"
@@ -1309,8 +1288,6 @@ const App = () => {
                 />
 
                 <HelpPanel isOpen={isHelpOpen} tabKey={activeTab} onClose={closeHelp} />
-
-                {showMyPaidLeave && <MyLeaveDialog onClose={closeMyPaidLeave} unrestricted={isLeaveUnrestrictedRole(currentStaff?.role)} />}
             </div>
         </div>
     );
