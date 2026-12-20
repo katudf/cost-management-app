@@ -1,15 +1,18 @@
 """仕入先台帳の全件移行: 元のシステムの「仕入先台帳」PDF と「仕入明細表」Excel から
 SupplierLedgerEntries に入れる SQL と照合報告を作る（docs/specs/supplier-ledger.md）。
 
-  python scripts/supplier-ledger-migrate.py --ledger-pdf 仕入先台帳.pdf \
+  python scripts/supplier-ledger-migrate.py --ledger-pdf 仕入先台帳_通し.pdf \
+      --year-pdf 仕入先台帳_令和5年.pdf [...] \
       --detail-xlsx 仕入明細表_令和4年01月01日～令和4年12月31日.xlsx [...] \
       --out-sql supplier_ledger_import.sql --report supplier_ledger_report.md
 
 - 仕入の行は仕入明細表（名称が切れない・仕入先CD・工事CD・単位・税抜がある）から取る。
   年は各ファイル名の出力期間（令和N年MM月DD日～令和N年MM月DD日、1 年以内）で決まる
 - 支払の行（振込・現金・手形・相殺・値引き・その他）と要素・差引残高は台帳 PDF から取る
-- PDF の仕入行と明細の行を仕入先・月日・税込・数量（・単価・名称）で突き合わせ、
-  明細と対応した行の年を手がかりに、支払の行の年を決める
+- 台帳 PDF の行には年がない。--year-pdf（1 年ごとに出した台帳 PDF）の行と通しの台帳の行を
+  差引残高ごと突き合わせて年を決める（年ごとの PDF がない年が 1 つだけなら、残りの行はその年）。
+  決まらない行は、明細と対応した行の年を手がかりに台帳の順から決める
+- PDF の仕入行・値引き行と明細の行を仕入先・月日・税込・数量（・単価・名称）で突き合わせる
 - 突き合わなかった行も入れる（明細にない PDF の仕入行は PDF の文字のまま。メモに書く）。報告に一覧を出す
 - 出力した行で仕入先ごとに残高を計算し、PDF の差引残高と照らす
 
@@ -39,8 +42,15 @@ def nfkc(s):
     return unicodedata.normalize('NFKC', str(s or ''))
 
 
+def strict_supplier_key(name):
+    """仕入先名の厳しめの照合用（NFKC・中点のゆれをそろえ・空白を除く）"""
+    s = re.sub(r'[·・･•]', '・', nfkc(name))
+    return re.sub(r'\s+', '', s)
+
+
 def supplier_key(name):
-    s = nfkc(name)
+    """仕入先名のゆるい照合用（さらに 株式会社 → (株) などにそろえる）"""
+    s = re.sub(r'[·・･•]', '・', nfkc(name))
     for a, b in (('株式会社', '(株)'), ('有限会社', '(有)'), ('合同会社', '(同)'), ('一般社団法人', '(一社)')):
         s = s.replace(a, b)
     return re.sub(r'\s+', '', s)
@@ -56,7 +66,8 @@ def to_num(text):
 
 # ---------------------------------------------------------------- PDF
 def parse_ledger_pdf(path):
-    """台帳 PDF を行にする。戻り値: (rows, totals, same_name)。rows は仕入先ごとの台帳の順。
+    """台帳 PDF を行にする。戻り値: (rows, totals, same_name, period)。rows は仕入先ごとの台帳の順。
+    period は PDF に印字された出力期間 ((年, 月, 日), (年, 月, 日))。ファイル名ではなく中身から読む
     仕入先の区切りは見出しで見る（ページ番号が 1 に戻った・名前が変わった・※合計※ のあと）。
     住所を落とすと同じ名前になる別の仕入先は、名前に住所（なければ番号）を付けて分ける"""
     rows, totals_by_section = [], {}
@@ -64,6 +75,7 @@ def parse_ledger_pdf(path):
     section = None
     page_in_section = None
     closed = True  # ※合計※ が出たら、次の見出しから別の仕入先
+    period = None
     with pdfplumber.open(path) as pdf:
         for page_no, page in enumerate(pdf.pages, 1):
             lines = {}
@@ -83,6 +95,8 @@ def parse_ledger_pdf(path):
                     continue
                 if '出力期間' in text:
                     expect_supplier = True
+                    if period is None:
+                        period = parse_period(text)
                     m_page = re.search(r'ページ(\d+)', text)
                     page_in_section = int(m_page[1]) if m_page else None
                     continue
@@ -90,6 +104,11 @@ def parse_ledger_pdf(path):
                     head = ' '.join(w['text'] for w in words if w['x0'] < 400)
                     name, _, addr = head.partition('〒')  # 住所が続くことがある
                     name, addr = name.strip(), ('〒' + addr.strip()) if addr else ''
+                    if not addr:
+                        # 〒 のない住所（「有限会社 藤澤塗装 奥州市水沢里鎗22-1」）: 市区町村名と番地を含む語から後ろを住所とする
+                        m_addr = re.search(r'\s+(\S*[都道府県市区町村郡]\S*\d\S*(?:\s.*)?)$', name)
+                        if m_addr:
+                            name, addr = name[:m_addr.start()].strip(), m_addr[1].strip()
                     if closed or section is None or page_in_section == 1 or sections[section]['name'] != name:
                         sections.append({'name': name, 'addr': addr})
                         section = len(sections) - 1
@@ -147,7 +166,7 @@ def parse_ledger_pdf(path):
         r['seq'] = i + 1
         r['supplier'] = sections[r['section']]['display']
     totals = {sections[i]['display']: t for i, t in totals_by_section.items()}
-    return rows, totals, same_name
+    return rows, totals, same_name, period
 
 
 # ---------------------------------------------------------------- Excel
@@ -240,7 +259,8 @@ def parse_detail_xlsx(path, errors):
 
 # ---------------------------------------------------------------- 突き合わせ
 def name_prefix(s, n=6):
-    return re.sub(r'\s+', '', nfkc(s)).rstrip('…')[:n]
+    s = re.sub(r'[〜～~]', '~', nfkc(s))  # NFKC は 〜(U+301C) と ～ をそろえない
+    return re.sub(r'\s+', '', s).rstrip('…')[:n]
 
 
 def match_score(x, p):
@@ -248,6 +268,8 @@ def match_score(x, p):
     score = 0
     if p.get('incl') is not None and x['amount_incl_tax'] is not None and p['incl'] == x['amount_incl_tax']:
         score += 4
+    elif p.get('incl') is None and x['amount_incl_tax'] is None:
+        score += 2  # 金額が空欄の行どうし（名称も合えば対応させる）
     if p.get('qty') is not None and x['quantity'] is not None and p['qty'] == x['quantity']:
         score += 2
     if p.get('price') is not None and x['unit_price'] is not None and p['price'] == x['unit_price']:
@@ -258,9 +280,12 @@ def match_score(x, p):
     return score
 
 
-def match_supplier(details, pdf_rows):
-    """1 仕入先分。details は日付順、pdf_rows は台帳の順。戻り値: {明細の添字: PDF 行}"""
-    purchases = [p for p in pdf_rows if p.get('kubun') == '仕入']
+def match_supplier(details, pdf_rows, pdf_years=None):
+    """1 仕入先分。details は日付順、pdf_rows は台帳の順。戻り値: {明細の添字: PDF 行}。
+    pdf_years（年ごとの PDF で決まった行の年）があれば、年が同じ行だけを候補にする"""
+    pdf_years = pdf_years or {}
+    # 値引きは仕入明細表ではマイナスの仕入行として出る
+    purchases = [p for p in pdf_rows if p.get('kubun') in ('仕入', '値引き')]
     by_md = collections.defaultdict(list)
     for p in purchases:
         by_md[p['md']].append(p)
@@ -270,6 +295,8 @@ def match_supplier(details, pdf_rows):
         best, best_score = None, 0
         for p in by_md.get(md, []):
             if p['seq'] in used:
+                continue
+            if p['seq'] in pdf_years and pdf_years[p['seq']] != int(x['entry_date'][:4]):
                 continue
             s = match_score(x, p)
             # 同点なら台帳で前にある行（同じ月日が別の年にもあるときは年の手がかりで後で確かめる）
@@ -309,6 +336,46 @@ def assign_years(pdf_rows, anchors):
             y -= 1
         years[pdf_rows[i]['seq']] = y
     return years, conflicts
+
+
+def pdf_row_key(r):
+    return (supplier_key(r['supplier']), r['md'], r.get('kubun'), r.get('incl'), r.get('pay'), r.get('bal'))
+
+
+def year_pdf_anchors(full_rows, full_period, year_pdfs):
+    """1 年ごとに出した台帳 PDF の行を通しの台帳 PDF の行と突き合わせ、行ごとの年を決める。
+    差引残高は通しで続いているので、仕入先・月日・区分・税込・支払・差引残高で 1 対 1 に対応する。
+    年ごとの PDF がない年が 1 つだけなら、対応しなかった行はその年とする。
+    戻り値: (seq → 年, 報告の行のリスト)"""
+    pool = collections.defaultdict(list)
+    for r in full_rows:
+        pool[pdf_row_key(r)].append(r)
+    years, notes, covered = {}, [], set()
+    for path in year_pdfs:
+        rows, _totals, _same, period = parse_ledger_pdf(path)
+        if not period or period[0][0] != period[1][0]:
+            raise SystemExit(f'{path}: 出力期間が 1 年の中に収まっていません（{period}）')
+        y = period[0][0]
+        covered.add(y)
+        miss = 0
+        for r in rows:
+            c = pool.get(pdf_row_key(r))
+            if c:
+                years[c.pop(0)['seq']] = y
+            else:
+                miss += 1
+        notes.append(f'{Path(path).name}: 出力期間 {y} 年・{len(rows):,} 行のうち通しの台帳と対応 {len(rows) - miss:,} 行'
+                     + (f'（対応しない {miss} 行）' if miss else ''))
+    if full_period and covered:
+        rest = [y for y in range(full_period[0][0], full_period[1][0] + 1) if y not in covered]
+        left = [r for r in full_rows if r['seq'] not in years]
+        if len(rest) == 1:
+            for r in left:
+                years[r['seq']] = rest[0]
+            notes.append(f'年ごとの PDF がない {rest[0]} 年: 残りの {len(left):,} 行をこの年とした')
+        elif left:
+            notes.append(f'年ごとの PDF がない年が {rest} あるため、{len(left):,} 行は台帳の順から年を推定')
+    return years, notes
 
 
 def naive_years(pdf_rows, start_year):
@@ -365,6 +432,8 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('--ledger-pdf', required=True)
     ap.add_argument('--detail-xlsx', nargs='*', default=[])
+    ap.add_argument('--year-pdf', nargs='*', default=[],
+                    help='1 年ごとに出した仕入先台帳 PDF（行の年を推定なしで決める。出力期間は PDF の印字から読む）')
     ap.add_argument('--out-sql', required=True)
     ap.add_argument('--report', required=True)
     ap.add_argument('--start-year', type=int, default=2022, help='明細と対応しない仕入先の最初の年（台帳の出力期間の開始年）')
@@ -374,7 +443,8 @@ def main():
     report = []
     errors = []
     pdf_name = Path(args.ledger_pdf).name
-    pdf_rows, totals, same_name = parse_ledger_pdf(args.ledger_pdf)
+    pdf_rows, totals, same_name, full_period = parse_ledger_pdf(args.ledger_pdf)
+    pdf_years, year_notes = year_pdf_anchors(pdf_rows, full_period, args.year_pdf) if args.year_pdf else ({}, [])
 
     # PDF の読み取りの確かめ: 残高のつながりと ※合計※
     by_supplier = collections.OrderedDict()
@@ -400,24 +470,41 @@ def main():
     details = []
     for x in args.detail_xlsx:
         details.extend(parse_detail_xlsx(x, errors))
+    # 明細の仕入先 → 台帳 PDF の仕入先。厳しめの照合で 1 社に決まればそれ、だめならゆるい照合で 1 社に決まればそれ。
+    # （「ケーエムマテリアル㈱」と「ｹｰｴﾑﾏﾃﾘｱﾙ 株式会社」のように、ゆるく照らすと同じになる別の仕入先がある）
+    by_strict, by_loose = collections.defaultdict(list), collections.defaultdict(list)
+    for sname in by_supplier:
+        by_strict[strict_supplier_key(sname)].append(sname)
+        by_loose[supplier_key(sname)].append(sname)
+    supplier_map, ambiguous_suppliers = {}, []
+    for xname in {x['supplier_name'] for x in details}:
+        cands = by_strict.get(strict_supplier_key(xname)) or by_loose.get(supplier_key(xname)) or []
+        if len(cands) == 1:
+            supplier_map[xname] = cands[0]
+        elif len(cands) > 1:
+            ambiguous_suppliers.append(f'{xname} → 候補 {" / ".join(cands)}')
     details_by_supplier = collections.defaultdict(list)
+    entries = []
+    unmatched_details, pdf_only, no_anchor, year_conflicts = [], [], [], []
     for x in details:
-        details_by_supplier[supplier_key(x['supplier_name'])].append(x)
+        if x['supplier_name'] in supplier_map:
+            details_by_supplier[supplier_map[x['supplier_name']]].append(x)
+        else:
+            unmatched_details.append(x)
     for v in details_by_supplier.values():
         v.sort(key=lambda x: (x['entry_date'], x['source_file'], x['source_row']))
 
-    entries = []
-    unmatched_details, pdf_only, no_anchor, year_conflicts = [], [], [], []
-    pdf_keys = {supplier_key(s): s for s in by_supplier}
-    for key, xs in details_by_supplier.items():
-        if key not in pdf_keys:
-            unmatched_details.extend(xs)
-
     for supplier, rs in by_supplier.items():
-        key = supplier_key(supplier)
-        xs = details_by_supplier.get(key, [])
-        matched = match_supplier(xs, rs)
-        anchors = {p['seq']: int(xs[i]['entry_date'][:4]) for i, p in matched.items()}
+        xs = details_by_supplier.get(supplier, [])
+        matched = match_supplier(xs, rs, pdf_years)
+        excel_anchors = {p['seq']: int(xs[i]['entry_date'][:4]) for i, p in matched.items()}
+        # 年ごとの PDF で決まった年を優先する。明細と対応させた行の年がそれと違えば取り違えとして報告する
+        anchors = {r['seq']: pdf_years[r['seq']] for r in rs if r['seq'] in pdf_years}
+        for seq, y in excel_anchors.items():
+            if seq in anchors and anchors[seq] != y:
+                r = next(x for x in rs if x['seq'] == seq)
+                year_conflicts.append(f'{supplier} p.{r["page"]} {r["date"]} {r.get("name") or ""}: 年ごとのPDFでは {anchors[seq]} 年・明細では {y} 年')
+            anchors.setdefault(seq, y)
         years, conflicts = assign_years(rs, anchors)
         if years is None:
             years = naive_years(rs, args.start_year)
@@ -437,7 +524,7 @@ def main():
             if x is not None:
                 e = dict(x)
                 e.update(base)
-                e['entry_type'] = '仕入'
+                e['entry_type'] = '値引き' if r.get('kubun') == '値引き' else '仕入'
                 e['payment_amount'] = r.get('pay')
                 e['note'] = None
                 entries.append(e)
@@ -497,6 +584,7 @@ def main():
         f'- 台帳 PDF: {pdf_name}（{len(by_supplier)} 社・{len(pdf_rows):,} 行）',
         f'- 区分: ' + ' / '.join(f'{k} {v:,}' for k, v in kinds.most_common()),
         f'- 仕入明細表: {len(args.detail_xlsx)} ファイル・{len(details):,} 行',
+        f'- 年ごとの台帳 PDF: {len(args.year_pdf)} ファイル', *[f'  - {x}' for x in year_notes],
         f'- 出力した行: {len(entries):,} 行 → {args.out_sql}', '',
         '## PDF の読み取り', '',
         f'- 残高のつながりが切れた行: {len(chain_bad)}', *[f'  - {x}' for x in chain_bad[:50]],
@@ -508,6 +596,8 @@ def main():
         *[f'  - {x}' for x in no_anchor],
         f'- 明細と対応させた行の年が台帳の順と食い違う行（取り違えの疑い。年と支払の行の年を確かめる）: {len(year_conflicts)}',
         *[f'  - {x}' for x in year_conflicts[:100]],
+        f'- 明細の仕入先名で、台帳 PDF の仕入先が 1 社に決まらないもの（取り込みはするが対応させていない）: {len(ambiguous_suppliers)}',
+        *[f'  - {x}' for x in ambiguous_suppliers],
         f'- 住所を落とすと同じ名前になる仕入先（住所・番号を付けて分けた。明細の行はこれらに対応させていない）: {len(same_name)}',
         *[f'  - {x}' for x in same_name], '',
         '## 残高の照合（出力した行で計算 → PDF の差引残高）', '',
