@@ -31,7 +31,7 @@ const stripDuplicateManifestLink = (pageName) => ({
 })
 
 // vite preview でも本番（Vercel）と同じ配信ヘッダを付け、CSP の違反を手元で確かめられるようにする（docs/roadmap.md P1-10）。
-// 本番では CSP を Report-Only で出しているが、preview では違反に気づけるよう実際に効かせる
+// 本番で CSP を Report-Only に戻したときも、preview では違反に気づけるよう実際に効かせる
 const previewHeaders = (() => {
     try {
         const vercel = JSON.parse(readFileSync(resolve(__dirname, 'vercel.json'), 'utf-8'))

@@ -626,9 +626,12 @@ window.addEventListener('beforeunload', (e) => {
 - PRブランチ → プレビュー環境（Preview URL）を自動生成
 - ビルドコマンド: `npm run build`
 - 出力ディレクトリ: `dist/`
-- 配信ヘッダは `vercel.json`（X-Frame-Options・HSTS・nosniff・Referrer-Policy・Permissions-Policy）。CSP は **Report-Only** で出している。
-  ログイン後の各画面でブラウザのコンソールに違反が出ないことを確かめてから `Content-Security-Policy` に切り替える。
-  `npm run preview` は同じヘッダ（CSP は実際に効かせる）を付けるので、手元で違反を確かめられる。
+- 配信ヘッダは `vercel.json`（X-Frame-Options・HSTS・nosniff・Referrer-Policy・Permissions-Policy・CSP）。CSP は Report-Only で様子を見たあと、
+  ログイン後の各画面と PDF を確かめて実際に効かせた（2026-12-22）。外部の URL を新しく読む・iframe に出すときは CSP にも足す。
+  Supabase は本番のプロジェクトのホスト名だけを許可している（`*.supabase.co` にすると他人のプロジェクトへの送信も通るため）。プロジェクトを移すときは `vercel.json` も直す。
+  `npm run preview` は同じヘッダを付けるので、手元で違反を確かめられる（Service Worker が残した HTML は古いヘッダのままなので、先に消す）。
+  Service Worker が HTML をヘッダごと保存するため、`vercel.json` だけを変えた版は、次に HTML の中身が変わるまで既存の端末に届かない。
+  天気予報の取得では、読み込んだページの HTML にある `onerror` などで違反が 1 種類記録されるが、`DOMParser` で読むだけなので表示に影響しない。
   `window.open('')` で開いた窓も CSP を引き継ぐので、書き込む HTML に `onclick` などを書かず、`public/` に置いた JS を読み込む（日報の印刷画面は `public/print-window.js`。
   開いた側から処理を付けると、元のタブを閉じたときに動かなくなる）
 - バンドルの分け方（ロードマップ P1-1）: 4つの画面は `App.jsx` で `lazyWithReload`（`utils/chunkLoad.js`）により別チャンク。

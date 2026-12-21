@@ -93,7 +93,7 @@
 | P1-7 | ✅（2026-12-10。フェーズ0〜1。ただし P1-2 と同じ作業ツリーで同時に行った）WorkerApp 分割のフェーズ0〜1（`offlineCache.test.js` などで動作を固定、純粋関数の切り出し） | T-4 | M |
 | P1-8 | ✅（2026-12-10 にマイグレーション `20261210020000` を本番に適用し、画面も公開。工事名で自動で埋まったのは 2,326 件中 102 件。その後 2026-12-21 に旧仕入帳の画面を外し、現場との紐付けは仕入先台帳 `SupplierLedgerEntries` の工事CDに引き継いだ）購買台帳を現場に紐づける（`project_id` を NULL 可で追加、既存データは名前で照合、取り込み時に現場を選ぶ） | B-3 | M |
 | P1-9 | ✅（2026-12-10 にマイグレーション `20261210090000` を本番に適用し、`lineworks-dispatch` を再デプロイ、画面も公開。初回の LINE WORKS 送信は 2027-01-01 9:00。閾値は 60 日）資格の期限アラート（ホームのバッジ＋ LINE WORKS で月1回） | B-9 | S |
-| P1-10 | ✅（2026-12-10。`vercel.json`。CSP はまず Report-Only。Excel の取込は 10MB まで）配信ヘッダ（CSP・X-Frame-Options・HSTS）、`xlsx`・`dotenv` を devDependencies へ移す、取り込む Excel のサイズ上限 | T-11 | S |
+| P1-10 | ✅（2026-12-10。`vercel.json`。CSP はまず Report-Only で出し、2026-12-22 に効かせた。Excel の取込は 10MB まで）配信ヘッダ（CSP・X-Frame-Options・HSTS）、`xlsx`・`dotenv` を devDependencies へ移す、取り込む Excel のサイズ上限 | T-11 | S |
 
 ### フェーズ2：原価と粗利を正しくする／作業員画面を整える（2027-03〜04）
 
