@@ -703,7 +703,7 @@ const App = () => {
 
     return (
         <div className="min-h-screen bg-slate-50 p-4 md:p-8 font-sans text-slate-900">
-            <div className={`${activeTab === 'assignment' || activeTab === 'dashboard' || activeTab === 'estimate' ? 'max-w-none px-4 xl:px-8' : 'max-w-6xl'} mx-auto`}>
+            <div className={`${activeTab === 'assignment' || activeTab === 'dashboard' || activeTab === 'estimate' || activeTab === 'paint_db' ? 'max-w-none px-4 xl:px-8' : 'max-w-6xl'} mx-auto`}>
                 <header className="mb-6">
                     <div className="flex flex-col gap-4">
                         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">

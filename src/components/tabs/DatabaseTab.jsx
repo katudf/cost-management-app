@@ -1,13 +1,11 @@
 import React, { useState } from 'react';
-import { FlaskConical, ClipboardList, BookOpen } from 'lucide-react';
+import { FlaskConical, BookOpen } from 'lucide-react';
 import PaintDatabaseTab from './paint/PaintDatabaseTab';
-import PurchaseLedgerTab from './PurchaseLedgerTab';
 import SupplierLedgerTab from './SupplierLedgerTab';
 
 const SECTIONS = [
     { key: 'paint', label: '塗料データベース', Icon: FlaskConical },
     { key: 'supplier_ledger', label: '仕入先台帳', Icon: BookOpen },
-    { key: 'purchase_ledger', label: '旧仕入帳（閲覧のみ）', Icon: ClipboardList },
 ];
 
 const DatabaseTab = () => {
@@ -34,7 +32,6 @@ const DatabaseTab = () => {
 
             {activeSection === 'paint' && <PaintDatabaseTab />}
             {activeSection === 'supplier_ledger' && <SupplierLedgerTab />}
-            {activeSection === 'purchase_ledger' && <PurchaseLedgerTab />}
         </div>
     );
 };

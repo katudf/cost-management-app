@@ -332,7 +332,7 @@ CREATE TABLE public."SupplierLedgerEntries" (
 );
 ```
 
-### PurchaseRecords (旧仕入帳・閲覧のみ)
+### PurchaseRecords (旧仕入帳・画面なし)
 元データを部分的に削った旧仕入帳。仕入先台帳（`SupplierLedgerEntries`）に全件を取り込み直すため、
 2026-12（`20261224000000_supplier_ledger.sql`）から RLS は SELECT だけ（admin / office）。損益の計算には入れていない。
 

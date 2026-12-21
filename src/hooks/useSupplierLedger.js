@@ -5,7 +5,7 @@ import { fetchAllPages } from '../lib/fetchAllPages';
 /**
  * 仕入先台帳（SupplierLedgerEntries）のデータアクセス（docs/specs/supplier-ledger.md）。
  *
- * 規約は usePurchaseLedger.js と同じ:
+ * 規約:
  * - エラーは throw する。トースト通知・ローディング表示は呼び出し側の責務
  * - フォーム入力の正規化（'' → null など）は呼び出し側で行い、ここは渡された行をそのまま書く
  *
