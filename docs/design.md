@@ -112,8 +112,7 @@ AdminApp
 │   └── 下請け会社マスタ（SubcontractorMasterSection。現場ごとの契約は InputTab の SubcontractContractsPanel）
 ├── データベース (DatabaseTab)
 │   ├── 塗料データベース (PaintDatabaseTab)
-│   ├── 仕入先台帳 (SupplierLedgerTab。元のシステムの仕入明細表・仕入先台帳を写したもの。docs/specs/supplier-ledger.md)
-│   └── 旧仕入帳（閲覧のみ） (PurchaseLedgerTab)
+│   └── 仕入先台帳 (SupplierLedgerTab。元のシステムの仕入明細表・仕入先台帳を写したもの。docs/specs/supplier-ledger.md)
 └── 設定 (SystemSettingsTab)
     ├── 基本設定（人工単価）
     ├── 休日設定 (HolidayCalendar)
@@ -198,7 +197,7 @@ Supabase (PostgreSQL)
 ├── estimate_items         # 見積書明細
 │
 ├── SupplierLedgerEntries  # 仕入先台帳（仕入・支払の行。工事CD＝Projects.project_code の現場にトリガーで紐付く）
-├── PurchaseRecords        # 旧仕入帳（閲覧のみ。project_id で現場に紐付け。NULL は未紐付け、現場を消すと NULL に戻る）
+├── PurchaseRecords        # 旧仕入帳（画面なし・データだけ残す。project_id で現場に紐付け。NULL は未紐付け、現場を消すと NULL に戻る）
 ├── InventoryItems         # 資材在庫マスタ
 ├── Warehouses             # 倉庫・保管場所
 ├── workers_directory      # 作業員名簿ビュー（在庫アプリ等の参照用）
@@ -355,7 +354,7 @@ App.jsx  ─ ErrorBoundary → AuthProvider → 各アプリ
 │   │                  ImportItemsModal)
 │   ├── DatabaseTab
 │   │   ├── paint/PaintDatabaseTab
-│   │   └── PurchaseLedgerTab
+│   │   └── SupplierLedgerTab
 │   └── SystemSettingsTab
 │       ├── HolidayCalendar
 │       ├── CustomerSettings

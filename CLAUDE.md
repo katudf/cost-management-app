@@ -109,7 +109,7 @@ src/
 | `office_staff` | 担当者（事務・営業） |
 | `system_settings` | システム設定（id=1 固定行） |
 | `SupplierLedgerEntries` | 仕入先台帳（仕入・支払。工事CDで現場に紐付く） |
-| `PurchaseRecords` | 旧仕入帳（閲覧のみ） |
+| `PurchaseRecords` | 旧仕入帳（画面なし。データだけ残す） |
 | `InventoryItems` / `Warehouses` | 資材在庫・保管場所 |
 | `workers_directory` | 作業員名簿ビュー（在庫アプリ等の参照用） |
 
@@ -122,7 +122,7 @@ src/
 ## コンテキスト節約ルール
 
 - `src/types/supabase.ts`（自動生成・約2000行）は丸読みしない。テーブル名・型名で Grep し、該当箇所だけ offset/limit で読む
-- 1000行超のファイル（`WorkerApp.jsx`, `estimate-editor/EstimateEditor.jsx`, `PurchaseLedgerTab.jsx`, `useAssignmentState.js` 等）も、まず Grep で位置を特定してから範囲指定で読む
+- 1000行超のファイル（`WorkerApp.jsx`, `estimate-editor/EstimateEditor.jsx`, `useAssignmentState.js` 等）も、まず Grep で位置を特定してから範囲指定で読む
 - 設計資料の正本は `docs/design.md`。`docs/*.docx` と `docs/archive/` は読まない（ユーザーから指示があった場合を除く）
 - 一時ファイル（スクショ等）はプロジェクト直下ではなくスクラッチパッドに置き、`tmp-*` は使用後に削除する
 
