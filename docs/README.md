@@ -30,6 +30,7 @@
 | [`employee-master.md`](specs/employee-master.md) | 社員マスタの整理（`Workers` を社員マスタにし、`office_staff` を `worker_id` でつなぐ。雇用区分）設計（2026-12-14 実装。DB は本番適用済み・画面は main。担当者の登録の統合は未着手） |
 | [`organization-chart.md`](specs/organization-chart.md) | 組織表（部署の階層・所属・部署長、承認者のたどり方）設計（2026-12-14 実装。DB は本番適用済み・画面は main。前提: employee-master） |
 | [`paid-leave.md`](specs/paid-leave.md) | 有給管理（付与・残日数・申請・2 段階承認・年 5 日の取得義務・管理簿）設計（2026-12-14。第 1〜4 段階をすべて main にマージ済み（DB の変更は第 1〜3 段階で本番適用済み。第 4 段階の管理簿は DB の変更なし）。前提: organization-chart） |
+| [`login-monitoring.md`](specs/login-monitoring.md) | 不正アクセスの検知（成功したログインの記録・初めての端末／国外 IP の通知・休眠アカウントの一覧・全端末からログアウト）設計（2026-12-21。設計のみ・未実装） |
 | [`RELEASES.md`](specs/RELEASES.md) | **本番反映の台帳**（各機能の本番適用状況の正本） |
 | [`database.md`](specs/database.md) | テーブル定義（DDL）。最終的な正は `supabase/migrations/` |
 
