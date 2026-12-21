@@ -628,7 +628,9 @@ window.addEventListener('beforeunload', (e) => {
 - 出力ディレクトリ: `dist/`
 - 配信ヘッダは `vercel.json`（X-Frame-Options・HSTS・nosniff・Referrer-Policy・Permissions-Policy）。CSP は **Report-Only** で出している。
   ログイン後の各画面でブラウザのコンソールに違反が出ないことを確かめてから `Content-Security-Policy` に切り替える。
-  `npm run preview` は同じヘッダ（CSP は実際に効かせる）を付けるので、手元で違反を確かめられる
+  `npm run preview` は同じヘッダ（CSP は実際に効かせる）を付けるので、手元で違反を確かめられる。
+  `window.open('')` で開いた窓も CSP を引き継ぐので、書き込む HTML に `onclick` などを書かず、`public/` に置いた JS を読み込む（日報の印刷画面は `public/print-window.js`。
+  開いた側から処理を付けると、元のタブを閉じたときに動かなくなる）
 - バンドルの分け方（ロードマップ P1-1）: 4つの画面は `App.jsx` で `lazyWithReload`（`utils/chunkLoad.js`）により別チャンク。
   PDF（`@react-pdf/renderer`）・Excel（`xlsx-js-style`）・見積エディタ・管理画面の一部のタブは使うときに動的 import する。
   チャンクの読み込みに失敗したら1回だけ再読み込みする。上限は `scripts/check-bundle-size.mjs`
