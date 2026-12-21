@@ -2,7 +2,7 @@
 // 見積書一覧画面
 
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
-import { Plus, FileText, Copy, Trash2, Edit, Download, ChevronDown, ChevronRight, RotateCcw, X, Upload, Loader2 } from 'lucide-react';
+import { Plus, FileText, Copy, Trash2, Edit, Download, ChevronDown, ChevronRight, RotateCcw, X, Upload, Loader2, Settings } from 'lucide-react';
 import {
   fetchEstimates,
   deleteEstimate,
@@ -26,6 +26,7 @@ import { buildPdfEstimateFromSaved } from './estimate-editor/savedEstimatePdfDat
 import { useToast } from './components/Toast';
 import { ESTIMATE_STATUS, ESTIMATE_STATUS_LABEL } from './utils/constants';
 import CustomerResolveModal from './components/estimate/CustomerResolveModal';
+import FixedFeeSettingsTab from './components/estimate/FixedFeeSettingsTab';
 import { loadChunk } from './utils/chunkLoad';
 import {
   buildImportItems,
@@ -169,6 +170,7 @@ const EstimateList = ({ onEdit }) => {
   const [loadingTrash, setLoadingTrash] = useState(false);
   const [importing, setImporting] = useState(false);
   const [pendingImport, setPendingImport] = useState(null); // 顧客未確定のExcel取込データ
+  const [view, setView] = useState('list'); // 'list' = 見積書一覧 / 'settings' = 設定（法定福利費・安全費）
   const fileInputRef = useRef(null);
 
   const toggleGroup = (key) => {
@@ -430,6 +432,33 @@ const EstimateList = ({ onEdit }) => {
         </div>
       </div>
 
+      {/* 一覧 / 設定 の切り替え */}
+      <div className="flex gap-1 border-b border-slate-200 mb-4" role="tablist" aria-label="見積書管理の表示">
+        {[
+          { key: 'list', label: '見積書一覧', Icon: FileText },
+          { key: 'settings', label: '設定', Icon: Settings },
+        ].map(({ key, label, Icon }) => (
+          <button
+            key={key}
+            type="button"
+            role="tab"
+            aria-selected={view === key}
+            onClick={() => setView(key)}
+            className={`flex items-center gap-1.5 px-4 py-2 text-sm font-bold border-b-2 -mb-px transition ${
+              view === key
+                ? 'border-blue-600 text-blue-600'
+                : 'border-transparent text-slate-500 hover:text-slate-700'
+            }`}
+          >
+            <Icon size={15} />
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {view === 'settings' && <FixedFeeSettingsTab />}
+
+      {view === 'list' && (<>
       {/* 検索・フィルター */}
       <div className="flex flex-col md:flex-row gap-2 mb-4">
         <input
@@ -566,6 +595,7 @@ const EstimateList = ({ onEdit }) => {
           )}
         </>
       )}
+      </>)}
 
       {/* 削除確認ダイアログ */}
       {confirmDelete && (

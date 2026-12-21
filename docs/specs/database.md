@@ -221,7 +221,8 @@ CREATE TABLE public.estimates (
   returned_reason text,                          -- 差し戻し理由
   lost_reason     text,                          -- 失注理由
   tax_rate        numeric     NOT NULL DEFAULT 0.10,
-  show_fixed_fees bool        NOT NULL DEFAULT true,
+  show_fixed_fees bool        NOT NULL DEFAULT true,  -- 法定福利費・安全費を出すか（fixed_fee_config がある見積でだけ意味を持つ）
+  fixed_fee_config jsonb,                        -- 法定福利費・安全費の料率の写し（作成時に est_fixed_fee_defaults から）。NULL＝自動計算しない
   show_net        bool        NOT NULL DEFAULT true,
   show_subtotals  bool        NOT NULL DEFAULT false,
   stamp_header    text        NOT NULL DEFAULT 'company' CHECK (stamp_header IN ('company','representative','none')),
@@ -375,7 +376,8 @@ CREATE TABLE public.system_settings (
   est_default_show_subtotals bool NOT NULL DEFAULT false,
   est_default_stamp_header text NOT NULL DEFAULT 'company',
   est_default_show_approver bool NOT NULL DEFAULT false,
-  early_rule_start_date date  -- 早出の新しいルールの適用開始日（NULL は 08:00 より前をすべて承認不要）。設定は admin だけ
+  early_rule_start_date date,  -- 早出の新しいルールの適用開始日（NULL は 08:00 より前をすべて承認不要）。設定は admin だけ
+  est_fixed_fee_defaults jsonb  -- 見積の法定福利費・安全費の料率（見積書管理 › 設定）。保存は RPC update_estimate_fixed_fee_defaults（事務・管理者）
 );
 ```
 
