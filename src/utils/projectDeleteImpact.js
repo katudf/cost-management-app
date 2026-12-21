@@ -38,7 +38,10 @@ export const buildProjectDeleteMessage = (siteName, impact = {}) => {
         lines.push(`（見積 ${n('linked_estimates')} 件は消えず、この現場との紐付けだけが外れます）`);
     }
     if (n('linked_purchase_records') > 0) {
-        lines.push(`（仕入 ${n('linked_purchase_records')} 件は消えず、この現場との紐付けだけが外れます）`);
+        lines.push(`（旧仕入帳の仕入 ${n('linked_purchase_records')} 件は消えず、この現場との紐付けだけが外れます）`);
+    }
+    if (n('linked_supplier_ledger_entries') > 0) {
+        lines.push(`（仕入先台帳の ${n('linked_supplier_ledger_entries')} 行は消えず、この現場との紐付けだけが外れます）`);
     }
     const hasRecords = ['task_records', 'overtime_approvals', 'work_allowance_approvals', 'subcontractor_records', 'subcontract_contracts']
         .some(key => n(key) > 0);

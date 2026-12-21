@@ -51,6 +51,10 @@ export function useProjects({ projects, setProjects, activeProjectId, setActiveP
             showToast(label + 'に失敗しました: 担当職長と現場管理者に同じ人は入れられません（現場管理者は上の枠から詰めて入れます）。画面を読み込み直してください。', 'error');
             return false;
         }
+        if (error.code === '23505' && String(error.message).includes('projects_project_code_key')) {
+            showToast(label + 'に失敗しました: この工事コードはほかの現場で使われています。', 'error');
+            return false;
+        }
         showToast(label + 'に失敗しました: ' + error.message, 'error');
         return false;
     }, [showToast]);

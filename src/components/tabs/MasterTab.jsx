@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { Settings, Loader2, Upload, Trash, PlusCircle, Trash2, Clipboard, Table as TableIcon, PauseCircle, X, GripVertical } from 'lucide-react';
 import { DEFAULT_COLORS, PROJECT_STATUS, PROJECT_STATUS_LIST } from '../../utils/constants';
 import { useProjectSuspensions } from '../../hooks/useProjectSuspensions';
@@ -45,6 +45,8 @@ const MasterTab = ({
     subcontractorOps,
 }) => {
     const [subActiveTab, setSubActiveTab] = useState('settings');
+    // 工事コードの保存前の値（重複などで保存できなかったら、欄をこの値に戻す）
+    const savedProjectCodeRef = useRef(null);
     // 現場管理者に入っている人は、担当職長に選べない（兼任不可）
     const siteManagerIds = getSiteManagerIds(activeProject);
     const { showToast } = useToast();
@@ -174,6 +176,26 @@ const MasterTab = ({
                                 onChange={(e) => updateLayer(p => ({ short_name: e.target.value }))}
                                 onBlur={(e) => handleProjectDateChange(activeProject.id, 'short_name', e.target.value.trim() || null)}
                                 placeholder="配置表の作業員行に表示（未入力時は管理現場名）"
+                                className="w-full bg-white p-2 rounded-lg border-2 border-blue-200 font-bold outline-none focus:border-blue-500 mb-4"
+                            />
+                            <label htmlFor="project-code-input" className="text-xs font-bold text-blue-600 block mb-2 uppercase">工事コード</label>
+                            <input
+                                id="project-code-input"
+                                type="text"
+                                value={activeProject.project_code || ''}
+                                onFocus={() => { savedProjectCodeRef.current = activeProject.project_code || ''; }}
+                                onChange={(e) => updateLayer(p => ({ project_code: e.target.value }))}
+                                onBlur={async (e) => {
+                                    const saved = savedProjectCodeRef.current ?? '';
+                                    const next = e.target.value.trim();
+                                    if (next === saved) return;
+                                    const ok = await handleProjectDateChange(activeProject.id, 'project_code', next || null, '工事コードの保存');
+                                    // 失敗したら（ほかの現場で使われている など）欄を保存前の値に戻す。
+                                    // updateLayer は入力のたびに値を書き換えているので、handleProjectDateChange の巻き戻しでは戻らない。
+                                    // このとき描画された updateLayer は、そのとき開いていた現場を書き換える
+                                    if (ok === false) updateLayer(() => ({ project_code: saved }));
+                                }}
+                                placeholder="元のシステムの工事CD（例: 4-006000）。仕入先台帳の行がこの現場に紐付きます"
                                 className="w-full bg-white p-2 rounded-lg border-2 border-blue-200 font-bold outline-none focus:border-blue-500 mb-4"
                             />
                             <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4">
