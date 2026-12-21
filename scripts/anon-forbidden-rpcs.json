@@ -229,6 +229,14 @@
       },
       "why": "有給の手での修正の削除",
       "sideEffect": true
+    },
+    {
+      "name": "update_estimate_fixed_fee_defaults",
+      "body": {
+        "p_settings": {}
+      },
+      "why": "見積の安全費・法定福利費の既定値の更新",
+      "sideEffect": true
     }
   ]
 }

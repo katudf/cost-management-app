@@ -166,7 +166,10 @@
     "decide_paid_leave_group",
     "delete_paid_leave_events",
     "cancel_paid_leave_group",
-    "get_paid_leave_form_data"
+    "get_paid_leave_form_data",
+    "update_estimate_fixed_fee_defaults",
+    "_supplier_ledger_link_project",
+    "_projects_link_supplier_ledger"
   ],
   "anon_executable_note": "パスワード変更履歴の3関数は 2026-12-10 に 20261210010000 で anon から外した"
 }
