@@ -380,6 +380,12 @@ const createWorkerReportHTMLPart = (workerName, days, recordsData, projects, sub
 };
 
 /**
+ * 印刷画面のボタンを動かすスクリプト（public/print-window.js）。ボタンより後ろに置く。
+ * 開いた窓の URL は about:blank なので、絶対 URL で読み込む
+ */
+const printWindowScript = () => `<script src="${window.location.origin}/print-window.js"></script>`;
+
+/**
  * 印刷用ウィンドウを開いて印刷ダイアログを表示する共通処理
  */
 const openPrintWindow = (html, autoPrint = true) => {
@@ -416,9 +422,10 @@ export const generateWorkerReportPDF = (workerName, weekPrefix, days, recordsDat
 </head>
 <body>
     <div class="print-btn-bar no-print">
-        <button onclick="window.print()">🖨 印刷 / PDF保存</button>
+        <button type="button">🖨 印刷 / PDF保存</button>
     </div>
     ${part}
+    ${printWindowScript()}
 </body>
 </html>`;
 
@@ -458,9 +465,10 @@ export const generateMultipleWorkersReportPDF = (workersDataList, weekPrefix, co
 </head>
 <body>
     <div class="print-btn-bar no-print">
-        <button onclick="window.print()">🖨 一括印刷 / PDF保存</button>
+        <button type="button">🖨 一括印刷 / PDF保存</button>
     </div>
     ${parts}
+    ${printWindowScript()}
 </body>
 </html>`;
 
