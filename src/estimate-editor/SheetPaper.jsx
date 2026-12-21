@@ -952,6 +952,22 @@ const renderRow = (row, rowKey, { isLastRowOfPage, isSolidBottom, cycleUids, sel
         </div>
       );
     }
+    // 法定福利費・安全費（自動計算。紙面では直さず、右の設定パネルで料率を変える）
+    case 'fixed-fee': {
+      return (
+        <div key={rowKey} style={{ ...rowStyle, background: editable ? COLORS.fixedFeeBg : undefined }}
+          title={editable ? '自動計算の行です。料率は右の設定パネルの「法定福利費・安全費」で変えられます' : undefined}>
+          <div style={CELLS.no} />
+          <div style={CELLS.name}>{row.name}</div>
+          <div style={CELLS.spec} />
+          <div style={CELLS.qty}>{formatQuantityInput(1)}</div>
+          <div style={CELLS.unit}>式</div>
+          <div style={CELLS.price}>{fmt(row.amount)}</div>
+          <div style={CELLS.amount}>{fmt(row.amount)}</div>
+          <div style={CELLS.note} />
+        </div>
+      );
+    }
     // トップシート末尾の「税抜合計」／サブシート末尾の「合　計」
     case 'total-ex-tax':
     case 'sheet-total': {

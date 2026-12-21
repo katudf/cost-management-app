@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import { supabase } from '../lib/supabase';
+import { fixedFeeSettingsFromDb, serializeFixedFeeConfig } from '../utils/fixedFees';
 
 /**
  * system_settings（id=1 固定行）へのアクセスを集約するモジュール。
@@ -207,4 +208,53 @@ export function useCompanyInfoSettings() {
     }, [companyInfo, loadFailed]);
 
     return { companyInfo, setCompanyInfo, isLoaded, loadFailed, isSaving, save };
+}
+
+/**
+ * 見積の法定福利費・安全費の設定（system_settings.est_fixed_fee_defaults）。見積書管理 › 設定タブが使う。
+ * 事務も保存できるよう、書き込みは RPC update_estimate_fixed_fee_defaults を使う
+ * （system_settings の RLS は管理者だけが UPDATE できる）。
+ * 値の形と計算式は src/utils/fixedFees.js。
+ */
+export function useEstimateFixedFeeSettings() {
+    const [settings, setSettings] = useState(null);      // 編集中の値
+    const [savedJson, setSavedJson] = useState(null);     // 確定済みの値（未保存の判定用）
+    const [loadFailed, setLoadFailed] = useState(false);
+    const [isSaving, setIsSaving] = useState(false);
+
+    useEffect(() => {
+        let cancelled = false;
+        const load = async () => {
+            try {
+                const data = await fetchSystemSettings('est_fixed_fee_defaults');
+                if (cancelled) return;
+                const s = fixedFeeSettingsFromDb(data?.est_fixed_fee_defaults);
+                setSettings(s);
+                setSavedJson(JSON.stringify(serializeFixedFeeConfig(s)));
+            } catch (e) {
+                console.error('法定福利費・安全費の設定の取得エラー:', e);
+                if (!cancelled) setLoadFailed(true);
+            }
+        };
+        load();
+        return () => { cancelled = true; };
+    }, []);
+
+    const isDirty = settings != null && JSON.stringify(serializeFixedFeeConfig(settings)) !== savedJson;
+
+    /** 保存する。失敗時は throw する（トースト通知は呼び出し側の責務）。 */
+    const save = useCallback(async () => {
+        if (!settings) return;
+        setIsSaving(true);
+        try {
+            const value = serializeFixedFeeConfig(settings);
+            const { error } = await supabase.rpc('update_estimate_fixed_fee_defaults', { p_settings: value });
+            if (error) throw error;
+            setSavedJson(JSON.stringify(value));
+        } finally {
+            setIsSaving(false);
+        }
+    }, [settings]);
+
+    return { settings, setSettings, loadFailed, isSaving, isDirty, save };
 }

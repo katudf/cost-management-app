@@ -6,6 +6,7 @@ import { ITEM_TYPE, ITEM_SENTINEL, ESTIMATE_STATUS, PROJECT_STATUS } from './uti
 import { getStampSignedUrl } from './utils/stampStorage';
 import { DEFAULT_HOURLY_WAGE } from './hooks/useSystemSettings';
 import { floorYen } from './utils/yenRounding';
+import { calcFixedFees, hasActiveFixedFees } from './utils/fixedFees';
 import { toDateStr } from './utils/dateUtils';  // ローカル日付（toISOString は UTC で朝 9 時前に前日になる）
 
 // ============================================================
@@ -578,8 +579,9 @@ export const fetchWorkers = async () => {
 export const sumItemAmounts = (items) =>
   items.reduce((sum, i) => sum + (i.item_type === ITEM_TYPE.ITEM ? (Number(i.amount) || 0) : 0), 0);
 
-export const calcTotals = (items, taxRate = 0.1, netCalcSettings = {}) => {
-  const itemTotal = sumItemAmounts(items);
+// extraAmount: 明細の外で税抜合計に足す金額（法定福利費・安全費）。NET もこれを含めた額にかける。
+export const calcTotals = (items, taxRate = 0.1, netCalcSettings = {}, extraAmount = 0) => {
+  const itemTotal = sumItemAmounts(items) + (Number(extraAmount) || 0);
 
   // NET金額（純工事費）の計算設定
   const { type = 'perc', perc = 95, manualAmount } = netCalcSettings;
@@ -605,13 +607,24 @@ export const calcTotals = (items, taxRate = 0.1, netCalcSettings = {}) => {
 // EstimateEditor（プレビュー表示・保存ペイロード構築）とEstimatePDF（PDF生成）の
 // 3箇所で、鑑の合計を「トップシートのITEM行 + header/estimateのtax_rate・net_calc系
 // フィールドから calcTotals を呼ぶ」処理がべた書きされ重複していたため一本化する。
+//
+// 法定福利費・安全費: source.fixed_fee_config がある見積（show_fixed_fees が false でないとき）は、
+// 工事費（ITEM 行の合計）から計算し直して税抜合計に足す（src/utils/fixedFees.js）。
+// 保存済みの FIXED 行の金額は見ない（同じ式で計算した値なので一致する）。
+// 返り値に itemTotal（工事費）と fixedFees（calcFixedFees の結果 or null）を足す。
 export const calcTopSheetTotals = (topSheetItems, source) => {
   const visibleItems = topSheetItems.filter(i => i.item_type === ITEM_TYPE.ITEM);
-  return calcTotals(visibleItems, Number(source.tax_rate ?? 0.1), {
-    type: source.net_calc_type,
-    perc: source.net_perc,
-    manualAmount: source.net_amount,
-  });
+  const itemTotal = sumItemAmounts(visibleItems);
+  const fixedFees = hasActiveFixedFees(source) ? calcFixedFees(itemTotal, source.fixed_fee_config) : null;
+  return {
+    ...calcTotals(visibleItems, Number(source.tax_rate ?? 0.1), {
+      type: source.net_calc_type,
+      perc: source.net_perc,
+      manualAmount: source.net_amount,
+    }, fixedFees?.total ?? 0),
+    itemTotal,
+    fixedFees,
+  };
 };
 
 // ============================================================

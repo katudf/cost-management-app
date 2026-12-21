@@ -7,6 +7,7 @@ import EstimateLostReasonModal from '../components/estimate/EstimateLostReasonMo
 import EstimateSubmitModal from '../components/estimate/EstimateSubmitModal';
 import ImportItemsModal from '../components/estimate/ImportItemsModal';
 import ConfirmModal from '../components/ConfirmModal';
+import FixedFeeSection from './FixedFeeSection';
 import { formatDateTime } from './dateTimeFormat';
 
 const STATUS_BADGES = [
@@ -59,6 +60,8 @@ const STATUS_BADGES = [
  *   - onAdjustPrices: () => void  単価の一括調整（掛率）の画面を開く
  *   - currentEstimateId: number|null  取込モーダルで自分自身を除外するため
  *   - onOpenPreview: () => void
+ *   - onEnableFixedFees / onResetFixedFees / onDisableFixedFees: () => void
+ *       法定福利費・安全費の自動計算を始める／設定タブの値で計算し直す／やめる
  *   - onUndo / onRedo: () => void  元に戻す／やり直し
  *   - undoLabel / redoLabel: string|null  次に戻す／やり直す操作名（null なら操作不可）
  */
@@ -89,6 +92,9 @@ const SettingsPanel = ({
   onRedo,
   undoLabel = null,
   redoLabel = null,
+  onEnableFixedFees,
+  onResetFixedFees,
+  onDisableFixedFees,
 }) => {
   const [pdfExpanded, setPdfExpanded] = useState(true);
   const [approvalModalMode, setApprovalModalMode] = useState(null); // 'approved' | 'returned' | null
@@ -443,6 +449,17 @@ const SettingsPanel = ({
           <span className="text-slate-500 text-sm">%</span>
         </div>
       </div>
+
+      {/* ===== 法定福利費・安全費 ===== */}
+      <FixedFeeSection
+        header={header}
+        totals={totals}
+        onChange={onChange}
+        disabled={saving || isLocked}
+        onEnable={onEnableFixedFees}
+        onReset={onResetFixedFees}
+        onDisable={onDisableFixedFees}
+      />
 
       {/* ===== NET計算設定（show_net=ON 時のみ） ===== */}
       {header.show_net && (

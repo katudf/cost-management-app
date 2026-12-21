@@ -635,6 +635,21 @@ const renderPdfRow = (row, idx, pageBottomBorderStyle, shouldBreak) => {
         </View>
       );
     }
+    // 法定福利費・安全費（自動計算の行。税抜合計の直前）
+    case 'fixed-fee': {
+      return (
+        <View key={idx} style={[S.tableRow, pageBottomBorderStyle]} wrap={false} break={shouldBreak}>
+          <Text style={S.cellNo}></Text>
+          <Text style={S.cellName}>{wrapText(row.name)}</Text>
+          <Text style={S.cellSpec}></Text>
+          <Text style={S.cellQty}>{fmtQty(1)}</Text>
+          <Text style={S.cellUnit}>式</Text>
+          <Text style={S.cellPrice}>{fmt(row.amount)}</Text>
+          <Text style={S.cellAmount}>{fmt(row.amount)}</Text>
+          <Text style={S.cellNote}></Text>
+        </View>
+      );
+    }
     // トップシート末尾の「税抜合計」／サブシート末尾の「合　計」
     case 'total-ex-tax':
     case 'sheet-total': {

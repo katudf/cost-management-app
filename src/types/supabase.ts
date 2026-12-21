@@ -638,6 +638,7 @@ export type Database = {
           customer_id: number
           deleted_at: string | null
           estimate_number: string
+          fixed_fee_config: Json | null
           id: number
           issue_date: string
           lost_reason: string | null
@@ -675,6 +676,7 @@ export type Database = {
           customer_id: number
           deleted_at?: string | null
           estimate_number: string
+          fixed_fee_config?: Json | null
           id?: number
           issue_date?: string
           lost_reason?: string | null
@@ -711,6 +713,7 @@ export type Database = {
           customer_id?: number
           deleted_at?: string | null
           estimate_number?: string
+          fixed_fee_config?: Json | null
           id?: number
           issue_date?: string
           lost_reason?: string | null
@@ -2347,6 +2350,7 @@ export type Database = {
           est_default_show_subtotals: boolean
           est_default_stamp_header: string
           est_default_valid_days: number
+          est_fixed_fee_defaults: Json | null
           hourly_wage: number
           id: number
           lineworks_admin_app_url: string | null
@@ -2378,6 +2382,7 @@ export type Database = {
           est_default_show_subtotals?: boolean
           est_default_stamp_header?: string
           est_default_valid_days?: number
+          est_fixed_fee_defaults?: Json | null
           hourly_wage?: number
           id?: number
           lineworks_admin_app_url?: string | null
@@ -2408,6 +2413,7 @@ export type Database = {
           est_default_show_subtotals?: boolean
           est_default_stamp_header?: string
           est_default_valid_days?: number
+          est_fixed_fee_defaults?: Json | null
           hourly_wage?: number
           id?: number
           lineworks_admin_app_url?: string | null
@@ -4069,6 +4075,10 @@ export type Database = {
       unlink_worker_login: {
         Args: { p_caller: string; p_worker_id: number }
         Returns: string
+      }
+      update_estimate_fixed_fee_defaults: {
+        Args: { p_settings: Json }
+        Returns: undefined
       }
       withdraw_paid_leave: {
         Args: { p_request_id: number }

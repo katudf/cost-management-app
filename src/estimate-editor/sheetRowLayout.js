@@ -48,7 +48,9 @@ export const buildSheetRowsShared = (
   const rows = [];
 
   const netRowCount = isTopSheet && header.show_net ? 1 : 0;
-  const footerRowCount = isTopSheet ? 1 + netRowCount : (showTotalRow ? 1 : 0);
+  // 法定福利費・安全費（自動計算の見積だけ。税抜合計の直前に出す）
+  const fixedFeeRows = isTopSheet ? (totals?.fixedFees?.rows || []) : [];
+  const footerRowCount = isTopSheet ? fixedFeeRows.length + 1 + netRowCount : (showTotalRow ? 1 : 0);
 
   const totalDataRows = items.length;
   const remainder = totalDataRows % rowsPerPage;
@@ -100,6 +102,9 @@ export const buildSheetRowsShared = (
   }
 
   if (isTopSheet) {
+    fixedFeeRows.forEach((fee) => {
+      rows.push({ kind: 'fixed-fee', feeKey: fee.key, name: fee.name, amount: fee.amount });
+    });
     rows.push({ kind: 'total-ex-tax', amount: totals.subtotal });
     if (header.show_net) {
       rows.push({ kind: 'net', amount: totals.net });

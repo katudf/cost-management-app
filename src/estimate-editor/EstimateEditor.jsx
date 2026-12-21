@@ -20,6 +20,7 @@ import { BlobProvider } from '@react-pdf/renderer';
 import ConfirmModal from '../components/ConfirmModal';
 import EstimateDocument, { downloadEstimatePDF } from '../EstimatePDF';
 import { useToast } from '../components/Toast';
+import { useConfirm } from '../components/ConfirmProvider';
 import { useAuth } from '../hooks/useAuth';
 import {
   fetchEstimateById,
@@ -56,6 +57,9 @@ import {
   loadLastSavedSnapshot,
 } from './estimateDraftV2';
 import { addDays, toDateStr } from '../utils/dateUtils';
+import {
+  snapshotFromSettings, normalizeFixedFeeConfig, serializeFixedFeeConfig, stripFixedRows, buildFixedFeeItems, findManualFeeRows,
+} from '../utils/fixedFees';
 
 import PageNav from './PageNav';
 import CoverPaper from './CoverPaper';
@@ -205,6 +209,7 @@ const EstimateEditor = ({ estimateId: documentId, onBack, onSaved, onStatusChang
   const operationInFlight = useRef(false);
   const isNew = !estimateId;
   const { showToast } = useToast();
+  const { confirm } = useConfirm();
   const { currentStaff } = useAuth();
 
   // ヘッダー state
@@ -232,6 +237,9 @@ const EstimateEditor = ({ estimateId: documentId, onBack, onSaved, onStatusChang
     net_calc_type: 'perc', // perc, manual ("auto"は廃止)
     net_perc: 95,
     net_amount: '',
+    // 法定福利費・安全費（src/utils/fixedFees.js）。新規作成時に設定タブの値を写す。null = 自動計算しない
+    show_fixed_fees: true,
+    fixed_fee_config: null,
     approved_by: '',
     approved_at: '',
     returned_reason: '',
@@ -443,6 +451,8 @@ const EstimateEditor = ({ estimateId: documentId, onBack, onSaved, onStatusChang
             notes: '※別紙項目に無い塗装工事は別途追加見積り申し上げます。',
             valid_until: toDateStr(addDays(h.issue_date, validDays)),
             staff_id: currentStaff?.id ? String(currentStaff.id) : h.staff_id,
+            show_fixed_fees: true,
+            fixed_fee_config: snapshotFromSettings(settingsData.est_fixed_fee_defaults),
           }));
           setOriginalStatus(ESTIMATE_STATUS.DRAFT);
           // 新規はトップシート1枚を仮ID付きで用意し、初期明細を帰属させる
@@ -482,6 +492,8 @@ const EstimateEditor = ({ estimateId: documentId, onBack, onSaved, onStatusChang
             net_calc_type:   (est.net_calc_type === 'auto' || !est.net_calc_type) ? 'perc' : est.net_calc_type,
             net_perc:        est.net_perc ?? 95,
             net_amount:      est.net_amount ?? '',
+            show_fixed_fees: est.show_fixed_fees ?? true,
+            fixed_fee_config: normalizeFixedFeeConfig(est.fixed_fee_config),
             approved_by:     est.approved_by || '',
             approved_at:     est.approved_at || '',
             returned_reason: est.returned_reason || '',
@@ -496,7 +508,8 @@ const EstimateEditor = ({ estimateId: documentId, onBack, onSaved, onStatusChang
           setSheets(loadedSheets);
           // DBで '__comment__' としてエンコードされたコメント行を復元。
           // 併せて全行にクライアント側安定キー _uid を付与する（セル編集の対象特定用）。
-          const loadedItems = (est.items || []).map(item => {
+          // 自動計算の見積は、保存済みの法定福利費・安全費の行（FIXED）を外す（料率から計算し直して末尾に出す）
+          const loadedItems = stripFixedRows(est.items, est).map(item => {
             const base = item.item_type === ITEM_TYPE.ITEM && item.category_symbol === '__comment__'
               ? { ...item, item_type: ITEM_TYPE.COMMENT, category_symbol: null }
               : { ...item };
@@ -596,6 +609,60 @@ const EstimateEditor = ({ estimateId: documentId, onBack, onSaved, onStatusChang
     history.edit('鑑の入力', { key }, ({ header: h }) =>
       (h[field] === value ? null : { header: { ...h, [field]: value } }));
   }, [inputsLocked, history.edit]);
+
+  // ============================================================
+  // 法定福利費・安全費（src/utils/fixedFees.js）
+  // ============================================================
+  // 自動計算を始める（この機能より前の見積・Excel取込の見積）。設定タブの今の料率を写す。
+  // 手入力の「法定福利費」「安全費」の行があれば二重計上になるので知らせる（行は消さない）。
+  const handleEnableFixedFees = useCallback(async () => {
+    if (inputsLocked || operationInFlight.current) return;
+    const topSheetId = sheets[0]?.id;
+    const manualRows = findManualFeeRows(items.filter(it => it.sheet_id === topSheetId));
+    if (manualRows.length > 0) {
+      const names = [...new Set(manualRows.map(r => String(r.name).trim()))].join('・');
+      const ok = await confirm({
+        title: '手入力の行があります',
+        message: `トップシートに「${names}」の行があります。自動計算を始めると二重に計上されるので、その行を削除してください（自動では消しません）。\n自動計算を始めますか？`,
+        confirmText: '自動計算を始める',
+      });
+      if (!ok) return;
+    }
+    history.edit('法定福利費・安全費の自動計算', {}, ({ header: h, items: prevItems }) => ({
+      header: { ...h, show_fixed_fees: true, fixed_fee_config: snapshotFromSettings(settings.est_fixed_fee_defaults) },
+      // この機能より前の FIXED 行（金額なし）は、自動計算の行に置き換わるので外す
+      items: prevItems.filter(it => it.item_type !== ITEM_TYPE.FIXED),
+    }));
+  }, [inputsLocked, sheets, items, confirm, history.edit, settings]);
+
+  // 設定タブの今の料率で計算し直す（この見積で上書きした料率・手動の金額は消える）
+  const handleResetFixedFees = useCallback(async () => {
+    if (inputsLocked || operationInFlight.current) return;
+    const ok = await confirm({
+      title: '現在の設定で計算し直しますか',
+      message: 'この見積で変えた料率と、手動で入れた保険の金額は、設定タブの今の値に置き換わります。',
+      confirmText: '計算し直す',
+    });
+    if (!ok) return;
+    history.edit('法定福利費・安全費の計算し直し', {}, ({ header: h }) => ({
+      header: { ...h, fixed_fee_config: snapshotFromSettings(settings.est_fixed_fee_defaults) },
+    }));
+  }, [inputsLocked, confirm, history.edit, settings]);
+
+  // 自動計算をやめる（この機能より前の見積と同じ状態に戻す）
+  const handleDisableFixedFees = useCallback(async () => {
+    if (inputsLocked || operationInFlight.current) return;
+    const ok = await confirm({
+      title: '自動計算をやめますか',
+      message: '法定福利費・安全費の行がなくなり、税抜合計から外れます。この見積の料率の設定も消えます。',
+      confirmText: 'やめる',
+      variant: 'danger',
+    });
+    if (!ok) return;
+    history.edit('法定福利費・安全費の自動計算をやめる', {}, ({ header: h }) => ({
+      header: { ...h, fixed_fee_config: null },
+    }));
+  }, [inputsLocked, confirm, history.edit]);
 
   // 顧客ドロップダウンからの新規顧客登録（登録後は自動選択する）
   const handleCreateCustomer = useCallback(async (name) => {
@@ -1073,7 +1140,8 @@ const EstimateEditor = ({ estimateId: documentId, onBack, onSaved, onStatusChang
     const topSheetId = sheets[0]?.id;
     const topItems = resolvedItems.filter(it => it.sheet_id === topSheetId);
     return calcTopSheetTotals(topItems, header);
-  }, [resolvedItems, sheets, header.tax_rate, header.net_calc_type, header.net_perc, header.net_amount]);
+  }, [resolvedItems, sheets, header.tax_rate, header.net_calc_type, header.net_perc, header.net_amount,
+      header.fixed_fee_config, header.show_fixed_fees]);
 
   // 各シートの明細を sheet_id で束ねる（描画・保存で共用）。
   // 描画はリンク解決済みの resolvedItems を使う（編集・保存は生の items を使い続ける）。
@@ -1873,6 +1941,10 @@ const EstimateEditor = ({ estimateId: documentId, onBack, onSaved, onStatusChang
     const topSheetId = sheets[0]?.id;
     const savingTopItems = savingItems.filter(i => i.sheet_id === topSheetId);
     const savingTotals = calcTopSheetTotals(savingTopItems, header);
+    // 法定福利費・安全費はトップシート末尾の FIXED 行として保存する（DB はこの行も含めて税込合計を確かめる）
+    if (savingTotals.fixedFees) {
+      savingItems.push(...buildFixedFeeItems(topSheetId, savingTotals.fixedFees));
+    }
 
     // 他画面での工事削除により project_id が孤立参照（FK違反）になっていないか事前チェックする。
     // 孤立していれば連携を解除して保存を続行する（工事一覧から手動で再連携可能）。
@@ -1904,6 +1976,8 @@ const EstimateEditor = ({ estimateId: documentId, onBack, onSaved, onStatusChang
       net_amount:      header.net_amount !== '' ? Number(header.net_amount) : null,
       total_with_tax:  savingTotals.total,
       project_id:      safeProjectId,
+      show_fixed_fees: header.show_fixed_fees !== false,
+      fixed_fee_config: serializeFixedFeeConfig(header.fixed_fee_config),
     };
 
     const { payloadSheets, payloadItems } = buildSaveItemsPayload(sheets, savingItems);
@@ -2256,6 +2330,9 @@ const EstimateEditor = ({ estimateId: documentId, onBack, onSaved, onStatusChang
             onChange={handleHeaderChange}
             saving={saving}
             isLocked={isLocked}
+            onEnableFixedFees={handleEnableFixedFees}
+            onResetFixedFees={handleResetFixedFees}
+            onDisableFixedFees={handleDisableFixedFees}
             onSave={handleSave}
             onUnlock={handleUnlock}
             officeStaff={officeStaff}
