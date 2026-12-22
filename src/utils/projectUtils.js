@@ -183,60 +183,64 @@ export function summarizeForemanProgress(items) {
 }
 
 /**
- * 明細を読み込んでいない現場の損益。DB の集計（get_project_cost_summaries）を同じ計算式に通す。
- * 集計が無い（取得できなかった）ときと、工種も原価も無い現場は null（未集計）。
+ * 損益の計算に使う進捗率。完了した現場は、進捗の入力が残っていなくても 100% とみなす（2026-12-22 決定）。
+ * @param {string} status 現場のステータス
+ * @param {number|undefined} progress 入力されている進捗率
  */
-const summarizeCostSummary = (costSummary, hourlyWage) => {
-    if (!costSummary) return null;
-    const { items, subcontractorCost, travelHours } = costSummary;
-    if (items.length === 0 && !subcontractorCost && !travelHours) return null;
-    const summary = summarizeTaskCosts(items, hourlyWage, [], [], travelHours);
-    return { ...summary, predictedProfitLoss: summary.predictedProfitLoss - subcontractorCost };
-};
+export const effectiveProgress = (status, progress) =>
+    (status === PROJECT_STATUS.COMPLETED ? 100 : (progress || 0));
+
+/**
+ * 完了した現場の、日報の実績が無い工種か。実績 0 時間のまま計算すると目標工数がまるごと黒字に見えるので、
+ * 損益には入れず「日報なし」と表示する。
+ */
+export const isUnreportedItem = (status, actual) =>
+    status === PROJECT_STATUS.COMPLETED && !(Number(actual) > 0);
+
+/**
+ * 完了した現場で、損益に入れるものが何も無いか（日報の実績・協力業者費・移動の時間がどれも無い）。
+ * このとき損益は 0 円ではなく「未集計」にする。
+ */
+export const isCompletedWithoutCosts = (status, items, subcontractorCost, travelHours) =>
+    status === PROJECT_STATUS.COMPLETED
+    && !(subcontractorCost > 0)
+    && !(travelHours > 0)
+    && items.every(i => isUnreportedItem(status, i.actual));
 
 export const calculateProjectsSummary = (projects, hourlyWage) => {
     return projects.map(proj => {
-        // 完了などで明細（工種・日報）をまだ読み込んでいない現場は、DB の集計があればそれで計算する。
-        // 無ければ損益を計算できない。0 円と出すと「損益ゼロ」と誤解されるため null にし、表示側で「未集計」と出す。
-        if (proj._isLoaded === false) {
-            const summary = summarizeCostSummary(proj.costSummary, hourlyWage);
-            const hasItems = (proj.costSummary?.items.length || 0) > 0;
-            return {
-                ...proj,
-                totalActual: summary?.totalActual ?? 0,
-                totalTarget: summary?.totalTarget ?? 0,
-                overallProgress: hasItems
-                    ? Math.round(summary.overallProgress)
-                    : (proj.status === PROJECT_STATUS.COMPLETED ? 100 : 0),
-                predictedProfitLoss: summary ? summary.predictedProfitLoss : null,
-            };
-        }
-
+        // 完了した現場は明細（工種・日報）を読まず、DB の集計（get_project_cost_summaries）を同じ計算式に通す。
+        // 明細も集計も無ければ計算できない。0 円と出すと「損益ゼロ」と誤解されるため null にし、表示側で「未集計」と出す。
+        const notLoaded = proj._isLoaded === false;
+        const costSummary = notLoaded ? proj.costSummary : null;
         const masterData = proj.masterData || [];
         const records = proj.records || [];
         const progressData = proj.progressData || {};
 
-        // masterData/records/progressData 形を共通コアの {target, actual, progress} 形に正規化する
-        const items = masterData.map(m => ({
+        // どちらの形も、共通コアの {target, actual, progress} 形に正規化する
+        const items = (costSummary ? costSummary.items : masterData.map(m => ({
             target: Number(m.target || 0),
             actual: records.filter(r => r.taskId === m.id).reduce((sum, r) => sum + Number(r.hours), 0),
-            progress: progressData[m.id] || 0,
+            progress: progressData[m.id],
+        }))).map(i => ({
+            ...i,
+            // 日報の無い工種は、進捗 0 と同じく損益に入れない（全体の進捗は下で 100% にする）
+            progress: isUnreportedItem(proj.status, i.actual) ? 0 : effectiveProgress(proj.status, i.progress),
         }));
+        const subcontractorCost = costSummary
+            ? costSummary.subcontractorCost
+            : calcSubcontractorCost(proj.subcontractors || [], proj.subcontractContracts);
+        const travelHours = costSummary ? costSummary.travelHours : sumTravelHours(proj.departures);
 
-        const { totalActual, totalTarget, overallProgress: overallProgressValue, predictedProfitLoss } =
-            summarizeTaskCosts(items, hourlyWage, proj.subcontractors, proj.subcontractContracts, sumTravelHours(proj.departures));
-
-        let overallProgress = Math.round(overallProgressValue);
-        if (proj.status === PROJECT_STATUS.COMPLETED && masterData.length === 0) {
-            overallProgress = 100;
-        }
+        const summary = summarizeTaskCosts(items, hourlyWage, [], [], travelHours);
+        const isUnknown = (notLoaded && !costSummary) || isCompletedWithoutCosts(proj.status, items, subcontractorCost, travelHours);
 
         return {
             ...proj,
-            totalActual,
-            totalTarget,
-            overallProgress,
-            predictedProfitLoss,
+            totalActual: summary.totalActual,
+            totalTarget: summary.totalTarget,
+            overallProgress: effectiveProgress(proj.status, Math.round(summary.overallProgress)),
+            predictedProfitLoss: isUnknown ? null : summary.predictedProfitLoss - subcontractorCost,
         };
     });
 };

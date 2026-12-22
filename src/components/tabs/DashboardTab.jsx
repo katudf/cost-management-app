@@ -1,5 +1,6 @@
 import React from 'react';
 import { Layout, TrendingUp, TrendingDown, Clipboard, Settings } from 'lucide-react';
+import { PROJECT_STATUS } from '../../utils/constants';
 
 const DashboardTab = ({
     activeProject,
@@ -10,33 +11,55 @@ const DashboardTab = ({
     isLoading,
     setActiveTab
 }) => {
+    // 完了した現場は進捗を 100% とみなすので、進捗の入力は動かせないようにする
+    const isCompleted = activeProject?.status === PROJECT_STATUS.COMPLETED;
+    const isUnknown = summaryData.totalPredictedProfitLoss == null;
+    // 完了した現場の明細は開いてから読む。読み込めていない間は、数字も「日報が無い」という理由も出さない
+    const isDetailMissing = !!summaryData.isDetailMissing;
+    const unreportedCount = summaryData.items.filter(i => i.status === 'unreported').length;
     return (
         <div className={`p-6 ${isLoading ? 'opacity-50 pointer-events-none' : ''}`}>
             {/* 全体の予測損益サマリーを表示 */}
             <div className="mb-8 grid grid-cols-1 md:grid-cols-3 gap-4">
-                <div className={`p-6 rounded-2xl border-2 flex flex-col justify-center transition-all shadow-lg ${summaryData.totalPredictedProfitLoss >= 0 ? 'bg-green-50 border-green-200' : 'bg-red-50 border-red-200 animate-pulse'}`}>
+                <div className={`p-6 rounded-2xl border-2 flex flex-col justify-center transition-all shadow-lg ${isUnknown ? 'bg-slate-50 border-slate-200' : summaryData.totalPredictedProfitLoss >= 0 ? 'bg-green-50 border-green-200' : 'bg-red-50 border-red-200 animate-pulse'}`}>
                     <div className="text-xs font-bold text-slate-500 mb-1 uppercase tracking-wider">現場全体の予測損益</div>
-                    <div className={`text-3xl font-black flex items-center gap-2 ${summaryData.totalPredictedProfitLoss >= 0 ? 'text-green-600' : 'text-red-600'}`}>
-                        {summaryData.totalPredictedProfitLoss >= 0 ? <TrendingUp size={32} /> : <TrendingDown size={32} />}
-                        ¥{Math.abs(Math.round(summaryData.totalPredictedProfitLoss)).toLocaleString()}
-                    </div>
+                    {isUnknown ? (
+                        <>
+                            <div className="text-3xl font-black text-slate-400">未集計</div>
+                            <div className="text-xs text-slate-500 mt-1">
+                                {!isDetailMissing
+                                    ? '日報の実績と協力業者費が無いため計算できません'
+                                    : isLoading
+                                        ? '日報などを読み込んでいます'
+                                        : '日報などをまだ読み込めていません。表示が変わらないときは、画面を読み込み直してください'}
+                            </div>
+                        </>
+                    ) : (
+                        <div className={`text-3xl font-black flex items-center gap-2 ${summaryData.totalPredictedProfitLoss >= 0 ? 'text-green-600' : 'text-red-600'}`}>
+                            {summaryData.totalPredictedProfitLoss >= 0 ? <TrendingUp size={32} /> : <TrendingDown size={32} />}
+                            ¥{Math.abs(Math.round(summaryData.totalPredictedProfitLoss)).toLocaleString()}
+                        </div>
+                    )}
+                    {!isUnknown && unreportedCount > 0 && (
+                        <div className="text-xs text-slate-500 mt-1">日報の無い{unreportedCount}項目は含みません</div>
+                    )}
                 </div>
 
                 <div className="bg-slate-50 p-6 rounded-2xl border border-slate-200 flex flex-col justify-center">
                     <div className="text-xs font-bold text-slate-500 mb-1 uppercase tracking-wider">消化済工数 / 全体目標</div>
-                    <div className="text-2xl font-black text-slate-800 flex items-baseline gap-2">
+                    {isDetailMissing ? <div className="text-2xl font-black text-slate-400">―</div> : <div className="text-2xl font-black text-slate-800 flex items-baseline gap-2">
                         {summaryData.totalActual}<span className="text-sm font-normal text-slate-500">h</span>
                         <span className="text-sm font-normal text-slate-400">（{Math.floor(summaryData.totalActualNinku)}人工）</span>
                         <span className="text-slate-300 font-light mx-1">/</span>
                         {summaryData.totalTarget}<span className="text-sm font-normal text-slate-500">h</span>
                         <span className="text-sm font-normal text-slate-400">（{Math.floor(summaryData.totalTargetNinku)}人工）</span>
-                    </div>
+                    </div>}
                 </div>
 
                 <div className="bg-orange-50 p-6 rounded-2xl border border-orange-200 flex flex-col justify-center">
                     <div className="text-xs font-bold text-orange-600 mb-1 uppercase tracking-wider">協力業者 発生コスト (累計)</div>
                     <div className="text-2xl font-black text-orange-600 flex items-baseline gap-2">
-                        ¥{Math.round(summaryData.subcontractorCost || 0).toLocaleString()}
+                        {isDetailMissing ? '―' : `¥${Math.round(summaryData.subcontractorCost || 0).toLocaleString()}`}
                     </div>
                 </div>
             </div>
@@ -89,27 +112,34 @@ const DashboardTab = ({
                                         <input
                                             type="range" min="0" max="100" step="5"
                                             value={item.progress}
+                                            disabled={isCompleted}
+                                            aria-label={`${item.task}の進捗率`}
+                                            title={isCompleted ? '完了した現場は進捗を100%とみなします' : undefined}
                                             onChange={(e) => {
                                                 const val = Number(e.target.value);
                                                 updateLayer(p => ({ progressData: { ...p.progressData, [item.id]: val } }));
                                             }}
                                             onMouseUp={(e) => saveProgressDB(item.id, Number(e.target.value))}
                                             onTouchEnd={(e) => saveProgressDB(item.id, Number(e.target.value))}
-                                            className="flex-1 h-1.5 bg-slate-200 rounded-lg appearance-none cursor-pointer accent-blue-600"
+                                            className="flex-1 h-1.5 bg-slate-200 rounded-lg appearance-none cursor-pointer accent-blue-600 disabled:cursor-not-allowed disabled:opacity-50"
                                         />
                                         <span className="text-xs font-black text-blue-700 w-8">{item.progress}%</span>
                                     </div>
                                 </td>
                                 <td className="p-4 text-center">
-                                    <div className={`text-lg font-black ${item.variance < 0 ? 'text-red-600' : 'text-green-600'}`}>
-                                        {item.variance > 0 ? '+' : ''}{item.variance.toFixed(1)}%
-                                    </div>
+                                    {item.variance == null ? <div className="text-slate-400">-</div> : (
+                                        <div className={`text-lg font-black ${item.variance < 0 ? 'text-red-600' : 'text-green-600'}`}>
+                                            {item.variance > 0 ? '+' : ''}{item.variance.toFixed(1)}%
+                                        </div>
+                                    )}
                                 </td>
                                 <td className="p-4 text-right">
-                                    <div className={`flex items-center justify-end gap-1 font-black ${item.predictedProfitLoss < 0 ? 'text-red-600' : 'text-green-600'}`}>
-                                        {item.progress > 0 ? `¥${Math.abs(Math.round(item.predictedProfitLoss)).toLocaleString()}` : '-'}
+                                    <div className={`flex items-center justify-end gap-1 font-black ${item.predictedProfitLoss == null ? 'text-slate-400' : item.predictedProfitLoss < 0 ? 'text-red-600' : 'text-green-600'}`}>
+                                        {item.predictedProfitLoss == null ? '日報なし' : item.progress > 0 ? `¥${Math.abs(Math.round(item.predictedProfitLoss)).toLocaleString()}` : '-'}
                                     </div>
-                                    <div className="text-[9px] text-slate-400 font-bold">{item.predictedProfitLoss < 0 ? '損失予知' : '利益見込'}</div>
+                                    {item.predictedProfitLoss != null && (
+                                        <div className="text-[9px] text-slate-400 font-bold">{item.predictedProfitLoss < 0 ? '損失予知' : '利益見込'}</div>
+                                    )}
                                 </td>
                             </tr>
                         ))}
