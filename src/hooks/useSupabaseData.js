@@ -3,7 +3,7 @@ import { supabase } from '../lib/supabase';
 import { fetchAllPages } from '../lib/fetchAllPages';
 import { PROJECT_STATUS } from '../utils/constants';
 import { getSiteManagerSlots, toSiteManagerColumns } from '../utils/siteManagers';
-import { fetchSystemSettings, DEFAULT_HOURLY_WAGE } from './useSystemSettings';
+import { fetchHourlyWage, DEFAULT_HOURLY_WAGE } from './useSystemSettings';
 import { fetchDeparturesByProjects } from './useWorkerDepartures';
 
 // マイグレーション（20261112000000）の適用前は契約テーブルが無い（42P01）。その間は契約なし（全記録を常用）として動かす。
@@ -163,15 +163,15 @@ export function useSupabaseData(showToast) {
             const targetActiveId = forceActiveId ? Number(forceActiveId) : restoredId;
 
             // マスタ・工事一覧・時給は互いに依存しないので並列に取る
-            const [workersRes, certsRes, customersRes, projectsRes, settingsData] = await Promise.all([
+            const [workersRes, certsRes, customersRes, projectsRes, wage] = await Promise.all([
                 fetchWorkersResult(),
                 fetchCertificationsResult(),
                 supabase.from('Customers').select('*').order('name', { ascending: true }),
                 supabase.from('Projects').select('*').order('order', { ascending: true }),
-                // system_settings へのアクセスは useSystemSettings.js に集約している
-                fetchSystemSettings('hourly_wage').catch((e) => {
+                // 人工単価（cost_settings）へのアクセスは useSystemSettings.js に集約している
+                fetchHourlyWage().catch((e) => {
                     // 時給が取れなくても他のマスタ表示は続行する（既定値のまま）
-                    console.error('システム設定取得エラー:', e);
+                    console.error('人工単価の取得エラー:', e);
                     return null;
                 }),
             ]);
@@ -179,7 +179,7 @@ export function useSupabaseData(showToast) {
 
             setWorkers(withCertifications(workersRes.data, certsRes.data));
             setCustomers(customersRes.data || []);
-            if (settingsData) setHourlyWage(settingsData.hourly_wage);
+            if (wage != null) setHourlyWage(wage);
 
             // 明細を読む現場（完了以外 ＋ 現在表示予定のアクティブID）と、集計だけ取る現場に分ける
             const pData = projectsRes.data || [];

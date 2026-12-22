@@ -685,6 +685,7 @@ CREATE POLICY "inventory images delete authenticated" ON storage.objects
 | `subcontractors_directory`（ビュー。標準単価なし） | 読み取り | 読み取り | 不可 | 不可 |
 | `subcontractor_records_directory`（ビュー。単価なし） | 読み取り | 読み取り | 不可 | 不可 |
 | `get_project_cost_summaries` RPC（原価の集計） | 可 | 不可 | 不可 | 不可 |
+| `cost_settings`（人工単価。書き込みは admin だけ） | 読み取り | 不可 | 不可 | 不可 |
 | `confirm_subcontract_contract` RPC | 可 | 不可 | 不可 | 不可 |
 
 - 暫定契約の作成は `SubcontractorRecords` の BEFORE トリガー（SECURITY DEFINER）が行う。worker は契約の基表に書けない。

@@ -321,7 +321,7 @@ id=1 の単一レコードで管理。
 
 | カラム | 型 | 説明 |
 |--------|-----|------|
-| hourly_wage | int4 | 人工単価（円/時間）|
+| hourly_wage | int4 | 旧・人工単価。使わない。`cost_settings.hourly_wage` に移した（管理者・事務だけが読める。列は `20261227010000` で消す）|
 | company_name | text | 自社名 |
 | company_address | text | 自社住所 |
 | company_tel | text | 自社電話番号 |
@@ -527,7 +527,7 @@ window.addEventListener('beforeunload', (e) => {
 
 ### 原価集計（DashboardTab / useDashboardStats）
 
-計算の本体は `src/utils/projectUtils.js` の `summarizeTaskCosts`（管理画面と作業員画面で共通）。金額は「目標時間との差 × 人工単価（円/時間。`system_settings` の基本設定）」で出す予測損益で、見積金額から原価を引く形ではない。
+計算の本体は `src/utils/projectUtils.js` の `summarizeTaskCosts`（管理画面と作業員画面で共通）。金額は「目標時間との差 × 人工単価（円/時間。`cost_settings`）」で出す予測損益で、見積金額から原価を引く形ではない。
 
 ```
 工種ごと（ProjectTasks）
@@ -571,7 +571,7 @@ window.addEventListener('beforeunload', (e) => {
 - 材料費が入っていない（工事コードが無い・台帳に行が無い）、日報の無い作業項目がある、などは注意書きで知らせる。
 - 契約金額は工事基本設定で入れる。「受注した見積から入れる」は、現場に紐付いた受注の見積の税込合計から税抜合計を戻して足す（`subtotalFromTotal`）。自動では入れない。
 - 契約金額と粗利は管理者・事務だけが見られる（2026-12-22 決定）。`Projects` の基表は RLS で管理者・事務だけが読める。作業員画面は、作業項目を見積金額の無い `project_tasks_directory` から読む。
-- 残っている抜け道: 作業員は目標時間と `system_settings.hourly_wage`（人工単価）を API から読めるため、見積金額から決めた目標時間では金額を逆算できる。
+- 人工単価は `cost_settings`（id=1 の固定 1 行。読むのは管理者・事務、書くのは管理者）に置く。作業員が読める `system_settings` に置くと、目標時間 × 人工単価 で見積金額を逆算できるため。
 
 ### 見積書明細の行タイプ
 
