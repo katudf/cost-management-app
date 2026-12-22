@@ -70,7 +70,7 @@
 | 1 | `refactor/worker-p1-pure` | 純粋関数を切り出してテストで固定する（§5.1） | なし |
 | 2a | `refactor/worker-app-2a` | 結合の弱いフックを切り出す。**✅ 2026-12-22 実施** | なし |
 | 2b | `refactor/worker-app-2b1`〜 | reducer と、結合の強いフックを切り出す。3 回に分ける（下の「フェーズ 2b の区切り」）。**✅ 2026-12-22 実施** | なし |
-| 3 | `refactor/worker-p3-components` | JSX をコンポーネントに分ける。見た目のクラスは変えない | なし |
+| 3 | `refactor/worker-p3-components` | JSX をコンポーネントに分ける。見た目のクラスは変えない。**✅ 2026-12-23 実施** | なし |
 | 4 | `feat/worker-ui-*`（候補ごとに分けてよい） | UI の改善（§6）と、残りの不具合の修正 | あり |
 
 ### フェーズ 0: 安全網
@@ -105,6 +105,12 @@
       - `useUnsavedGuard` は管理側と共通の部品なので、ロードマップの P2-5 で作る。
       - 分ける前に、管理者が先に直したときの競合、入力の誤りと時間の重複、承認済みの残業の変更、コピーでの置き換え、読み込みの失敗、送信中の操作、共通現場の作業項目の自動作成を E2E（`tests/e2e/worker-submit.spec.ts`）で固定した。
 - フェーズ 3: 外枠の `WorkerApp` と `WorkerReportScreen` に分け、§5.3 の部品に JSX を移す。375px 幅とデスクトップ幅で確かめる。
+  - 実施結果（2026-12-23）: §5.3 の部品に、会社出発時間の `DepartureCard` を加えた 18 個を作り、`WorkerApp.jsx` は約 1400 行から約 770 行になった。JSX は部品を並べるだけになり、残りはフックの組み立てと値の計算。
+  - **`WorkerReportScreen` には分けていない。** フックをログインの判定より内側に移すと、ログアウトや読み込みのたびに作業日や入力の状態が作り直され、動きが変わるため。認証の分岐は `WorkerApp` に残した。
+  - 送信のフックに渡す値の整理もしていない（値の数は変わらず、見た目の分割と混ぜると確かめにくいため）。
+  - 現場の切替は、チップと選択欄に同じ処理が 2 つあったので `selectProject` の 1 つにした。
+  - 確認: 分ける前と後で、10 個の状態（未選択・入力中・送信後・重複の警告・下書き・オフライン・職長・代理入力など）の HTML を書き出して比べ、完全に同じだった。375px と 1280px の画像は、送信や保存の時刻が出る画面のほかは同じだった。
+  - 分ける前に、本日サマリー、入力済みの現場の切替、残業の理由とメモ、承認待ちの件数、出発の目安、作業項目の無い現場、休みとパスワード変更の開閉を E2E（`tests/e2e/worker-screen.spec.ts`）で固定した。
 
 ---
 
@@ -199,9 +205,9 @@
 
 **コンポーネント（`src/components/worker/*.jsx`）**
 
-`WorkerApp`（外枠。認証の分岐だけ）→ `WorkerReportScreen`（フックを組み立てる）→ `WorkerHeader` / `StaffWorkerSwitcher` / `DateNavigator` / `ApprovalNoticesBanner` / `DraftQueueBanner` / `BreakSettingsPanel` / `DailySummaryCard` / `EnteredProjectChips` / `TimeOverlapWarnings` / `ProjectSelector` / `ForemanDashboard` / `PendingApprovalList`（残業と作業手当を `kind` で分ける）/ `TaskCard` と `TimeSlotRow` / `OvertimeReasonCard` / `SubcontractorSection` / `SubmitFooter` / `PasswordChangeDialog`
+`WorkerApp`（認証の分岐と、フックの組み立て。`WorkerReportScreen` に分けなかった理由は §3 のフェーズ 3）→ `WorkerHeader` / `StaffWorkerSwitcher` / `DateNavigator` / `ApprovalNoticesBanner` / `DraftQueueBanner` / `BreakSettingsPanel` / `DailySummaryCard` / `EnteredProjectChips` / `TimeOverlapWarnings` / `ProjectSelector` / `ForemanDashboard` / `PendingApprovalList`（残業と作業手当を `kind` で分ける）/ `DepartureCard` / `TaskCard` と `TimeSlotRow` / `OvertimeReasonCard` / `SubcontractorSection` / `SubmitFooter` / `PasswordChangeDialog`
 
-一番深い受け渡しは Screen → TaskCard → TimeSlotRow の 3 段。`actions` を 1 つの props にまとめれば足りるので、Context は作らない。
+一番深い受け渡しは WorkerApp → TaskCard → TimeSlotRow の 3 段。`actions` を 1 つの props にまとめれば足りるので、Context は作らない。
 
 ### 5.4 分割するときに壊しやすい結合
 

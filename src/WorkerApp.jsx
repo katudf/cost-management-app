@@ -1,8 +1,6 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
-import { Loader2, CheckCircle2, AlertCircle, BellRing, Save, Trash2, PlusCircle, Clock, X, CopyPlus, GripVertical, ChevronDown, UserCog } from 'lucide-react';
+import { Loader2, AlertCircle, PlusCircle } from 'lucide-react';
 import WorkerAssignmentView from './components/worker/WorkerAssignmentView';
-import QuarterTimeSelect from './components/worker/QuarterTimeSelect';
-import TimePresetButtons from './components/worker/TimePresetButtons';
 import { latestEndTime, presetTargetSlot } from './components/worker/timePresets';
 import DayLeaveSection from './components/worker/DayLeaveSection';
 import MyLeaveDialog from './components/paidLeave/MyLeaveDialog';
@@ -12,15 +10,13 @@ import ResetPasswordScreen from './components/auth/ResetPasswordScreen';
 import { useToast } from './components/Toast';
 import { useConfirm } from './components/ConfirmProvider';
 import { calculateNinku, getSeasonConfig, formatTimeDisplay, toMinutes, isEarlyRuleActive, getDepartureTarget, getDepartureStandard, calculateDepartureHours } from './utils/workTimeUtils';
-import { COMPANY_TASK_PROJECT_NAME, LEGACY_LEAVE_PROJECT_NAMES, PROJECT_STATUS, SESSION_KIND } from './utils/constants';
+import { LEGACY_LEAVE_PROJECT_NAMES, SESSION_KIND } from './utils/constants';
 import { writeStorage, removeStorage } from './utils/safeStorage';
-import OwnPasswordChange from './components/tabs/settings/OwnPasswordChange';
 import WorkerNoAccessScreen from './components/auth/WorkerNoAccessScreen';
 import { getDraftQueue } from './utils/offlineCache';
 import { newClientUuid } from './utils/dailyReportSave';
-import { draftKeyOf, isSameDraftTarget, selectNotifiableDrafts, selectWorkerDrafts, isWorkerDraft } from './utils/draftQueueUtils';
+import { isSameDraftTarget, selectNotifiableDrafts, selectWorkerDrafts, isWorkerDraft } from './utils/draftQueueUtils';
 import { summarizeForemanProgress } from './utils/projectUtils';
-import ForemanProgressCard from './components/worker/ForemanProgressCard';
 import { useWorkerSession } from './hooks/useWorkerSession';
 import { useOnlineStatus } from './hooks/useOnlineStatus';
 import { useWorkerDayRecords } from './hooks/useWorkerDayRecords';
@@ -38,7 +34,6 @@ import { useReportActions } from './hooks/useReportActions';
 import { useDailyReportSubmit } from './hooks/useDailyReportSubmit';
 import { useDailyReportForm } from './hooks/useDailyReportForm';
 import { useTaskDragReorder } from './hooks/useTaskDragReorder';
-import ProgressStepInput from './components/worker/ProgressStepInput';
 import { calculateTimeOverlapWarnings } from './utils/timeOverlapUtils';
 // ローカルタイムゾーンでの 'YYYY-MM-DD' 生成は dateUtils が持ち主
 import { toDateStr } from './utils/dateUtils';
@@ -46,10 +41,26 @@ import { toDateStr } from './utils/dateUtils';
 import { applyTaskOrder } from './utils/taskOrderUtils';
 import { useProjectNinku } from './hooks/useProjectNinku';
 import { resolveOvertimeApprover } from './utils/siteManagers';
-import { formatNinkuRatio, NINKU_SOURCE_NOTE } from './utils/ninkuDisplay';
+import { formatNinkuRatio } from './utils/ninkuDisplay';
 import { sumOtherProjectsHours, calculateTasksWithHours, firstStartOfTasks } from './utils/dailyReportCalc';
 import { getSubmitStatus, submitTargetKey, undeliveredReportsLabel } from './utils/workerSubmitStatus';
-import SubmitStatusBadge from './components/worker/SubmitStatusBadge';
+import StaffWorkerSwitcher from './components/worker/StaffWorkerSwitcher';
+import DateNavigator from './components/worker/DateNavigator';
+import ApprovalNoticesBanner from './components/worker/ApprovalNoticesBanner';
+import DraftQueueBanner from './components/worker/DraftQueueBanner';
+import BreakSettingsPanel from './components/worker/BreakSettingsPanel';
+import DailySummaryCard from './components/worker/DailySummaryCard';
+import EnteredProjectChips from './components/worker/EnteredProjectChips';
+import TimeOverlapWarnings from './components/worker/TimeOverlapWarnings';
+import ProjectSelector from './components/worker/ProjectSelector';
+import ForemanDashboard from './components/worker/ForemanDashboard';
+import PendingApprovalList from './components/worker/PendingApprovalList';
+import DepartureCard from './components/worker/DepartureCard';
+import TaskCard from './components/worker/TaskCard';
+import OvertimeReasonCard from './components/worker/OvertimeReasonCard';
+import SubcontractorSection from './components/worker/SubcontractorSection';
+import SubmitFooter from './components/worker/SubmitFooter';
+import PasswordChangeDialog from './components/worker/PasswordChangeDialog';
 import OfflineBanner from './components/worker/OfflineBanner';
 import WorkerHeader from './components/worker/WorkerHeader';
 import NextAssignmentCard from './components/worker/NextAssignmentCard';
@@ -496,13 +507,6 @@ const WorkerApp = () => {
     const isForeman = activeProject && activeProject.foreman_worker_id === loggedInWorker.id;
     // この人の残業を誰が承認するか（残業の理由の欄に出す）
     const overtimeApprover = resolveOvertimeApprover(activeProject, workerDirectory, loggedInWorker.name);
-    const overtimeApproverLabel = overtimeApprover.kind === 'self'
-        ? '自分（自己承認）'
-        : overtimeApprover.kind === 'site_manager'
-            ? `${overtimeApprover.name || '未設定'}（現場管理者）`
-            : overtimeApprover.kind === 'foreman'
-                ? `${overtimeApprover.name || '未設定'}（職長）`
-                : '未設定';
     const seasonConfig = getSeasonConfig(selectedDate);
 
     // 会社出発からの移動時間は、この現場（現場①）の時間・人工に入れる
@@ -519,7 +523,6 @@ const WorkerApp = () => {
     const otherProjectsHours = sumOtherProjectsHours(workerDailyAllRecords, selectedProjectId, selectedDate, effectiveBreakDurations)
         + (departureRowElsewhere ? Number(dayDeparture.row.travel_hours) || 0 : 0);
     const totalDailyHours = totalInputHours + otherProjectsHours;
-
 
     let foremanSummary = null;
     if (isForeman) {
@@ -543,12 +546,31 @@ const WorkerApp = () => {
     const scheduledStartStr = `${Math.floor(seasonConfig.scheduledStart / 60)}:${String(seasonConfig.scheduledStart % 60).padStart(2, '0')}`;
     const scheduledEndStr = `${Math.floor(seasonConfig.scheduledEnd / 60)}:${String(seasonConfig.scheduledEnd % 60).padStart(2, '0')}`;
 
-    // 'YYYY-MM-DD' を days 日ずらす
-    const shiftDateStr = (dateStr, days) => {
-        const d = new Date(dateStr + 'T00:00:00');
-        d.setDate(d.getDate() + days);
-        return toDateStr(d);
+    // 本日サマリーに出す承認待ちの件数。
+    // 管理者の承認待ちは、今開いている現場に関係なく出す（応援で入る元請けの現場はふだん開いていないことがある）
+    const approvalsWaiting = (isForeman ? pendingApprovals.length + pendingAllowanceApprovals.length : 0) + pendingManagerApprovals.length;
+
+    // 現場を切り替える。未送信の入力があれば、破棄してよいか確認する
+    const selectProject = async (projectId) => {
+        if (blockWhileSaving()) return;
+        if (hasUnsavedChanges && !(await confirm({
+            title: '現場の切り替え',
+            message: '未送信の入力データがあります。入力内容を破棄して現場を切り替えますか？',
+            confirmText: '破棄して切替',
+        }))) return;
+        if (hasUnsavedChanges) discardCurrentAutosave();
+        setHasUnsavedChanges(false);
+        setSelectedProjectId(projectId);
+        writeStorage(projectStorageKey, projectId);
     };
+
+    // 会社出発時間を変えたら未送信にする
+    const changeDeparture = (value) => {
+        setDepartureInput(value);
+        setHasUnsavedChanges(true);
+    };
+
+    const taskActions = { updateTaskField, updateSlotField, applyTimePreset, addTimeSlot, removeTimeSlot, handleTaskHandlePointerDown };
 
     // 作業日を切り替える。未送信の入力があれば、破棄してよいか確認する
     const changeSelectedDate = async (nextDate) => {
@@ -592,127 +614,20 @@ const WorkerApp = () => {
             {!isOnline && <OfflineBanner />}
             {/* 担当者: 入力する作業員の切り替え（本人以外なら代理入力の帯として目立たせる） */}
             {isStaff && (
-                <div className={`text-sm font-bold px-3 py-1.5 flex items-center justify-center gap-2 ${isProxyMode ? 'bg-amber-400 text-amber-950' : 'bg-slate-200 text-slate-700'}`}>
-                    <UserCog size={16} aria-hidden="true" />
-                    <span role="status">{isProxyMode ? '代理入力中：' : '入力する作業員：'}</span>
-                    <select
-                        value={String(loggedInWorker.id)}
-                        onChange={(e) => handleSwitchWorker(e.target.value)}
-                        disabled={isSaving}
-                        aria-label="入力する作業員"
-                        title="入力する作業員を切り替える"
-                        className="bg-white/90 border border-black/10 rounded-md px-2 py-0.5 font-bold text-sm max-w-[60vw]"
-                    >
-                        {!workers.some(w => String(w.id) === String(loggedInWorker.id)) && (
-                            <option value={String(loggedInWorker.id)}>{loggedInWorker.name}</option>
-                        )}
-                        {workers.map(w => <option key={w.id} value={String(w.id)}>{w.name}</option>)}
-                    </select>
-                    {isProxyMode && <span>さん</span>}
-                </div>
+                <StaffWorkerSwitcher worker={loggedInWorker} workers={workers} isProxyMode={isProxyMode} disabled={isSaving} onSwitch={handleSwitchWorker} />
             )}
-            <div className="bg-slate-100 border-b border-slate-200">
-                <div className="max-w-lg mx-auto px-4 py-2 flex items-center gap-2">
-                    <button
-                        type="button"
-                        onClick={() => changeSelectedDate(shiftDateStr(selectedDate, -1))}
-                        disabled={isSaving}
-                        aria-label="前日に移動"
-                        title="前日に移動"
-                        className="shrink-0 w-12 h-12 flex items-center justify-center bg-white border-2 border-blue-200 text-blue-600 rounded-xl font-bold text-lg active:scale-95 transition shadow-sm"
-                    >
-                        ◀
-                    </button>
-                    <div className="relative flex-1 min-w-0">
-                        <input type="date" value={selectedDate} aria-label="作業日" disabled={isSaving}
-                            onChange={(e) => changeSelectedDate(e.target.value)}
-                            className="w-full h-12 bg-white border-2 border-blue-200 text-slate-800 px-3 max-[359px]:px-2 rounded-xl font-bold text-lg max-[359px]:text-sm outline-none focus:border-blue-500 shadow-sm appearance-none" />
-                        {(() => {
-                                const dow = new Date(selectedDate + 'T00:00:00').getDay();
-                                if (Number.isNaN(dow)) return null;
-                                const color = dow === 0 ? 'text-red-600' : dow === 6 ? 'text-blue-600' : 'text-slate-700';
-                                return (
-                                    <span className={`absolute right-14 max-[359px]:right-10 top-1/2 -translate-y-1/2 pointer-events-none font-bold text-lg max-[359px]:text-sm ${color}`} data-testid="selected-weekday">
-                                        ({'日月火水木金土'[dow]})
-                                    </span>
-                                );
-                            })()}
-                    </div>
-                    <button
-                        type="button"
-                        onClick={() => changeSelectedDate(shiftDateStr(selectedDate, 1))}
-                        disabled={isSaving}
-                        aria-label="翌日に移動"
-                        title="翌日に移動"
-                        className="shrink-0 w-12 h-12 flex items-center justify-center bg-white border-2 border-blue-200 text-blue-600 rounded-xl font-bold text-lg active:scale-95 transition shadow-sm"
-                    >
-                        ▶
-                    </button>
-                </div>
-            </div>
+            <DateNavigator date={selectedDate} disabled={isSaving} onChange={changeSelectedDate} />
             </div>
 
             <main className="p-4 max-w-lg mx-auto">
                 {approvalNotices.length > 0 && (
-                    <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-3 mb-4 shadow-sm" role="status">
-                        <div className="flex items-center gap-2 text-emerald-700 font-bold mb-2 text-sm">
-                            <BellRing size={18} /> 承認されました（{approvalNotices.length}件）
-                        </div>
-                        <ul className="space-y-1.5 mb-3">
-                            {approvalNotices.map(n => {
-                                const projectName = projects.find(p => String(p.id) === String(n.project_id))?.name || '（現場名不明）';
-                                const dateLabel = new Date(n.date + 'T00:00:00').toLocaleDateString('ja-JP', { month: 'numeric', day: 'numeric', weekday: 'short' });
-                                const content = n.kind === 'overtime'
-                                    ? `残業 ${n.hours.toFixed(1)}H`
-                                    : `作業手当（${n.task_names.join('・') || '対象作業'}）`;
-                                return (
-                                    <li key={`${n.kind}-${n.id}`} className="bg-white/70 rounded-lg px-2 py-1.5 text-xs text-slate-700">
-                                        <div className="font-bold text-emerald-800">{dateLabel}　{content}</div>
-                                        <div className="text-slate-500">{projectName}{n.approved_by ? `｜承認: ${n.approved_by}` : ''}</div>
-                                    </li>
-                                );
-                            })}
-                        </ul>
-                        {/* 代理入力中は本人が見ていないので「確認した」を出さない */}
-                        {!isProxyMode && (
-                            <button onClick={handleAcknowledgeNotices} disabled={isAcknowledging}
-                                className="w-full bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white font-bold py-2 rounded-lg text-xs transition shadow-sm">
-                                {isAcknowledging ? '記録中…' : '確認した'}
-                            </button>
-                        )}
-                    </div>
+                    <ApprovalNoticesBanner notices={approvalNotices} projects={projects} isProxyMode={isProxyMode}
+                        isAcknowledging={isAcknowledging} onAcknowledge={handleAcknowledgeNotices} />
                 )}
                 {notifiableDraftQueue.length > 0 && (
-                    <div className="bg-orange-50 border border-orange-200 rounded-xl p-3 mb-4 shadow-sm" role="region" aria-label="会社に届いていない日報">
-                        <div className="flex items-center gap-2 text-orange-700 font-bold mb-2 text-sm">
-                            <AlertCircle size={18} aria-hidden="true" /> {undeliveredReportsLabel(notifiableDraftQueue.length)}
-                        </div>
-                        <div className="space-y-2">
-                            {notifiableDraftQueue.map((draft) => {
-                                const projectName = projects.find(p => String(p.id) === String(draft.selectedProjectId))?.name || '（現場名不明）';
-                                return (
-                                    <div key={draftKeyOf(draft)} className="bg-white/60 rounded-lg p-2">
-                                        <p className="text-xs text-orange-600 mb-2 font-medium">
-                                            {projectName}（{draft.selectedDate}）<br />
-                                            {draft.isAutoSaved ?
-                                                (isSameDraftTarget(draft, selectedProjectId, selectedDate, loggedInWorker?.name, loggedInWorker?.id)
-                                                    ? `${new Date(draft.timestamp).toLocaleString('ja-JP')} に自動保存した、送信前の入力があります（いまの入力欄には出ていません）。続けるときは復元してください。`
-                                                    : `${new Date(draft.timestamp).toLocaleString('ja-JP')} に入力中のデータが自動保存されています。`) :
-                                                `${new Date(draft.timestamp).toLocaleString('ja-JP')} に通信エラーで保存されたデータがあります。復元して再送信してください。`}
-                                        </p>
-                                        <div className="flex gap-2">
-                                            <button onClick={() => handleRestoreDraft(draft)} disabled={isSaving} className="flex-1 bg-orange-500 hover:bg-orange-600 text-white font-bold py-2 rounded-lg text-xs transition shadow-sm">
-                                                開いて送る
-                                            </button>
-                                            <button onClick={() => handleDiscardDraft(draft)} className="px-3 bg-white text-orange-500 border border-orange-200 hover:bg-orange-100 font-bold py-2 rounded-lg text-xs transition">
-                                                破棄
-                                            </button>
-                                        </div>
-                                    </div>
-                                );
-                            })}
-                        </div>
-                    </div>
+                    <DraftQueueBanner drafts={notifiableDraftQueue} projects={projects} worker={loggedInWorker}
+                        selectedProjectId={selectedProjectId} selectedDate={selectedDate} disabled={isSaving}
+                        onRestore={handleRestoreDraft} onDiscard={handleDiscardDraft} />
                 )}
 
                 {/* 明日の現場。代理入力中と、配置表に出さない人には出さない */}
@@ -731,217 +646,29 @@ const WorkerApp = () => {
                         <span className="text-xs font-bold text-slate-400">定時 {scheduledStartStr}〜{scheduledEndStr}</span>
                     </div>
 
-                    <section className="bg-amber-50 border border-amber-200 rounded-xl p-3 mb-3" aria-label="休憩設定">
-                        <button type="button" aria-expanded={isBreakSettingsExpanded} aria-controls="worker-break-settings-panel"
-                            onClick={() => setIsBreakSettingsExpanded(value => !value)}
-                            className="w-full flex items-center justify-between gap-3 text-left">
-                            <span className="flex items-center gap-2 min-w-0">
-                                <span className="text-sm font-black text-amber-900 shrink-0">休憩設定</span>
-                                <span className="text-[10px] font-bold text-amber-700 truncate">
-                                    {effectiveBreakDurations.every((duration, index) => duration === defaultBreakDurations[index])
-                                        ? '標準設定'
-                                        : '変更あり'}
-                                </span>
-                            </span>
-                            <ChevronDown size={18} aria-hidden="true"
-                                className={`shrink-0 text-amber-800 transition-transform ${isBreakSettingsExpanded ? 'rotate-180' : ''}`} />
-                        </button>
-                        {isBreakSettingsExpanded && (
-                            <div id="worker-break-settings-panel" className="pt-3">
-                                <p className="text-[11px] text-amber-800 mb-3">休憩を短縮・取らなかった時間帯だけ変更してください。</p>
-                                <div className="space-y-2">
-                                    {seasonConfig.breaks.map((brk, index) => {
-                                        const standard = brk.e - brk.s;
-                                        const shortDuration = Math.floor((standard / 2) / 15) * 15;
-                                        const options = [...new Set([standard, shortDuration, 0])];
-                                        const labels = ['10時休憩', '昼休憩', '15時休憩'];
-                                        return (
-                                            <div key={`${brk.s}-${brk.e}`} className="flex items-center justify-between gap-2">
-                                                <span className="text-xs font-bold text-slate-700 w-20 shrink-0">{labels[index]}</span>
-                                                <div className="flex gap-1.5 flex-1">
-                                                    {options.map(duration => {
-                                                        const selected = effectiveBreakDurations[index] === duration;
-                                                        const label = duration === 0 ? '取得なし' : duration === standard ? `通常 ${duration}分` : `${duration}分`;
-                                                        return (
-                                                            <button key={duration} type="button"
-                                                                disabled={isLoadingBreakSettings || isSaving}
-                                                                aria-label={`${labels[index]}を${label}に設定`}
-                                                                aria-pressed={selected}
-                                                                onClick={() => updateDailyBreakDuration(index, duration)}
-                                                                className={`flex-1 min-h-10 px-2 rounded-lg border text-[11px] font-bold transition disabled:opacity-50 ${selected ? 'bg-amber-600 border-amber-600 text-white shadow-sm' : 'bg-white border-amber-200 text-slate-600 hover:bg-amber-100'}`}>
-                                                                {label}
-                                                            </button>
-                                                        );
-                                                    })}
-                                                </div>
-                                            </div>
-                                        );
-                                    })}
-                                </div>
-                            </div>
-                        )}
-                    </section>
+                    <BreakSettingsPanel breaks={seasonConfig.breaks} durations={effectiveBreakDurations} defaultDurations={defaultBreakDurations}
+                        expanded={isBreakSettingsExpanded} onToggle={() => setIsBreakSettingsExpanded(value => !value)}
+                        disabled={isLoadingBreakSettings || isSaving} onChange={updateDailyBreakDuration} />
 
                     {/* 本日サマリー */}
-                    {(() => {
-                        const enteredProjectIds = [...new Set(workerDailyAllRecords.map(r => r.project_id))];
-                        const enteredCount = enteredProjectIds.length;
-                        // 管理者の承認待ちは、今開いている現場に関係なく出す（応援で入る元請けの現場はふだん開いていないことがある）
-                        const totalApprovalsWaiting = (isForeman ? pendingApprovals.length + pendingAllowanceApprovals.length : 0)
-                            + pendingManagerApprovals.length;
-                        const totalDailyNinku = calculateNinku(totalDailyHours, selectedDate);
-                        return (
-                            <div className="bg-white border border-slate-200 rounded-2xl shadow-sm overflow-hidden mb-2">
-                                <div className="bg-blue-600 px-4 py-3 flex gap-2 items-center text-white shadow-sm">
-                                    <Clock className="shrink-0 w-5 h-5" /><h3 className="font-bold text-sm">本日サマリー</h3>
-                                </div>
-                                <div className="p-4 bg-slate-50 flex flex-col gap-3">
-                                    <div className="grid grid-cols-3 gap-3">
-                                        <div className="bg-white p-3 rounded-xl border border-slate-200 shadow-sm flex flex-col items-center justify-center">
-                                            <div className="text-[10px] font-bold text-slate-500 mb-1">入力済み現場</div>
-                                            <div className="text-2xl font-black text-blue-600">{enteredCount}</div>
-                                        </div>
-                                        <div className="bg-white p-3 rounded-xl border border-slate-200 shadow-sm flex flex-col items-center justify-center">
-                                            <div className="text-[10px] font-bold text-slate-500 mb-1">合計時間</div>
-                                            <div className="text-2xl font-black text-blue-600">{totalDailyHours.toFixed(1)}</div>
-                                        </div>
-                                        <div className="bg-white p-3 rounded-xl border border-slate-200 shadow-sm flex flex-col items-center justify-center">
-                                            <div className="text-[10px] font-bold text-slate-500 mb-1">合計人工</div>
-                                            <div className="text-2xl font-black text-blue-600">{totalDailyNinku.toFixed(2)}</div>
-                                        </div>
-                                    </div>
-                                    {enteredCount === 0 && (
-                                        <div className="text-xs font-bold text-slate-400 text-center">この日はまだ入力がありません</div>
-                                    )}
-                                    {totalApprovalsWaiting > 0 && (
-                                        <div className="flex items-center gap-1.5 bg-orange-50 border border-orange-200 rounded-lg px-3 py-2 text-xs font-bold text-orange-700">
-                                            <AlertCircle size={14} className="shrink-0" /> 承認待ちが{totalApprovalsWaiting}件あります
-                                        </div>
-                                    )}
-                                </div>
-                            </div>
-                        );
-                    })()}
+                    <DailySummaryCard records={workerDailyAllRecords} totalHours={totalDailyHours} date={selectedDate} approvalsWaiting={approvalsWaiting} />
 
                     {/* 入力済み現場の表示 */}
-                    {workerDailyAllRecords.length > 0 && (() => {
-                        const enteredProjectIds = [...new Set(workerDailyAllRecords.map(r => r.project_id))];
-                        const enteredProjects = enteredProjectIds
-                            .map(pid => projects.find(p => p.id === Number(pid)))
-                            .filter(Boolean);
-                        return enteredProjects.length > 0 ? (
-                            <div className="bg-emerald-50 border border-emerald-200 rounded-xl px-3 py-2 mb-2">
-                                <div className="text-[10px] font-bold text-emerald-600 mb-1">✅ この日に入力済みの現場:</div>
-                                <div className="flex flex-wrap gap-1.5">
-                                    {enteredProjects.map(p => {
-                                        const isActive = String(p.id) === String(selectedProjectId);
-                                        return (
-                                            <span key={p.id}
-                                                className={`inline-flex items-center text-xs font-bold rounded-full border active:scale-95 transition ${isActive
-                                                        ? 'bg-blue-100 text-blue-700 border-blue-300'
-                                                        : 'bg-white text-slate-600 border-slate-200'
-                                                    }`}
-                                            >
-                                                {/* 現場名 → タップで切り替え */}
-                                                <span
-                                                    onClick={async () => {
-                                                        if (blockWhileSaving()) return;
-                                                        if (hasUnsavedChanges && !(await confirm({
-                                                            title: '現場の切り替え',
-                                                            message: '未送信の入力データがあります。入力内容を破棄して現場を切り替えますか？',
-                                                            confirmText: '破棄して切替',
-                                                        }))) return;
-                                                        if (hasUnsavedChanges) discardCurrentAutosave();
-                                                        setHasUnsavedChanges(false);
-                                                        setSelectedProjectId(String(p.id));
-                                                        writeStorage(projectStorageKey, String(p.id));
-                                                    }}
-                                                    className="px-2.5 py-1 cursor-pointer hover:opacity-80"
-                                                >
-                                                    {p.name || '無題の現場'}
-                                                </span>
-                                                {/* 削除ボタン */}
-                                                <button
-                                                    onClick={(e) => { e.stopPropagation(); handleDeleteProjectRecords(p); }}
-                                                    disabled={isSaving}
-                                                    aria-label={`${p.name || '現場'}の入力を削除`}
-                                                    title={`${p.name || '現場'}の入力を削除`}
-                                                    className={`pr-2 py-1 transition ${isActive ? 'text-blue-400 hover:text-red-500' : 'text-slate-300 hover:text-red-500'}`}
-                                                >
-                                                    <X size={11} />
-                                                </button>
-                                            </span>
-                                        );
-                                    })}
-                                </div>
-                            </div>
-                        ) : null;
-                    })()}
+                    <EnteredProjectChips records={workerDailyAllRecords} projects={projects} selectedProjectId={selectedProjectId}
+                        disabled={isSaving} onSelect={selectProject} onDelete={handleDeleteProjectRecords} />
 
                     {/* 時間帯重複の警告 */}
                     {timeOverlapWarnings.length > 0 && (
-                        <div className="bg-red-50 border-2 border-red-200 rounded-xl px-3 py-2.5 mb-2">
-                            <div className="text-[10px] font-bold text-red-600 mb-1.5 flex items-center gap-1">
-                                <AlertCircle size={12} /> 作業時間の重複があります
-                            </div>
-                            <div className="flex flex-col gap-1">
-                                {timeOverlapWarnings.map(w => (
-                                    <div key={w.key} className="text-[11px] font-bold text-red-700 bg-red-100 px-2 py-1.5 rounded-lg">
-                                        {w.message}
-                                    </div>
-                                ))}
-                            </div>
-                        </div>
+                        <TimeOverlapWarnings warnings={timeOverlapWarnings} />
                     )}
 
                     {/* この日の休み（有給・振休）の 1 行。入力は「休み」画面で、ここからその日で開く */}
                     <DayLeaveSection worker={loggedInWorker} date={selectedDate} isOnline={isOnline} records={workerDailyAllRecords}
                         unrestricted={isStaff} refreshKey={leaveRefreshKey} onOpen={(date) => setLeaveDialog({ date })} />
 
-                    <label className="block text-sm font-bold text-slate-600 mb-2">現場を選択</label>
-                    <select value={selectedProjectId} disabled={isSaving} onChange={async (e) => {
-                        const value = e.target.value;
-                        if (blockWhileSaving()) return;
-                        if (hasUnsavedChanges && !(await confirm({
-                            title: '現場の切り替え',
-                            message: '未送信の入力データがあります。入力内容を破棄して現場を切り替えますか？',
-                            confirmText: '破棄して切替',
-                        }))) return;
-                        if (hasUnsavedChanges) discardCurrentAutosave();
-                        setHasUnsavedChanges(false);
-                        setSelectedProjectId(value);
-                        writeStorage(projectStorageKey, value);
-                    }}
-                        className="w-full bg-white border-2 border-blue-200 text-slate-800 p-4 rounded-xl font-bold text-lg outline-none focus:border-blue-500 shadow-sm appearance-none">
-                        <option value="">現場を選ぶ...</option>
-                        {projects.filter(p => p.name === COMPANY_TASK_PROJECT_NAME).map(p => (<option key={p.id} value={p.id}>{p.name}</option>))}
-                        {/* 有給は「この日の休み」欄で入れる。旧来の有給用の現場は、入力済み現場のチップから過去分を開いたときだけ出す */}
-                        {projects.filter(p => LEGACY_LEAVE_PROJECT_NAMES.includes(p.name) && String(p.id) === String(selectedProjectId)).map(p => (<option key={p.id} value={p.id}>{p.name}（過去の入力）</option>))}
-                        {projects.filter(p => p.name !== COMPANY_TASK_PROJECT_NAME && !LEGACY_LEAVE_PROJECT_NAMES.includes(p.name) && p.status === PROJECT_STATUS.IN_PROGRESS).map(p => (<option key={p.id} value={p.id}>{p.name || '無題の現場'}</option>))}
-                    </select>
-                    {selectedProjectId && !isLoading && tasks.length > 0 && (
-                        <button
-                            type="button"
-                            onClick={handleCopyPreviousDay}
-                            disabled={isCopyingPreviousDay || isSaving}
-                            className="mt-2 w-full min-h-[44px] flex items-center justify-center gap-2 bg-white border-2 border-blue-200 text-blue-700 rounded-xl text-sm font-bold hover:bg-blue-50 active:bg-blue-100 disabled:opacity-60 transition"
-                        >
-                            {isCopyingPreviousDay ? <Loader2 size={18} className="animate-spin" aria-hidden="true" /> : <CopyPlus size={18} aria-hidden="true" />}
-                            この現場の前回の作業をコピー
-                        </button>
-                    )}
-                    {/* この現場の消化人工 / 目標人工（全員に表示） */}
-                    {selectedProjectId && selectedProjectNinkuLabel && (
-                        <div className="mt-2 bg-white border border-slate-200 rounded-xl px-4 py-2.5 flex items-center justify-between shadow-sm" title={NINKU_SOURCE_NOTE}>
-                            <div className="flex flex-col">
-                                <span className="text-xs font-bold text-slate-500">消化人工 / 目標人工</span>
-                                <span className="text-[10px] text-slate-400">配置表の今日までの配置から算出（仮）</span>
-                            </div>
-                            <div className="text-xl font-black text-slate-800 tabular-nums">
-                                {selectedProjectNinkuLabel.replace('/', ' / ')}<span className="text-xs text-slate-400 font-bold ml-1">人工</span>
-                            </div>
-                        </div>
-                    )}
+                    <ProjectSelector projects={projects} selectedProjectId={selectedProjectId} disabled={isSaving} onSelect={selectProject}
+                        showCopy={!!selectedProjectId && !isLoading && tasks.length > 0} isCopying={isCopyingPreviousDay} onCopy={handleCopyPreviousDay}
+                        ninkuLabel={selectedProjectNinkuLabel} />
                 </div>
 
                 {isLoading && selectedProjectId && <div className="flex justify-center p-10"><Loader2 className="w-8 h-8 text-blue-500 animate-spin" /></div>}
@@ -957,310 +684,36 @@ const WorkerApp = () => {
                     <div className="flex flex-col gap-4">
                         {/* 職長ダッシュボード */}
                         {isForeman && foremanSummary && (
-                            <div className="bg-white border border-slate-200 rounded-2xl shadow-sm overflow-hidden mb-2">
-                                <div className="bg-green-600 px-4 py-3 flex gap-2 items-center text-white shadow-sm">
-                                    <CheckCircle2 className="shrink-0 w-5 h-5" /><h3 className="font-bold text-sm">職長ダッシュボード</h3>
-                                </div>
-                                <div className="bg-green-50 px-4 py-2 border-b border-green-100 text-xs font-bold text-green-800 flex items-start gap-1">
-                                    <span className="text-green-600 mt-0.5">※</span>
-                                    <span>あなたは職長です。本日の作業終了後、各作業項目の<strong className="text-green-700 underline underline-offset-2 mx-1">進捗率</strong>を更新してください。</span>
-                                </div>
-                                <ForemanProgressCard summary={foremanSummary} />
-                            </div>
+                            <ForemanDashboard summary={foremanSummary} />
                         )}
 
                         {/* 職長: 承認待ちの残業申請（現場管理者の分を除く）／現場管理者 1 番目: 管理者の承認待ちの残業申請 */}
-                        {[
-                            { key: 'foreman', show: isForeman, list: pendingApprovals, title: '承認待ちの時間外' },
-                            { key: 'site_manager', show: true, list: pendingManagerApprovals, title: '承認待ちの時間外（現場管理者）' },
-                        ].filter(g => g.show && g.list.length > 0).map(g => (
-                            <div key={g.key} className="bg-white border border-amber-200 rounded-2xl shadow-sm overflow-hidden mb-2">
-                                <div className="bg-amber-500 px-4 py-3 flex gap-2 items-center text-white shadow-sm">
-                                    <Clock className="shrink-0 w-5 h-5" />
-                                    <h3 className="font-bold text-sm">{g.title}（{g.list.length}件）</h3>
-                                </div>
-                                <div className="p-3 flex flex-col gap-2 bg-amber-50">
-                                    {g.list.map(a => {
-                                        const proj = projects.find(p => p.id === Number(a.project_id));
-                                        return (
-                                            <div key={a.id} className="bg-white border border-amber-200 rounded-xl p-3 flex items-center justify-between gap-3">
-                                                <div className="min-w-0 flex-1">
-                                                    <div className="text-xs font-bold text-slate-800 truncate">{a.worker_name}</div>
-                                                    <div className="text-[11px] text-slate-500 font-medium truncate">
-                                                        {a.date} ・ {proj?.name || '現場'}
-                                                    </div>
-                                                    <div className="text-xs font-black text-orange-600 mt-0.5">
-                                                        {Number(a.requested_early_hours) > 0
-                                                            ? `時間外 ${Number(a.requested_hours).toFixed(1)}H（うち早出 ${Number(a.requested_early_hours).toFixed(1)}H・残業 ${Math.max(0, Number(a.requested_hours) - Number(a.requested_early_hours)).toFixed(1)}H）`
-                                                            : `残業 ${Number(a.requested_hours).toFixed(1)}H`}
-                                                    </div>
-                                                    {a.reason && (
-                                                        <div className="text-[11px] text-slate-600 mt-1 bg-slate-50 rounded px-2 py-1 break-words">
-                                                            {a.reason}
-                                                        </div>
-                                                    )}
-                                                </div>
-                                                <button
-                                                    onClick={() => handleApproveOvertime(a.id)}
-                                                    disabled={approvingId === a.id}
-                                                    className="shrink-0 bg-green-600 hover:bg-green-700 disabled:opacity-50 text-white font-bold text-sm px-4 py-2 rounded-lg transition active:scale-95 flex items-center gap-1"
-                                                >
-                                                    {approvingId === a.id
-                                                        ? <Loader2 className="w-4 h-4 animate-spin" />
-                                                        : <CheckCircle2 className="w-4 h-4" />}
-                                                    承認
-                                                </button>
-                                            </div>
-                                        );
-                                    })}
-                                </div>
-                            </div>
-                        ))}
+                        {isForeman && pendingApprovals.length > 0 && (
+                            <PendingApprovalList kind="overtime" title="承認待ちの時間外" approvals={pendingApprovals} projects={projects}
+                                approvingId={approvingId} onApprove={handleApproveOvertime} />
+                        )}
+                        {pendingManagerApprovals.length > 0 && (
+                            <PendingApprovalList kind="overtime" title="承認待ちの時間外（現場管理者）" approvals={pendingManagerApprovals} projects={projects}
+                                approvingId={approvingId} onApprove={handleApproveOvertime} />
+                        )}
 
                         {/* 職長: 承認待ちの作業手当申請 */}
                         {isForeman && pendingAllowanceApprovals.length > 0 && (
-                            <div className="bg-white border border-indigo-200 rounded-2xl shadow-sm overflow-hidden mb-2">
-                                <div className="bg-indigo-500 px-4 py-3 flex gap-2 items-center text-white shadow-sm">
-                                    <CheckCircle2 className="shrink-0 w-5 h-5" />
-                                    <h3 className="font-bold text-sm">承認待ちの作業手当（{pendingAllowanceApprovals.length}件）</h3>
-                                </div>
-                                <div className="p-3 flex flex-col gap-2 bg-indigo-50">
-                                    {pendingAllowanceApprovals.map(a => {
-                                        const proj = projects.find(p => p.id === Number(a.project_id));
-                                        return (
-                                            <div key={a.id} className="bg-white border border-indigo-200 rounded-xl p-3 flex items-center justify-between gap-3">
-                                                <div className="min-w-0 flex-1">
-                                                    <div className="text-xs font-bold text-slate-800 truncate">{a.worker_name}</div>
-                                                    <div className="text-[11px] text-slate-500 font-medium truncate">
-                                                        {a.date} ・ {proj?.name || '現場'}
-                                                    </div>
-                                                    <div className="text-xs font-black text-indigo-600 mt-0.5 break-words">
-                                                        作業手当: {(a.task_names || []).map(name => {
-                                                            const hours = a.task_hours?.[name];
-                                                            return hours != null ? `${name} ${hours.toFixed(1)}h` : name;
-                                                        }).join('、')}
-                                                    </div>
-                                                </div>
-                                                <button
-                                                    onClick={() => handleApproveWorkAllowance(a.id)}
-                                                    disabled={approvingAllowanceId === a.id}
-                                                    className="shrink-0 bg-green-600 hover:bg-green-700 disabled:opacity-50 text-white font-bold text-sm px-4 py-2 rounded-lg transition active:scale-95 flex items-center gap-1"
-                                                >
-                                                    {approvingAllowanceId === a.id
-                                                        ? <Loader2 className="w-4 h-4 animate-spin" />
-                                                        : <CheckCircle2 className="w-4 h-4" />}
-                                                    承認
-                                                </button>
-                                            </div>
-                                        );
-                                    })}
-                                </div>
-                            </div>
+                            <PendingApprovalList kind="allowance" title="承認待ちの作業手当" approvals={pendingAllowanceApprovals} projects={projects}
+                                approvingId={approvingAllowanceId} onApprove={handleApproveWorkAllowance} />
                         )}
 
                         {/* ========== 会社出発時間（遠方の現場の早出。現場①のときだけ） ========== */}
                         {showDepartureField && (
-                            <div className="bg-white rounded-2xl shadow-sm border border-sky-200 overflow-hidden">
-                                <div className="bg-sky-50 px-4 py-3 border-b border-sky-100 flex items-center gap-2">
-                                    <Clock size={16} className="text-sky-600" />
-                                    <h3 className="font-bold text-sky-800 text-sm leading-snug">会社出発時間（早出の時のみ記入）</h3>
-                                </div>
-                                <div className="p-4 flex flex-col gap-2">
-                                    <div className="flex items-center gap-2">
-                                        <div className="flex-1">
-                                            <QuarterTimeSelect value={departureInput} label="会社出発時間"
-                                                onChange={(v) => { setDepartureInput(v || ''); setHasUnsavedChanges(true); }} />
-                                        </div>
-                                        {departureTarget && departureInput !== departureTarget && (
-                                            <button
-                                                type="button"
-                                                onClick={() => { setDepartureInput(departureTarget); setHasUnsavedChanges(true); }}
-                                                className="shrink-0 h-12 px-3 rounded-xl border-2 border-sky-200 bg-white text-sky-700 text-xs font-bold hover:bg-sky-50 transition"
-                                            >
-                                                {isDepartureTargetActual ? '出発時間を入れる' : '目安を入れる'}
-                                            </button>
-                                        )}
-                                        {departureInput && (
-                                            <button
-                                                type="button"
-                                                onClick={() => { setDepartureInput(''); setHasUnsavedChanges(true); }}
-                                                aria-label="会社出発時間を消す"
-                                                title="会社出発時間を消す"
-                                                className="shrink-0 w-10 h-12 flex items-center justify-center rounded-xl text-slate-400 hover:text-red-500 hover:bg-red-50 transition"
-                                            >
-                                                <X size={16} />
-                                            </button>
-                                        )}
-                                    </div>
-                                    <p className="text-[11px] text-slate-500 font-medium">
-                                        {departureTarget ? `${isDepartureTargetActual ? '出発時間' : '目安'} ${departureTarget}（会社出発）。` : ''}
-                                        会社（集合場所）を出た時刻を入れます。
-                                    </p>
-                                    {departureInput && thisFirstStart && departureCalc.travelHours > 0 && (
-                                        <div className="flex items-center gap-1.5 flex-wrap">
-                                            <span className="text-[10px] font-bold text-emerald-600 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded">移動 {departureCalc.travelHours.toFixed(1)}h</span>
-                                            {departureCalc.earlyOkHours > 0 && <span className="text-[10px] font-bold text-sky-700 bg-sky-50 border border-sky-200 px-2 py-0.5 rounded">早出 {departureCalc.earlyOkHours.toFixed(1)}h</span>}
-                                            {departureCalc.earlyUnapprovedHours > 0 && <span className="text-[10px] font-bold text-orange-600 bg-orange-50 border border-orange-200 px-2 py-0.5 rounded">早出（要承認） {departureCalc.earlyUnapprovedHours.toFixed(1)}h</span>}
-                                        </div>
-                                    )}
-                                    {isDepartureBeforeTarget && (
-                                        <p className="text-xs font-bold text-orange-600 flex items-center gap-1">
-                                            <AlertCircle size={14} className="shrink-0" /> {isDepartureTargetActual ? '決められた出発時間' : '目安'}より早い出発です。{departureTarget}より前の分は職長の承認が必要です。
-                                        </p>
-                                    )}
-                                </div>
-                            </div>
+                            <DepartureCard value={departureInput} onChange={changeDeparture} target={departureTarget} isTargetActual={isDepartureTargetActual}
+                                isBeforeTarget={isDepartureBeforeTarget} firstStart={thisFirstStart} calc={departureCalc} />
                         )}
 
                         {/* ========== 作業項目カード ========== */}
-                        {tasksWithCalculation.map((t) => {
-                            const isDragging = draggingTaskId === String(t.id);
-                            const isDragOver = dragOverTaskId === String(t.id);
-                            return (
-                            <div
-                                key={t.id}
-                                data-task-tile-id={String(t.id)}
-                                className={`bg-white rounded-2xl shadow-sm border overflow-hidden transition-shadow ${
-                                    isDragging
-                                        ? 'border-emerald-400 shadow-lg opacity-70 scale-[0.99]'
-                                        : isDragOver
-                                            ? 'border-emerald-400 ring-2 ring-emerald-200'
-                                            : 'border-slate-200'
-                                }`}
-                            >
-                                <div className="bg-slate-50 p-4 border-b border-slate-100 flex justify-between items-center">
-                                    <h3
-                                        role="button"
-                                        tabIndex={0}
-                                        aria-label={`${t.name}：長押しでドラッグして並び替え`}
-                                        title="長押ししてドラッグすると並び替えできます"
-                                        onPointerDown={(e) => handleTaskHandlePointerDown(e, t.id)}
-                                        onContextMenu={(e) => e.preventDefault()}
-                                        className="font-bold text-slate-800 leading-snug flex items-center gap-1.5 select-none cursor-grab active:cursor-grabbing flex-1 min-w-0"
-                                        style={{ touchAction: 'none' }}
-                                    >
-                                        <GripVertical size={16} className="shrink-0 text-slate-400" aria-hidden="true" />
-                                        <span className="min-w-0">{t.name}</span>
-                                    </h3>
-                                    {t.has_any_input && (
-                                        <span className="text-sm font-black text-emerald-600 shrink-0 ml-2">{t.total_hours.toFixed(1)}h</span>
-                                    )}
-                                </div>
-                                <div className="p-4 flex flex-col gap-3">
-                                    {/* 時間帯リスト */}
-                                    <label className="block text-xs font-bold text-slate-400 flex items-center gap-1">
-                                        <Clock size={12} /> 作業時間
-                                    </label>
-                                    {(() => {
-                                        const target = presetTargetSlot(t);
-                                        return (
-                                            <TimePresetButtons
-                                                seasonConfig={seasonConfig}
-                                                previousEnd={previousEndFor(t)}
-                                                currentStart={target?.start_time}
-                                                currentEnd={target?.end_time}
-                                                onApply={(start, end) => applyTimePreset(t, start, end)}
-                                            />
-                                        );
-                                    })()}
-
-                                    {t.time_slots.map((slot, slotIdx) => {
-                                        const sc = t.slotCalcs[slotIdx];
-                                        return (
-                                            <div key={slot.slot_id} className="flex flex-col gap-1">
-                                                <div className="flex items-center gap-2">
-                                                    <div className="flex-1">
-                                                        {slotIdx === 0 && <label className="block text-[10px] font-bold text-slate-400 mb-1">開始</label>}
-                                                        <QuarterTimeSelect value={slot.start_time} label="開始時刻"
-                                                            onChange={(v) => updateSlotField(t.id, slot.slot_id, 'start_time', v)} />
-                                                    </div>
-                                                    <span className={`text-slate-400 font-black text-lg ${slotIdx === 0 ? 'mt-5' : ''}`}>〜</span>
-                                                    <div className="flex-1">
-                                                        {slotIdx === 0 && <label className="block text-[10px] font-bold text-slate-400 mb-1">終了</label>}
-                                                        <QuarterTimeSelect value={slot.end_time} label="終了時刻"
-                                                            onChange={(v) => updateSlotField(t.id, slot.slot_id, 'end_time', v)} />
-                                                    </div>
-                                                    <div className={`flex flex-col justify-center ${slotIdx === 0 ? 'mt-5' : ''}`}>
-                                                        <label className="flex items-center gap-1 bg-white border-2 border-slate-200 px-2 h-12 rounded-xl cursor-pointer hover:bg-slate-50 transition">
-                                                            <input type="checkbox" checked={slot.is_overnight || false} onChange={(e) => updateSlotField(t.id, slot.slot_id, 'is_overnight', e.target.checked)} className="w-4 h-4 text-blue-600 cursor-pointer" />
-                                                            <span className="text-[10px] font-bold text-slate-500 whitespace-nowrap leading-none">翌日</span>
-                                                        </label>
-                                                    </div>
-                                                    {/* 削除ボタン（スロットが2つ以上の場合のみ） */}
-                                                    {t.time_slots.length > 1 && (
-                                                        <button onClick={() => removeTimeSlot(t.id, slot.slot_id, slot.record_id)}
-                                                            aria-label="この時間帯を削除" title="この時間帯を削除"
-                                                            className={`w-8 h-8 flex items-center justify-center rounded-lg text-slate-400 hover:text-red-500 hover:bg-red-50 transition shrink-0 ${slotIdx === 0 ? 'mt-5' : ''}`}>
-                                                            <X size={16} />
-                                                        </button>
-                                                    )}
-                                                </div>
-                                                {/* このスロットの計算結果バッジ */}
-                                                {sc.has_input && (
-                                                    <div className="flex items-center gap-1.5 ml-1 flex-wrap">
-                                                        <span className="text-[10px] font-bold text-emerald-600 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded">実働 {sc.netWorkHours.toFixed(1)}h</span>
-                                                        {sc.earlyOvertimeHours > 0 && <span className="text-[10px] font-bold text-sky-700 bg-sky-50 border border-sky-200 px-2 py-0.5 rounded">早出 {sc.earlyOvertimeHours.toFixed(1)}h</span>}
-                                                        {sc.earlyUnapprovedHours > 0 && <span className="text-[10px] font-bold text-orange-600 bg-orange-50 border border-orange-200 px-2 py-0.5 rounded">早出（要承認） {sc.earlyUnapprovedHours.toFixed(1)}h</span>}
-                                                        {sc.lateOvertimeHours - (sc.earlyUnapprovedHours || 0) > 0.001 && <span className="text-[10px] font-bold text-orange-600 bg-orange-50 border border-orange-200 px-2 py-0.5 rounded">残業 {(sc.lateOvertimeHours - (sc.earlyUnapprovedHours || 0)).toFixed(1)}h</span>}
-                                                        {sc.breakMinutes > 0 && <span className="text-[10px] font-bold text-slate-400 bg-slate-50 border border-slate-200 px-2 py-0.5 rounded">休憩{sc.breakMinutes}分控除</span>}
-                                                    </div>
-                                                )}
-                                            </div>
-                                        );
-                                    })}
-
-                                    {/* 時間帯追加ボタン */}
-                                    <button onClick={() => addTimeSlot(t.id)}
-                                        className="w-full border-2 border-dashed border-blue-200 text-blue-500 hover:bg-blue-50 hover:border-blue-400 py-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1 transition">
-                                        <PlusCircle size={14} /> 時間帯を追加
-                                    </button>
-
-                                    {/* 合計表示（複数スロットの場合） */}
-                                    {t.has_any_input && t.time_slots.length > 1 && (
-                                        <div className="flex items-center gap-2 flex-wrap bg-emerald-50 border border-emerald-200 p-2 rounded-lg">
-                                            <span className="text-xs font-bold text-emerald-700">合計: {t.total_hours.toFixed(1)}h</span>
-                                            {t.total_overtime > 0 && (
-                                                <span className="text-xs font-bold text-orange-600">
-                                                    （うち{[
-                                                        t.total_early > 0 ? `早出 ${t.total_early.toFixed(1)}h` : null,
-                                                        t.total_early_unapproved > 0 ? `早出（要承認） ${t.total_early_unapproved.toFixed(1)}h` : null,
-                                                        t.total_late - t.total_early_unapproved > 0.001 ? `残業 ${(t.total_late - t.total_early_unapproved).toFixed(1)}h` : null,
-                                                    ].filter(Boolean).join('・')}）
-                                                </span>
-                                            )}
-                                        </div>
-                                    )}
-
-                                    {/* 作業手当 */}
-                                    {t.has_any_input && (
-                                        <label className={`flex items-center gap-2 p-3 rounded-lg border-2 cursor-pointer transition select-none ${t.work_allowance ? 'bg-amber-50 border-amber-300' : 'bg-slate-50 border-slate-200 hover:bg-slate-100'}`}>
-                                            <input type="checkbox" checked={t.work_allowance || false}
-                                                onChange={(e) => updateTaskField(t.id, 'work_allowance', e.target.checked)}
-                                                className="w-5 h-5 text-amber-500 accent-amber-500 cursor-pointer" />
-                                            <span className={`text-sm font-bold ${t.work_allowance ? 'text-amber-700' : 'text-slate-500'}`}>作業手当の対象</span>
-                                        </label>
-                                    )}
-
-                                    {/* メモ */}
-                                    {t.has_any_input && (
-                                        <input type="text" placeholder="メモ（任意）" value={t.today_note || ''}
-                                            onChange={(e) => updateTaskField(t.id, 'today_note', e.target.value)}
-                                            className="w-full bg-slate-50 border border-slate-200 p-3 rounded-lg text-sm outline-none focus:border-blue-400" />
-                                    )}
-
-                                    {/* 職長のみ進捗 */}
-                                    {isForeman && (
-                                        <ProgressStepInput
-                                            taskName={t.name}
-                                            value={t.progress_percentage}
-                                            savedValue={t.saved_progress}
-                                            onChange={(value) => updateTaskField(t.id, 'progress_percentage', value)}
-                                        />
-                                    )}
-                                </div>
-                            </div>
-                            );
-                        })}
+                        {tasksWithCalculation.map(t => (
+                            <TaskCard key={t.id} task={t} seasonConfig={seasonConfig} previousEnd={previousEndFor(t)} isForeman={isForeman}
+                                isDragging={draggingTaskId === String(t.id)} isDragOver={dragOverTaskId === String(t.id)} actions={taskActions} />
+                        ))}
 
                         {/* 新規作業項目追加 */}
                         <button onClick={handleAddNewTask}
@@ -1270,70 +723,14 @@ const WorkerApp = () => {
 
                         {/* 残業理由（残業がある場合のみ・任意） */}
                         {totalInputOvertimeHours > 0 && (
-                            <div className="bg-white rounded-2xl shadow-sm border border-orange-200 overflow-hidden mt-2">
-                                <div className="bg-orange-50 px-4 py-3 border-b border-orange-100 flex items-center gap-2">
-                                    <Clock size={16} className="text-orange-500" />
-                                    <h3 className="font-bold text-orange-800 text-sm leading-snug">
-                                        承認が必要な時間外 {totalInputOvertimeHours.toFixed(1)}H の理由（任意）
-                                    </h3>
-                                    <span className="ml-auto text-[10px] font-bold text-orange-600 shrink-0">{totalInputEarlyUnapprovedHours > 0 ? `うち早出 ${totalInputEarlyUnapprovedHours.toFixed(1)}H。` : ''}承認が必要（条件内の早出は不要）</span>
-                                </div>
-                                <div className="p-4">
-                                    <textarea
-                                        value={overtimeReason}
-                                        onChange={(e) => dispatchForm({ type: 'OVERTIME_REASON_CHANGED', reason: e.target.value })}
-                                        rows={2}
-                                        placeholder="例）天候による作業遅れの挽回、緊急対応 など"
-                                        className="w-full bg-slate-50 border border-slate-200 p-3 rounded-lg text-sm outline-none focus:border-orange-400 resize-none"
-                                    />
-                                    <p className="text-xs font-bold text-slate-600 mt-1.5">
-                                        承認者：{overtimeApproverLabel}
-                                    </p>
-                                    <p className="text-[11px] text-slate-400 font-medium mt-0.5">
-                                        {overtimeApprover.kind === 'self'
-                                            ? '送信すると承認待ちになります。承認待ちの一覧から自分で承認してください。'
-                                            : '送信すると承認者へ承認申請されます。'}
-                                    </p>
-                                </div>
-                            </div>
+                            <OvertimeReasonCard hours={totalInputOvertimeHours} earlyHours={totalInputEarlyUnapprovedHours} reason={overtimeReason}
+                                onChange={(reason) => dispatchForm({ type: 'OVERTIME_REASON_CHANGED', reason })} approver={overtimeApprover} />
                         )}
 
                         {/* 協力業者 (職長のみ) */}
                         {isForeman && (
-                            <div className="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden mt-2 mb-20">
-                                <div className="bg-blue-50 p-4 border-b border-blue-100 flex justify-between items-center">
-                                    <h3 className="font-bold text-blue-800 leading-snug">協力業者 (常用)</h3>
-                                    <button onClick={addSubcontractor} className="bg-blue-600 text-white text-xs px-3 py-1.5 rounded-lg font-bold shadow-sm hover:bg-blue-700 transition">+ 追加</button>
-                                </div>
-                                <div className="p-4 flex flex-col gap-3">
-                                    {subcontractors.length === 0 ? (
-                                        <div className="text-center py-4 text-slate-400 text-sm font-bold border-2 border-dashed border-slate-100 rounded-xl">追加ボタンから業者を入力してください</div>
-                                    ) : subcontractors.map(s => (
-                                        <div key={s.id} className="flex gap-2 items-center bg-slate-50 p-2 rounded-xl border border-slate-100">
-                                            {subcontractorDirectory.length > 0 ? (
-                                                <select value={s.company_name || ''} aria-label="会社名" onChange={(e) => updateSubcontractor(s.id, 'company_name', e.target.value)}
-                                                    className="flex-1 min-w-0 bg-white border border-slate-200 p-2 rounded-lg text-sm font-bold outline-none focus:border-blue-400">
-                                                    <option value="">会社を選択</option>
-                                                    {/* 登録外の名前（過去に手入力した記録）は、そのまま選べるように残す */}
-                                                    {s.company_name && !subcontractorDirectory.some(d => d.name === s.company_name) && (
-                                                        <option value={s.company_name}>{s.company_name}</option>
-                                                    )}
-                                                    {subcontractorDirectory.map(d => <option key={d.id} value={d.name}>{d.name}</option>)}
-                                                </select>
-                                            ) : (
-                                                <input type="text" placeholder="会社名" value={s.company_name || ''} onChange={(e) => updateSubcontractor(s.id, 'company_name', e.target.value)}
-                                                    className="flex-1 min-w-0 bg-white border border-slate-200 p-2 rounded-lg text-sm font-bold outline-none focus:border-blue-400" />
-                                            )}
-                                            <div className="flex items-center gap-1 shrink-0">
-                                                <input type="number" min="0.1" step="0.1" value={s.worker_count || ''} onChange={(e) => updateSubcontractor(s.id, 'worker_count', Number(e.target.value))}
-                                                    className="w-16 bg-white border border-slate-200 p-2 rounded-lg text-sm text-center font-bold outline-none focus:border-blue-400" />
-                                                <span className="text-xs font-bold text-slate-500">人</span>
-                                            </div>
-                                            <button onClick={() => removeSubcontractor(s.id)} aria-label="協力業者を削除" title="協力業者を削除" className="w-8 h-8 flex items-center justify-center shrink-0 rounded-lg text-slate-400 hover:text-red-500 hover:bg-red-50 transition"><Trash2 size={16} /></button>
-                                        </div>
-                                    ))}
-                                </div>
-                            </div>
+                            <SubcontractorSection subcontractors={subcontractors} directory={subcontractorDirectory}
+                                onAdd={addSubcontractor} onChange={updateSubcontractor} onRemove={removeSubcontractor} />
                         )}
                     </div>
                 )}
@@ -1341,43 +738,12 @@ const WorkerApp = () => {
 
             {/* 送信フッター */}
             {selectedProjectId && tasks.length > 0 && (
-                <div ref={submitFooterRef} className="fixed bottom-0 left-0 right-0 p-4 bg-gradient-to-t from-slate-100 via-slate-100/90 to-transparent pointer-events-none z-40">
-                    <div className="max-w-lg mx-auto flex flex-col gap-2 pointer-events-auto">
-                        {saveMessage && <div className="bg-green-600 text-white text-sm font-bold p-3 rounded-xl text-center shadow-lg">{saveMessage}</div>}
-                        <SubmitStatusBadge status={submitStatus} />
-                        <button onClick={handleSubmit} disabled={isSaving}
-                            className="w-full bg-blue-600 text-white py-4 rounded-xl shadow-xl shadow-blue-600/20 active:bg-blue-700 transition flex flex-col justify-center items-center gap-1 disabled:opacity-70">
-                            <div className="flex items-center gap-2 font-black text-lg">
-                                {isSaving ? <Loader2 className="animate-spin" aria-hidden="true" /> : <Save aria-hidden="true" />} {isSaving ? '送信中…' : '実績を送信'}
-                            </div>
-                            <div className="text-blue-200 text-sm font-bold flex items-center gap-1 flex-wrap justify-center">
-                                この現場: <span className="text-white text-lg">{totalInputHours.toFixed(1)}</span> h
-                                <span className="text-blue-300 mx-0.5">({currentSiteNinku}人工)</span>
-                                {otherProjectsHours > 0 && (
-                                    <><span className="mx-1 text-blue-300">│</span>本日合計: <span className="text-yellow-300 text-lg">{totalDailyHours.toFixed(1)}</span> h</>
-                                )}
-                            </div>
-                        </button>
-                    </div>
-                </div>
+                <SubmitFooter footerRef={submitFooterRef} message={saveMessage} status={submitStatus} isSaving={isSaving}
+                    siteHours={totalInputHours} siteNinku={currentSiteNinku} otherHours={otherProjectsHours} dailyHours={totalDailyHours}
+                    onSubmit={handleSubmit} />
             )}
 
-            {/* 配置表（全画面・閲覧専用） */}
-            {showPasswordChange && (
-                <div className="fixed inset-0 z-50 bg-black/50 flex items-start sm:items-center justify-center p-4 overflow-y-auto" role="dialog" aria-modal="true" aria-label="パスワード変更">
-                    <div className="w-full max-w-md bg-white rounded-2xl shadow-xl p-4 relative">
-                        <button
-                            onClick={() => setShowPasswordChange(false)}
-                            aria-label="閉じる"
-                            title="閉じる"
-                            className="absolute top-2 right-2 p-2 rounded-full text-slate-400 hover:text-slate-700 hover:bg-slate-100"
-                        >
-                            <X size={18} />
-                        </button>
-                        <OwnPasswordChange />
-                    </div>
-                </div>
-            )}
+            {showPasswordChange && <PasswordChangeDialog onClose={() => setShowPasswordChange(false)} />}
             {/* 「休み」画面。代理入力中は代理先の作業員の休みを開き、その人の分として入れる（§11 G3） */}
             {leaveDialog && (
                 <MyLeaveDialog
@@ -1392,6 +758,7 @@ const WorkerApp = () => {
                     onChanged={() => setLeaveRefreshKey(k => k + 1)}
                 />
             )}
+            {/* 配置表（全画面・閲覧専用） */}
             {showAssignmentChart && (
                 <WorkerAssignmentView
                     workers={assignmentWorkers}
