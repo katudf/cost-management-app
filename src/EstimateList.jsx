@@ -27,6 +27,7 @@ import { useToast } from './components/Toast';
 import { ESTIMATE_STATUS, ESTIMATE_STATUS_LABEL } from './utils/constants';
 import CustomerResolveModal from './components/estimate/CustomerResolveModal';
 import FixedFeeSettingsTab from './components/estimate/FixedFeeSettingsTab';
+import { useConfirmLeave } from './hooks/useUnsavedGuard';
 import { loadChunk } from './utils/chunkLoad';
 import {
   buildImportItems,
@@ -170,6 +171,7 @@ const EstimateList = ({ onEdit }) => {
   const [loadingTrash, setLoadingTrash] = useState(false);
   const [importing, setImporting] = useState(false);
   const [pendingImport, setPendingImport] = useState(null); // 顧客未確定のExcel取込データ
+  const confirmLeave = useConfirmLeave();
   const [view, setView] = useState('list'); // 'list' = 見積書一覧 / 'settings' = 設定（法定福利費・安全費）
   const fileInputRef = useRef(null);
 
@@ -443,7 +445,7 @@ const EstimateList = ({ onEdit }) => {
             type="button"
             role="tab"
             aria-selected={view === key}
-            onClick={() => setView(key)}
+            onClick={async () => { if (key !== view && await confirmLeave()) setView(key); }}
             className={`flex items-center gap-1.5 px-4 py-2 text-sm font-bold border-b-2 -mb-px transition ${
               view === key
                 ? 'border-blue-600 text-blue-600'

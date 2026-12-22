@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Settings, Save, CheckCircle2, Award, Activity, UserCheck, Building2, MessageSquare, Share2, KeyRound, Network } from 'lucide-react';
 import { useSystemSettings } from '../../hooks/useSystemSettings';
+import { useConfirmLeave, useUnsavedGuard } from '../../hooks/useUnsavedGuard';
 import { useToast } from '../../components/Toast';
 import { getDailyApiUsage } from '../../utils/aiOptimizeUtils';
 import HolidayCalendar from '../HolidayCalendar';
@@ -40,7 +41,10 @@ const SystemSettingsTab = ({
         validDays, setValidDays,
         isSaving, isDirty,
         save: saveSystemSettings,
+        reset: resetSystemSettings,
     } = useSystemSettings({ hourlyWage, onHourlyWageSaved: setHourlyWage });
+    useUnsavedGuard({ label: '基本設定', isDirty, isSaving, onDiscard: resetSystemSettings });
+    const confirmLeave = useConfirmLeave();
     const [showSuccess, setShowSuccess] = useState(false);
     const [apiUsage, setApiUsage] = useState(null);
     const [activeSubTab, setActiveSubTab] = useState(() => (SUB_TAB_KEYS.includes(initialSubTab) ? initialSubTab : 'general')); // 'general', 'calendar', 'certs', 'customers', 'company', 'lineworks', 'scheduleShare', 'passwordLogs'
@@ -48,6 +52,12 @@ const SystemSettingsTab = ({
     useEffect(() => {
         setApiUsage(getDailyApiUsage());
     }, []);
+
+    // 中のタブを切り替えると入力欄が消えるので、保存していない入力があれば確かめる
+    const changeSubTab = async (key) => {
+        if (key === activeSubTab || !(await confirmLeave())) return;
+        setActiveSubTab(key);
+    };
 
     const handleSave = async () => {
         setIsLoading(true);
@@ -68,62 +78,62 @@ const SystemSettingsTab = ({
             {/* サブタブナビゲーション */}
             <div className="flex items-center gap-2 mb-8 bg-white p-1.5 rounded-xl border border-slate-200 shadow-sm w-fit">
                 <button
-                    onClick={() => setActiveSubTab('general')}
+                    onClick={() => changeSubTab('general')}
                     className={`flex items-center gap-2 px-5 py-2.5 rounded-lg text-sm font-bold transition-all ${activeSubTab === 'general' ? 'bg-blue-600 text-white shadow-md shadow-blue-200' : 'text-slate-500 hover:bg-slate-50 hover:text-slate-700'}`}
                 >
                     <Settings size={18} /> 基本設定
                 </button>
                 <button
-                    onClick={() => setActiveSubTab('calendar')}
+                    onClick={() => changeSubTab('calendar')}
                     className={`flex items-center gap-2 px-5 py-2.5 rounded-lg text-sm font-bold transition-all ${activeSubTab === 'calendar' ? 'bg-blue-600 text-white shadow-md shadow-blue-200' : 'text-slate-500 hover:bg-slate-50 hover:text-slate-700'}`}
                 >
                     <Activity size={18} /> 休日設定
                 </button>
                 <button
-                    onClick={() => setActiveSubTab('certs')}
+                    onClick={() => changeSubTab('certs')}
                     className={`flex items-center gap-2 px-5 py-2.5 rounded-lg text-sm font-bold transition-all ${activeSubTab === 'certs' ? 'bg-blue-600 text-white shadow-md shadow-blue-200' : 'text-slate-500 hover:bg-slate-50 hover:text-slate-700'}`}
                 >
                     <Award size={18} /> 資格管理
                 </button>
                 <button
-                    onClick={() => setActiveSubTab('customers')}
+                    onClick={() => changeSubTab('customers')}
                     className={`flex items-center gap-2 px-5 py-2.5 rounded-lg text-sm font-bold transition-all ${activeSubTab === 'customers' ? 'bg-blue-600 text-white shadow-md shadow-blue-200' : 'text-slate-500 hover:bg-slate-50 hover:text-slate-700'}`}
                 >
                     <UserCheck size={18} /> 顧客情報
                 </button>
                 <button
-                    onClick={() => setActiveSubTab('staff')}
+                    onClick={() => changeSubTab('staff')}
                     className={`flex items-center gap-2 px-5 py-2.5 rounded-lg text-sm font-bold transition-all ${activeSubTab === 'staff' ? 'bg-blue-600 text-white shadow-md shadow-blue-200' : 'text-slate-500 hover:bg-slate-50 hover:text-slate-700'}`}
                 >
                     <UserCheck size={18} /> 担当者
                 </button>
                 <button
-                    onClick={() => setActiveSubTab('organization')}
+                    onClick={() => changeSubTab('organization')}
                     className={`flex items-center gap-2 px-5 py-2.5 rounded-lg text-sm font-bold transition-all ${activeSubTab === 'organization' ? 'bg-blue-600 text-white shadow-md shadow-blue-200' : 'text-slate-500 hover:bg-slate-50 hover:text-slate-700'}`}
                 >
                     <Network size={18} /> 組織
                 </button>
                 <button
-                    onClick={() => setActiveSubTab('company')}
+                    onClick={() => changeSubTab('company')}
                     className={`flex items-center gap-2 px-5 py-2.5 rounded-lg text-sm font-bold transition-all ${activeSubTab === 'company' ? 'bg-blue-600 text-white shadow-md shadow-blue-200' : 'text-slate-500 hover:bg-slate-50 hover:text-slate-700'}`}
                 >
                     <Building2 size={18} /> 自社情報
                 </button>
                 <button
-                    onClick={() => setActiveSubTab('lineworks')}
+                    onClick={() => changeSubTab('lineworks')}
                     className={`flex items-center gap-2 px-5 py-2.5 rounded-lg text-sm font-bold transition-all ${activeSubTab === 'lineworks' ? 'bg-blue-600 text-white shadow-md shadow-blue-200' : 'text-slate-500 hover:bg-slate-50 hover:text-slate-700'}`}
                 >
                     <MessageSquare size={18} /> LINE WORKS
                 </button>
                 <button
-                    onClick={() => setActiveSubTab('scheduleShare')}
+                    onClick={() => changeSubTab('scheduleShare')}
                     className={`flex items-center gap-2 px-5 py-2.5 rounded-lg text-sm font-bold transition-all ${activeSubTab === 'scheduleShare' ? 'bg-blue-600 text-white shadow-md shadow-blue-200' : 'text-slate-500 hover:bg-slate-50 hover:text-slate-700'}`}
                 >
                     <Share2 size={18} /> 配置表共有
                 </button>
                 {isSystemAdmin && (
                     <button
-                        onClick={() => setActiveSubTab('passwordLogs')}
+                        onClick={() => changeSubTab('passwordLogs')}
                         className={`flex items-center gap-2 px-5 py-2.5 rounded-lg text-sm font-bold transition-all ${activeSubTab === 'passwordLogs' ? 'bg-blue-600 text-white shadow-md shadow-blue-200' : 'text-slate-500 hover:bg-slate-50 hover:text-slate-700'}`}
                     >
                         <KeyRound size={18} /> パスワード変更履歴

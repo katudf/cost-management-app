@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Clock, Save } from 'lucide-react';
 import { fetchSystemSettings, updateSystemSettings } from '../../../hooks/useSystemSettings';
 import { useToast } from '../../Toast';
+import { useUnsavedGuard } from '../../../hooks/useUnsavedGuard';
 import { useConfirm } from '../../ConfirmProvider';
 import { STAFF_ROLE } from '../../../utils/constants';
 
@@ -17,6 +18,7 @@ const EarlyRuleStartDateSetting = ({ role }) => {
     const [saved, setSaved] = useState(null);
     const [value, setValue] = useState('');
     const [isSaving, setIsSaving] = useState(false);
+    useUnsavedGuard({ label: '早出の適用開始日', isDirty: canEdit && (value || null) !== saved, isSaving, onDiscard: () => setValue(saved || '') });
 
     useEffect(() => {
         let cancelled = false;

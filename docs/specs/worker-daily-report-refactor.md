@@ -102,7 +102,7 @@
       - 職長用の集計（`useForemanProjectData` の予定だった分）は、現場の読み込みと続けて取るので `useProjectReport` に含めた。
       - 送信に渡す値は多いが、まとめ直すと動きの確認が難しくなるので、名前を変えずにそのまま渡している。整理はフェーズ 3 で部品に分けるときに行う。
       - 共通現場の名前（`COMPANY_TASK_PROJECT_NAME`・`LEGACY_LEAVE_PROJECT_NAMES`）は `constants.js` に移した。`scheduleDisplay.js`・`useAssignmentState.js`・`useDashboardStats.js` の同じ配列は、管理側なのでそのまま（§5.1）。
-      - `useUnsavedGuard` は管理側と共通の部品なので、ロードマップの P2-5 で作る。
+      - `useUnsavedGuard` は管理側と共通の部品なので、ロードマップの P2-5 で作る（2026-12-23 に管理側に実装。作業員画面は、破棄で消す下書きが操作ごとに違うので使っていない）。
       - 分ける前に、管理者が先に直したときの競合、入力の誤りと時間の重複、承認済みの残業の変更、コピーでの置き換え、読み込みの失敗、送信中の操作、共通現場の作業項目の自動作成を E2E（`tests/e2e/worker-submit.spec.ts`）で固定した。
 - フェーズ 3: 外枠の `WorkerApp` と `WorkerReportScreen` に分け、§5.3 の部品に JSX を移す。375px 幅とデスクトップ幅で確かめる。
   - 実施結果（2026-12-23）: §5.3 の部品に、会社出発時間の `DepartureCard` を加えた 18 個を作り、`WorkerApp.jsx` は約 1400 行から約 770 行になった。JSX は部品を並べるだけになり、残りはフックの組み立てと値の計算。

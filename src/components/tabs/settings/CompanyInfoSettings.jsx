@@ -3,12 +3,14 @@ import { Building2, Upload, X, Save, CheckCircle2 } from 'lucide-react';
 import { useToast } from '../../../components/Toast';
 import { getStampSignedUrl, uploadStamp } from '../../../utils/stampStorage';
 import { useCompanyInfoSettings } from '../../../hooks/useSystemSettings';
+import { useUnsavedGuard } from '../../../hooks/useUnsavedGuard';
 
 const CompanyInfoSettings = ({ isLoading, setIsLoading }) => {
     const { showToast } = useToast();
     
     // 自社情報ステート（取得・保存は useCompanyInfoSettings が持つ）
-    const { companyInfo, setCompanyInfo, isLoaded, loadFailed, isSaving, save } = useCompanyInfoSettings();
+    const { companyInfo, setCompanyInfo, isLoaded, loadFailed, isSaving, isDirty, save } = useCompanyInfoSettings();
+    useUnsavedGuard({ label: '自社情報', isDirty, isSaving });
     const [companySuccess, setCompanySuccess] = useState(false);
     // stamps バケットは private のため、プレビュー表示には署名付きURLを使う
     // （companyInfo にはバケット内パスを保持し、そのままDBへ保存する）

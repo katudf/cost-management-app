@@ -16,6 +16,8 @@ const ConfirmContext = createContext(null);
 export const ConfirmProvider = ({ children }) => {
     const [dialog, setDialog] = useState(null);
     const resolverRef = useRef(null);
+    // 続けて開いたときに前の入力やフォーカスを引き継がないよう、開くたびに作り直す（key）
+    const seqRef = useRef(0);
 
     const settle = useCallback((result) => {
         const resolve = resolverRef.current;
@@ -28,7 +30,7 @@ export const ConfirmProvider = ({ children }) => {
         const opts = typeof options === 'string' ? { message: options } : options;
         return new Promise((resolve) => {
             resolverRef.current = resolve;
-            setDialog({ kind: 'confirm', ...opts });
+            setDialog({ kind: 'confirm', key: ++seqRef.current, ...opts });
         });
     }, []);
 
@@ -36,7 +38,7 @@ export const ConfirmProvider = ({ children }) => {
         const opts = typeof options === 'string' ? { title: options } : options;
         return new Promise((resolve) => {
             resolverRef.current = resolve;
-            setDialog({ kind: 'prompt', ...opts });
+            setDialog({ kind: 'prompt', key: ++seqRef.current, ...opts });
         });
     }, []);
 
@@ -45,6 +47,7 @@ export const ConfirmProvider = ({ children }) => {
             {children}
             {dialog?.kind === 'confirm' && (
                 <ConfirmModal
+                    key={dialog.key}
                     isOpen
                     title={dialog.title}
                     message={dialog.message}
@@ -57,6 +60,7 @@ export const ConfirmProvider = ({ children }) => {
             )}
             {dialog?.kind === 'prompt' && (
                 <PromptModal
+                    key={dialog.key}
                     isOpen
                     title={dialog.title}
                     message={dialog.message}

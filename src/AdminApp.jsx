@@ -59,6 +59,7 @@ import { fetchEstimates, createCustomer } from './supabaseEstimates';
 import ProjectExcelImportModal from './components/ProjectExcelImportModal';
 import CustomerResolveModal from './components/estimate/CustomerResolveModal';
 import HelpPanel from './components/HelpPanel';
+import { useConfirmLeave } from './hooks/useUnsavedGuard';
 
 const ImportExcelButton = ({ onClick, className, iconSize = 18 }) => (
     <button onClick={onClick} aria-label="エクセルから取り込み" title="エクセルから取り込み" className={className}>
@@ -129,20 +130,25 @@ const App = () => {
     );
     const myEstimateActionCount = estimateActions.mine.length;
     const pendingRequestCount = estimateActions.waiting.length;
+    // 保存していない入力があれば、破棄してよいか確かめてから移動する
+    const confirmLeave = useConfirmLeave();
+    const changeTab = async (key) => {
+        if (key === activeTab || !(await confirmLeave())) return;
+        setActiveTab(key);
+    };
+    const openHome = async () => { if (await confirmLeave()) setShowHome(true); };
+    const handleSignOut = async () => { if (await confirmLeave()) await signOut(); };
+    const openEstimateList = async () => {
+        if (!(await confirmLeave())) return;
+        setActiveTab('estimate');
+        setEstimateEditId(undefined);
+    };
     // 案内から見積を直接開く。別の見積を編集中なら確かめてから切り替え、エディタを作り直す（key を変える）
     const [estimateEditorKey, setEstimateEditorKey] = useState(0);
     const openEstimate = async (id) => {
         // いま開いている見積と同じなら何もしない（作り直すと保存していない編集が消える）
         if (activeTab === 'estimate' && estimateEditId === id) return;
-        const editingOther = activeTab === 'estimate' && estimateEditId !== undefined && estimateEditId !== id;
-        if (editingOther) {
-            const ok = await confirm({
-                title: '見積を切り替えますか',
-                message: '編集中の見積で保存していない変更は失われます。',
-                confirmText: '切り替える',
-            });
-            if (!ok) return;
-        }
+        if (!(await confirmLeave())) return;
         setActiveTab('estimate');
         setEstimateEditId(id);
         setEstimateEditorKey(k => k + 1);
@@ -709,7 +715,7 @@ const App = () => {
                         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
                             <h1 className="text-2xl font-bold text-slate-800 shrink-0">
                                 <button
-                                    onClick={() => setShowHome(true)}
+                                    onClick={openHome}
                                     title="トップページへ戻る"
                                     className="flex items-center gap-2 hover:opacity-80 transition"
                                 >
@@ -728,7 +734,7 @@ const App = () => {
                                     { key: 'paint_db', label: 'データベース', Icon: Database },
                                     { key: 'settings', label: '設定', Icon: Settings },
                                 ].map(({ key, label, Icon }) => (
-                                    <button key={key} onClick={() => setActiveTab(key)} className={`relative px-4 py-2 rounded-md transition font-bold whitespace-nowrap flex items-center gap-1.5 ${activeTab === key ? 'bg-blue-600 text-white' : 'hover:bg-slate-100 text-slate-600'}`}>
+                                    <button key={key} onClick={() => changeTab(key)} className={`relative px-4 py-2 rounded-md transition font-bold whitespace-nowrap flex items-center gap-1.5 ${activeTab === key ? 'bg-blue-600 text-white' : 'hover:bg-slate-100 text-slate-600'}`}>
                                         <Icon size={16} />
                                         {label}
                                         {key === 'estimate' && myEstimateActionCount > 0 && (
@@ -766,7 +772,7 @@ const App = () => {
                                     ヘルプ
                                 </button>
                                 <button
-                                    onClick={signOut}
+                                    onClick={handleSignOut}
                                     aria-label="ログアウト"
                                     title="ログアウト"
                                     className="p-2 text-slate-400 hover:text-red-600 hover:bg-white rounded-lg transition shadow-sm border border-transparent hover:border-red-200"
@@ -794,7 +800,7 @@ const App = () => {
                                 {myEstimateActionCount > ESTIMATE_ACTION_SHOW_MAX && (
                                     <button
                                         type="button"
-                                        onClick={() => { setActiveTab('estimate'); setEstimateEditId(undefined); }}
+                                        onClick={openEstimateList}
                                         className="px-3 py-2 rounded-lg text-red-700 text-sm font-bold text-left hover:bg-red-50 transition"
                                     >
                                         ほか{myEstimateActionCount - ESTIMATE_ACTION_SHOW_MAX}件は見積一覧で確認
@@ -805,7 +811,7 @@ const App = () => {
                                         type="button"
                                         onClick={() => (pendingRequestCount === 1
                                             ? openEstimate(estimateActions.waiting[0].id)
-                                            : (setActiveTab('estimate'), setEstimateEditId(undefined)))}
+                                            : openEstimateList())}
                                         className="flex items-center gap-2 px-3 py-2 rounded-lg bg-slate-50 border border-slate-200 text-slate-600 text-sm font-bold text-left hover:bg-slate-100 transition"
                                     >
                                         <Clock size={16} className="shrink-0" aria-hidden="true" />
