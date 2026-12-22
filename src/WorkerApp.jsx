@@ -1,14 +1,10 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import {
-    fetchWorkersDirectoryResult,
-    fetchProjectsResult,
-    fetchWorkerDailyRecordsResult,
     fetchWorkerDailyBreakSettingsResult,
     fetchProjectTasksResult,
     fetchTaskRecordsResult,
     fetchSubcontractorRecordsResult,
     fetchAllProjectRecordsResult,
-    fetchSubcontractorDirectoryResult,
     fetchLatestRecordDateBefore,
     fetchTaskRecords,
     fetchWorkerDailyRecords,
@@ -24,7 +20,6 @@ import TimePresetButtons from './components/worker/TimePresetButtons';
 import { latestEndTime, presetTargetSlot } from './components/worker/timePresets';
 import DayLeaveSection from './components/worker/DayLeaveSection';
 import MyLeaveDialog from './components/paidLeave/MyLeaveDialog';
-import { useAuth } from './hooks/useAuth';
 import { useElementHeight } from './hooks/useElementHeight';
 import LoginScreen from './components/auth/LoginScreen';
 import ResetPasswordScreen from './components/auth/ResetPasswordScreen';
@@ -33,35 +28,37 @@ import { useConfirm } from './components/ConfirmProvider';
 import { calculateNinku, getSeasonConfig, formatTimeDisplay, getStandardBreakDurations, resolveSavedBreakDurations, toMinutes, isEarlyRuleActive, getDepartureTarget, getDepartureStandard, calculateDepartureHours } from './utils/workTimeUtils';
 import { fetchDeparturesForWorker } from './hooks/useWorkerDepartures';
 import { PROJECT_STATUS, SESSION_KIND } from './utils/constants';
-import { readStorage, writeStorage, removeStorage, readJson, workerStorageKey as workerKeyFor, projectStorageKey as projectKeyFor } from './utils/safeStorage';
+import { writeStorage, removeStorage } from './utils/safeStorage';
 import OwnPasswordChange from './components/tabs/settings/OwnPasswordChange';
 import WorkerNoAccessScreen from './components/auth/WorkerNoAccessScreen';
-import { fetchPendingApprovals, approveOvertime, fetchDayOvertimeApproval } from './lib/overtimeApprovals';
-import { fetchUnacknowledgedApprovals, acknowledgeApprovals } from './lib/approvalNotices';
-import { fetchPendingWorkAllowanceApprovals, approveWorkAllowance } from './lib/workAllowanceApprovals';
+import { fetchDayOvertimeApproval } from './lib/overtimeApprovals';
 import { fetchWithCache, writeCache, removeCache, getDraftQueue, upsertDraft, removeDraft, clearDraftQueue, removeWorkerDrafts } from './utils/offlineCache';
 import { newClientUuid, isNetworkSaveError, describeSaveError, isConflictError, buildExpectedVersions, buildProgressPayload } from './utils/dailyReportSave';
 import { draftKeyOf, isSameDraftTarget, upsertIntoQueue, selectNotifiableDrafts, selectWorkerDrafts, isWorkerDraft } from './utils/draftQueueUtils';
-import { fetchSystemSettings } from './hooks/useSystemSettings';
 import { summarizeForemanProgress } from './utils/projectUtils';
 import ForemanProgressCard from './components/worker/ForemanProgressCard';
+import { useWorkerSession } from './hooks/useWorkerSession';
+import { useOnlineStatus } from './hooks/useOnlineStatus';
+import { useWorkerDayRecords } from './hooks/useWorkerDayRecords';
+import { useSubcontractorDirectory } from './hooks/useSubcontractorDirectory';
+import { useApprovalNotices } from './hooks/useApprovalNotices';
+import { useForemanApprovals } from './hooks/useForemanApprovals';
+import { useReportPdfExport } from './hooks/useReportPdfExport';
+import { useTaskDragReorder } from './hooks/useTaskDragReorder';
 import ProgressStepInput from './components/worker/ProgressStepInput';
 import { calculateTimeOverlapWarnings } from './utils/timeOverlapUtils';
 // ローカルタイムゾーンでの 'YYYY-MM-DD' 生成は dateUtils が持ち主
 import { toDateStr } from './utils/dateUtils';
 // 作業項目タイルの並び順の保存・適用は taskOrderUtils が持ち主
 import { applyTaskOrder, saveTaskOrder } from './utils/taskOrderUtils';
-import { fetchCompanyHolidays } from './hooks/useCompanyHolidays';
-import { generateMultipleWorkersReportPDF } from './utils/pdfExportUtils';
-import { buildWeekDays, buildWeekPrefix, fetchWorkerReportData, getBreakSettingsWarning } from './hooks/useWeeklyReportData';
 import { useProjectNinku } from './hooks/useProjectNinku';
-import { isSiteManagerApprover, resolveOvertimeApprover, splitApprovalsBySiteManager } from './utils/siteManagers';
+import { resolveOvertimeApprover } from './utils/siteManagers';
 import { formatNinkuRatio, NINKU_SOURCE_NOTE } from './utils/ninkuDisplay';
 import { mapRecordsToTasks, updateSlotFieldInTasks, addSlotToTasks, removeSlotFromTasks, moveTask, matchCopiedTaskIds, applyCopiedRecords, buildNewTask, nextTaskOrder, clearTaskInputs } from './utils/dailyReportTasks';
 import { sumOtherProjectsHours, calculateTasksWithHours, formatBreakSummary, firstStartOfTasks, round2 } from './utils/dailyReportCalc';
 import { validateDailyReport, buildRecordOps, buildSubcontractorOps, buildInsertedIdMap, applySaveResultToTasks, hasVanishedCachedRecord } from './utils/dailyReportSubmit';
 import { buildPendingRestore, consumePendingRestore } from './utils/draftRestore';
-import { selectableWorkersOf, assignmentWorkersOf, chooseStaffWorker, freshWorker, taskRecordsCacheKey, workerDailyRecordsCacheKey, allTaskRecordsCacheKey, planDailyRecordCacheRefresh } from './utils/workerAppSelectors';
+import { taskRecordsCacheKey, allTaskRecordsCacheKey, planDailyRecordCacheRefresh } from './utils/workerAppSelectors';
 import { getSubmitStatus, submitTargetKey, latestUpdatedAt, undeliveredReportsLabel } from './utils/workerSubmitStatus';
 import SubmitStatusBadge from './components/worker/SubmitStatusBadge';
 import OfflineBanner from './components/worker/OfflineBanner';
@@ -85,39 +82,24 @@ const refreshDailyRecordCaches = (workerId, date, projectIds, latestDailyRecords
 const WorkerApp = () => {
     const { showToast } = useToast();
     const { confirm, prompt } = useConfirm();
-    const { isAuthenticated, isLoading: isAuthLoading, isPasswordRecovery, signOut, session, currentWorker, sessionKind } = useAuth();
-    // 作業員の個人アカウントは本人に固定し、名前選択を出さない（docs/specs/worker-login.md §4.2）
-    const isPersonalWorker = sessionKind === SESSION_KIND.PERSONAL_WORKER;
-    // 担当者は代理入力。名前選択画面は出さず、入力画面の上の帯で入力する作業員を切り替える
-    const isStaff = sessionKind === SESSION_KIND.STAFF;
-    // 選んだ作業員・現場の端末保存は、ログインしている人ごとに分ける（別の人のログインに持ち越さない）
-    const authUserId = session?.user?.id || '';
-    const workerStorageKey = workerKeyFor(authUserId);
-    const projectStorageKey = projectKeyFor(authUserId);
+    // 起動時の読み込み中・現場の読み込み中・作業項目の追加中で共用する（どれか1つでも読み込み中なら true）
+    const [isLoading, setIsLoading] = useState(true);
+    const [selectedProjectId, setSelectedProjectId] = useState('');
+    const [draftQueue, setDraftQueue] = useState([]);
+    const {
+        isAuthLoading, isAuthenticated, isPasswordRecovery, signOut, sessionKind, currentWorker, authUserId,
+        isPersonalWorker, isStaff, projectStorageKey,
+        workers, assignmentWorkers, workerDirectory, projects, earlyRuleStartDate,
+        loggedInWorker, loggedInWorkerRef, switchWorker, clearWorker,
+    } = useWorkerSession({ setIsLoading, setDraftQueue, setSelectedProjectId });
     const [showPasswordChange, setShowPasswordChange] = useState(false);
     // 「休み」画面（有給・振休の入り口。docs/specs/paid-leave.md §11）。null で閉じている。date は最初に開く日
     const [leaveDialog, setLeaveDialog] = useState(null);
     // 「休み」画面で保存したら、日報の「この日の休み」を読み直す
     const [leaveRefreshKey, setLeaveRefreshKey] = useState(0);
-    const [workers, setWorkers] = useState([]);
-    // 配置表（閲覧専用）用: 管理画面の配置表と同じく「配置表に表示」チェックで判定する（属性は問わない）
-    const [assignmentWorkers, setAssignmentWorkers] = useState([]);
-    // 名簿の全員（退職者・事務も含む）。残業の承認者の振り分け（名前で照らし合わせる）に使う
-    const [workerDirectory, setWorkerDirectory] = useState([]);
-    const [loggedInWorker, setLoggedInWorker] = useState(null);
-    // online イベントなど、初回だけ登録するハンドラから現在の作業員名を参照するため
-    const loggedInWorkerNameRef = useRef(null);
-    const loggedInWorkerIdRef = useRef(null);
     // 画面の下に固定した送信欄の高さ。完了メッセージなどで高さが変わっても、本文の最後が隠れないよう下を空ける
     const [submitFooterRef, submitFooterHeight] = useElementHeight();
-    useEffect(() => {
-        loggedInWorkerNameRef.current = loggedInWorker?.name || null;
-        loggedInWorkerIdRef.current = loggedInWorker?.id ?? null;
-    }, [loggedInWorker]);
-    const [isLoading, setIsLoading] = useState(true);
 
-    const [projects, setProjects] = useState([]);
-    const [selectedProjectId, setSelectedProjectId] = useState('');
     const [tasks, setTasks] = useState([]);
     const [isSaving, setIsSaving] = useState(false);
     // 送信中は作業員・現場・日付の切替や入力欄の入れ替えをさせない。送信後の処理（id の書き戻し・協力業者・一覧）が
@@ -127,8 +109,6 @@ const WorkerApp = () => {
         showToast('送信中です。送信が終わるまでお待ちください。', 'warning');
         return true;
     };
-    const [isExportingPDF, setIsExportingPDF] = useState(false);
-    const [isDownloadingPDF, setIsDownloadingPDF] = useState(false);
     const [isCopyingPreviousDay, setIsCopyingPreviousDay] = useState(false);
     const [saveMessage, setSaveMessage] = useState('');
     // 送信済みの記録（どの作業員・現場・日付を、いつ送ったか）。送信ボタンの上の「送信済み HH:MM」に使う
@@ -154,29 +134,31 @@ const WorkerApp = () => {
 
     const [allProjectRecords, setAllProjectRecords] = useState([]);
     // 下請け会社マスタ（日報の協力業者入力で選ぶ）。空のときは従来どおり会社名を手入力する
-    const [subcontractorDirectory, setSubcontractorDirectory] = useState([]);
-    const [workerDailyAllRecords, setWorkerDailyAllRecords] = useState([]);
-    // workerDailyAllRecords がどの作業員・日付の分か（`${workerId}|${date}`）。読み込み中・失敗時は null
-    const [workerDailyRecordsKey, setWorkerDailyRecordsKey] = useState(null);
+    const subcontractorDirectory = useSubcontractorDirectory(loggedInWorker);
     const [dailyBreakSettings, setDailyBreakSettings] = useState(null);
     const [isLoadingBreakSettings, setIsLoadingBreakSettings] = useState(true);
     // 休憩設定を読み込めなかった（標準値で表示している）。そのまま送ると保存済みの休憩を標準値で上書きする
     const [breakSettingsLoadFailed, setBreakSettingsLoadFailed] = useState(false);
     const [isBreakSettingsExpanded, setIsBreakSettingsExpanded] = useState(false);
-    // 早出の新しいルールの適用開始日（system_settings.early_rule_start_date）。null は未設定（08:00 より前はすべて承認不要）
-    const [earlyRuleStartDate, setEarlyRuleStartDate] = useState(null);
     // この作業員・日付の出発時間（WorkerDailyDepartures の行）。loaded が false の間・読めなかったときは、送信で出発時間に触れない
     const [dayDeparture, setDayDeparture] = useState({ key: null, row: null, loaded: false });
     // 会社出発時間の入力欄（"HH:MM"。空は出発時間なし）
     const [departureInput, setDepartureInput] = useState('');
     // 下書きから復元した出発時間。出発時間の読み込みで上書きしないよう、読み込み後に当てる
     const restoredDepartureRef = useRef(null);
-    const [draftQueue, setDraftQueue] = useState([]);
     const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
-    const [isOnline, setIsOnline] = useState(navigator.onLine);
+    const isOnline = useOnlineStatus({
+        enabled: !isAuthLoading && isAuthenticated,
+        onOnline: () => {
+            // 他の作業員の下書きは数えない（共有端末で他人の下書きを知らせない）
+            const queued = selectWorkerDrafts(getDraftQueue(), loggedInWorkerRef.current.name, loggedInWorkerRef.current.id);
+            if (queued.length > 0) {
+                showToast(`通信が回復しました。${undeliveredReportsLabel(queued.length)}があります。「開いて送る」から内容を確認して送信してください。`, 'warning');
+            }
+        },
+    });
     // 「休み」に付ける目印（承認のお願い・承認の結果。docs/specs/paid-leave.md §14）。ログインしている社員本人の分
     const leaveNotices = useLeaveNotices({ enabled: isOnline && !!authUserId });
-    const [isSyncingQueue, setIsSyncingQueue] = useState(false);
     // 下書き復元の世代番号。読み込み開始後に復元された場合は、その読み込み結果で入力内容を上書きしない。
     const restoreSeqRef = useRef(0);
     // 日報の行の版（id → 読み込んだときの updated_at）。送信で expected_versions として送り、
@@ -210,128 +192,12 @@ const WorkerApp = () => {
     // 表示中の現場・日付の残業申請の状態（送信で承認済みの残業が承認待ちに戻ったかの判定用）。
     // 切替直後や送信後の取り直しで別の現場・日付の状態と取り違えないよう、projectId / date を一緒に持つ
     const [dayOvertimeApproval, setDayOvertimeApproval] = useState(null);
-    // 本人がまだ確認していない「承認されました」のお知らせ
-    const [approvalNotices, setApprovalNotices] = useState([]);
-    const [isAcknowledging, setIsAcknowledging] = useState(false);
-    // 職長: 承認待ちの残業申請リスト
-    const [pendingApprovals, setPendingApprovals] = useState([]);
-    // 現場管理者 1 番目の人が承認する、管理者の残業申請
-    const [pendingManagerApprovals, setPendingManagerApprovals] = useState([]);
-    const [approvingId, setApprovingId] = useState(null);
-    // 職長: 承認待ちの作業手当申請リスト
-    const [pendingAllowanceApprovals, setPendingAllowanceApprovals] = useState([]);
-    const [approvingAllowanceId, setApprovingAllowanceId] = useState(null);
 
-    // Initial load
-    // 認証が確定してログイン済みになるまでデータ取得を待つ。
-    // （未認証のまま実行すると RLS で空の結果が返り、さらに fetchWithCache が
-    //   その空データをキャッシュしてしまい、ログイン直後だけでなく再読込後も空になる）
-    useEffect(() => {
-        if (isAuthLoading || !isAuthenticated) return;
-        const init = async () => {
-            setIsLoading(true);
-            try {
-                setDraftQueue(getDraftQueue());
-
-                const savedProjectId = readStorage(projectStorageKey);
-                if (savedProjectId) setSelectedProjectId(savedProjectId);
-
-                const { data: wData } = await fetchWithCache('workers', fetchWorkersDirectoryResult);
-                // 退職の判定は DB と同じく「退職日が今日以前」（退職予定日の前日までは在籍）
-                // 下請け会社の配置行（subcontractor_id あり）・事務・退職者は、日報を入力する人ではないので選べないようにする
-                const selectableWorkers = wData ? selectableWorkersOf(wData) : null;
-                if (selectableWorkers) setWorkers(selectableWorkers);
-                if (wData) setWorkerDirectory(wData);
-                if (wData) setAssignmentWorkers(assignmentWorkersOf(wData));
-
-                if (isPersonalWorker) {
-                    // 作業員の個人アカウントは本人に固定（?workerId= は無視する）。名簿の最新の内容（名前）に差し替える
-                    setLoggedInWorker(freshWorker(wData, currentWorker));
-                } else if (isStaff) {
-                    // 担当者（代理入力）は名前選択画面を出さず、次の順で入力する作業員を決める:
-                    // 管理画面の「日報編集」リンクの ?workerId=<id> → この端末で前回選んだ作業員 → 担当者兼作業員なら本人 → 名簿の先頭
-                    const chosen = chooseStaffWorker({
-                        workerIdParam: new URLSearchParams(window.location.search).get('workerId'),
-                        directory: wData,
-                        selectableWorkers,
-                        savedWorker: readJson(workerStorageKey),
-                        currentWorker,
-                    });
-                    if (chosen) {
-                        setLoggedInWorker(chosen);
-                        writeStorage(workerStorageKey, JSON.stringify(chosen));
-                    }
-                }
-
-                // 現場一覧は金額の列を含まない名簿ビューから読む。以前のキャッシュ（キー 'projects'）は
-                // 金額の列を含むので、端末から消す（docs/specs/daily-report-db-hardening.md §4.8）
-                removeCache('projects');
-                const { data: pData } = await fetchWithCache('projects-directory', fetchProjectsResult);
-                if (pData) setProjects(pData);
-
-                // 作業員画面は金額を出さないので時給を使わない。以前のキャッシュを端末から消す
-                removeCache('hourly_wage');
-
-                // 早出の適用開始日。system_settings へのアクセスは useSystemSettings.js に集約している。
-                // fetchWithCache は {data, error} 形式を期待するため、throw を error に戻して渡す。
-                const { data: earlyRuleData } = await fetchWithCache('early-rule-start-date',
-                    () => fetchSystemSettings('early_rule_start_date')
-                        .then(data => ({ data, error: null }))
-                        .catch(error => ({ data: null, error }))
-                );
-                setEarlyRuleStartDate(earlyRuleData?.early_rule_start_date || null);
-            } catch (error) {
-                console.error('Initialization error:', error);
-            } finally {
-                setIsLoading(false);
-            }
-        };
-        init();
-
-        const handleOnline = () => {
-            setIsOnline(true);
-            // 他の作業員の下書きは数えない（共有端末で他人の下書きを知らせない）
-            const queued = selectWorkerDrafts(getDraftQueue(), loggedInWorkerNameRef.current, loggedInWorkerIdRef.current);
-            if (queued.length > 0) {
-                showToast(`通信が回復しました。${undeliveredReportsLabel(queued.length)}があります。「開いて送る」から内容を確認して送信してください。`, 'warning');
-            }
-        };
-        const handleOffline = () => setIsOnline(false);
-        window.addEventListener('online', handleOnline);
-        window.addEventListener('offline', handleOffline);
-        return () => {
-            window.removeEventListener('online', handleOnline);
-            window.removeEventListener('offline', handleOffline);
-        };
-    // sessionKind・本人が決まってから作業員を決める（担当者・作業員の情報の取得は isAuthLoading に含まれる）
-    }, [isAuthLoading, isAuthenticated, sessionKind, currentWorker?.id, authUserId]);
-
-    // Fetch worker daily records across ALL projects
-    // 作業員・日付を切り替えたら前の分を消し、遅れて届いた前の作業員・日付の応答は捨てる
-    // （残すと別の人・別の日の入力済みチップや重複警告が出て、チップの × で今の作業員の記録を消せてしまう）
-    useEffect(() => {
-        setWorkerDailyAllRecords([]);
-        setWorkerDailyRecordsKey(null);
-        if (!loggedInWorker || !selectedDate) return undefined;
-        let active = true;
-        const fetch = async () => {
-            try {
-                const { data } = await fetchWithCache(workerDailyRecordsCacheKey(loggedInWorker.id, selectedDate),
-                    () => fetchWorkerDailyRecordsResult(loggedInWorker.name, selectedDate)
-                );
-                if (!active) return;
-                setWorkerDailyAllRecords(data || []);
-                setWorkerDailyRecordsKey(`${loggedInWorker.id}|${selectedDate}`);
-                // 休憩の再計算で書き換える他の現場の行の版（この現場の行は、現場の読み込みで覚えた値を優先する）
-                rememberRecordVersions(data, { overwrite: false });
-            } catch (e) {
-                console.error(e);
-                if (active) showToast('この日の他の現場の入力を読み込めませんでした。本日合計と時間の重複の確認に含まれていません。', 'warning');
-            }
-        };
-        fetch();
-        return () => { active = false; };
-    }, [loggedInWorker, selectedDate]);
+    // その日の全現場の実績
+    const {
+        records: workerDailyAllRecords, setRecords: setWorkerDailyAllRecords,
+        recordsKey: workerDailyRecordsKey, setRecordsKey: setWorkerDailyRecordsKey,
+    } = useWorkerDayRecords({ worker: loggedInWorker, date: selectedDate, rememberRecordVersions });
 
     // 休憩設定は現場をまたいで共有するため、作業員・日付単位で取得する。
     useEffect(() => {
@@ -546,143 +412,14 @@ const WorkerApp = () => {
         return () => { active = false; };
     }, [selectedProjectId, loggedInWorker, selectedDate]);
 
-    // 下請け会社マスタを読み込む（ログイン後に1回。ビューが無い・空のときは手入力のまま）
-    useEffect(() => {
-        if (!loggedInWorker) return undefined;
-        let active = true;
-        (async () => {
-            const { data, error } = await fetchWithCache('subcontractor-directory', () => fetchSubcontractorDirectoryResult());
-            if (active && !error) setSubcontractorDirectory(data || []);
-        })();
-        return () => { active = false; };
-    }, [loggedInWorker]);
-
-    // 本人の「承認されました」のお知らせを読み込む（共有アカウントのため、選んだ作業員の分だけ）
-    const loadApprovalNotices = useCallback(async () => {
-        if (!loggedInWorker?.name) { setApprovalNotices([]); return; }
-        try {
-            const notices = await fetchUnacknowledgedApprovals(loggedInWorker.name);
-            // 読み込み中に作業員が切り替わっていたら反映しない
-            if (loggedInWorkerNameRef.current === loggedInWorker.name) setApprovalNotices(notices);
-        } catch (e) {
-            // お知らせは補助的な表示なので、読めなくても日報の入力は止めない（知らせるだけ）
-            console.error('Failed to load approval notices:', e);
-            showToast('承認のお知らせを読み込めませんでした。電波の良いところで画面を読み込み直してください。', 'warning');
-        }
-    }, [loggedInWorker]);
-
-    useEffect(() => { loadApprovalNotices(); }, [loadApprovalNotices]);
-
-    // お知らせを確認済みにする（表示中のものをまとめて）
-    const handleAcknowledgeNotices = async () => {
-        if (!loggedInWorker || approvalNotices.length === 0) return;
-        setIsAcknowledging(true);
-        try {
-            await acknowledgeApprovals({
-                workerName: loggedInWorker.name,
-                workerId: loggedInWorker.id,
-                notices: approvalNotices,
-            });
-            setApprovalNotices([]);
-        } catch (e) {
-            console.error('Acknowledge approvals error:', e);
-            showToast(describeSaveError(e, { action: '確認', fallback: 'お知らせの確認を記録できませんでした。' }), 'error');
-        } finally {
-            setIsAcknowledging(false);
-        }
-    };
-
-    // 職長が担当する全現場の承認待ち残業を読み込む（現場管理者の申請は管理者 1 番目が承認するので除く）
-    const loadForemanPendingApprovals = useCallback(async () => {
-        if (!loggedInWorker) { setPendingApprovals([]); return; }
-        const foremanProjectIds = projects
-            .filter(p => p.foreman_worker_id === loggedInWorker.id)
-            .map(p => p.id);
-        if (foremanProjectIds.length === 0) { setPendingApprovals([]); return; }
-        try {
-            const data = await fetchPendingApprovals(foremanProjectIds);
-            setPendingApprovals(splitApprovalsBySiteManager(data, projects, workerDirectory).otherApps);
-        } catch (e) {
-            console.error('Failed to load pending approvals:', e);
-        }
-    }, [loggedInWorker, projects, workerDirectory]);
-
-    // 現場管理者 1 番目の人が承認する、全現場の管理者の承認待ち残業を読み込む
-    const loadManagerPendingApprovals = useCallback(async () => {
-        if (!loggedInWorker) { setPendingManagerApprovals([]); return; }
-        const approverProjectIds = projects
-            .filter(p => isSiteManagerApprover(p, loggedInWorker.id))
-            .map(p => p.id);
-        if (approverProjectIds.length === 0) { setPendingManagerApprovals([]); return; }
-        try {
-            const data = await fetchPendingApprovals(approverProjectIds);
-            setPendingManagerApprovals(splitApprovalsBySiteManager(data, projects, workerDirectory).managerApps);
-        } catch (e) {
-            console.error('Failed to load pending site manager approvals:', e);
-        }
-    }, [loggedInWorker, projects, workerDirectory]);
-
-    const loadPendingApprovals = useCallback(
-        () => Promise.all([loadForemanPendingApprovals(), loadManagerPendingApprovals()]),
-        [loadForemanPendingApprovals, loadManagerPendingApprovals],
-    );
-
-    useEffect(() => { loadPendingApprovals(); }, [loadPendingApprovals]);
-
-    // 残業申請を承認する
-    const handleApproveOvertime = async (id) => {
-        setApprovingId(id);
-        try {
-            // 一覧で見た時間・更新日時を渡し、その後に作業員が直していたら承認しない
-            const seen = pendingApprovals.find(a => a.id === id) || pendingManagerApprovals.find(a => a.id === id);
-            await approveOvertime(id, loggedInWorker.name, loggedInWorker.id, seen);
-            await loadPendingApprovals();
-            loadApprovalNotices();
-            showToast('残業を承認しました。', 'success');
-        } catch (e) {
-            console.error('Approve overtime error:', e);
-            showToast(describeSaveError(e, { action: '承認', fallback: '承認に失敗しました。' }), 'error');
-            // 他の端末で承認・取り消し済みのこともあるので一覧を取り直す
-            loadPendingApprovals();
-        } finally {
-            setApprovingId(null);
-        }
-    };
-
-    // 職長が担当する全現場の承認待ち作業手当を読み込む
-    const loadPendingAllowanceApprovals = useCallback(async () => {
-        if (!loggedInWorker) { setPendingAllowanceApprovals([]); return; }
-        const foremanProjectIds = projects
-            .filter(p => p.foreman_worker_id === loggedInWorker.id)
-            .map(p => p.id);
-        if (foremanProjectIds.length === 0) { setPendingAllowanceApprovals([]); return; }
-        try {
-            const data = await fetchPendingWorkAllowanceApprovals(foremanProjectIds);
-            setPendingAllowanceApprovals(data);
-        } catch (e) {
-            console.error('Failed to load pending work allowance approvals:', e);
-        }
-    }, [loggedInWorker, projects]);
-
-    useEffect(() => { loadPendingAllowanceApprovals(); }, [loadPendingAllowanceApprovals]);
-
-    // 作業手当申請を承認する
-    const handleApproveWorkAllowance = async (id) => {
-        setApprovingAllowanceId(id);
-        try {
-            // 一覧で見た作業・更新日時を渡し、その後に作業員が直していたら承認しない
-            await approveWorkAllowance(id, loggedInWorker.name, loggedInWorker.id, pendingAllowanceApprovals.find(a => a.id === id));
-            await loadPendingAllowanceApprovals();
-            loadApprovalNotices();
-            showToast('作業手当を承認しました。', 'success');
-        } catch (e) {
-            console.error('Approve work allowance error:', e);
-            showToast(describeSaveError(e, { action: '承認', fallback: '承認に失敗しました。' }), 'error');
-            loadPendingAllowanceApprovals();
-        } finally {
-            setApprovingAllowanceId(null);
-        }
-    };
+    // 本人がまだ確認していない「承認されました」のお知らせ
+    const { approvalNotices, isAcknowledging, loadApprovalNotices, handleAcknowledgeNotices } =
+        useApprovalNotices({ worker: loggedInWorker, workerRef: loggedInWorkerRef });
+    // 職長・現場管理者 1 番目の人が承認する申請
+    const {
+        pendingApprovals, pendingManagerApprovals, approvingId, loadPendingApprovals, handleApproveOvertime,
+        pendingAllowanceApprovals, approvingAllowanceId, loadPendingAllowanceApprovals, handleApproveWorkAllowance,
+    } = useForemanApprovals({ worker: loggedInWorker, projects, workerDirectory, onApproved: loadApprovalNotices });
 
     // 担当者（代理入力）: 入力する作業員を切り替える
     const handleSwitchWorker = async (workerId) => {
@@ -701,8 +438,7 @@ const WorkerApp = () => {
         if (hasUnsavedChanges) discardCurrentAutosave();
         setHasUnsavedChanges(false);
         setTasks([]); setSubcontractors([]); setDeletedSubcontractorIds([]);
-        setLoggedInWorker(next);
-        writeStorage(workerStorageKey, JSON.stringify(next));
+        switchWorker(next);
     };
 
     // 作業員の個人アカウントのログアウト。消すのは自分の未送信の下書きだけ（docs/specs/worker-login.md §4.2）
@@ -720,7 +456,7 @@ const WorkerApp = () => {
         if (loggedInWorker) setDraftQueue(removeWorkerDrafts(loggedInWorker.name, loggedInWorker.id).queue);
         setHasUnsavedChanges(false);
         removeStorage(projectStorageKey);
-        setLoggedInWorker(null);
+        clearWorker();
         await signOut();
     };
 
@@ -741,7 +477,7 @@ const WorkerApp = () => {
         removeStorage(projectStorageKey);
         clearDraftQueue();
         setDraftQueue([]);
-        setLoggedInWorker(null);
+        clearWorker();
         await signOut();
     };
 
@@ -751,75 +487,9 @@ const WorkerApp = () => {
     const canReadReportBreakSettings = isStaff
         || (isPersonalWorker && String(loggedInWorker?.id ?? '') === String(currentWorker?.id ?? ''));
 
-    // 日報PDF出力（選択中の日付を含む月〜日の週で出力）
-    const handleExportReportPDF = async () => {
-        if (!loggedInWorker) return;
-        setIsExportingPDF(true);
-        try {
-            const days = buildWeekDays(selectedDate, { alignToMonday: true });
-            const weekPrefix = buildWeekPrefix(days[0]);
-
-            const holidayData = await fetchCompanyHolidays();
-
-            const workerData = await fetchWorkerReportData({
-                workerName: loggedInWorker.name,
-                days,
-                projects,
-                foremanWorkerId: loggedInWorker.id,
-                canReadBreakSettings: canReadReportBreakSettings,
-            });
-
-            generateMultipleWorkersReportPDF([workerData], weekPrefix, holidayData || [], false);
-            showToast('日報プレビューを表示しました', 'success');
-            const breakWarning = getBreakSettingsWarning([workerData]);
-            if (breakWarning) showToast(breakWarning, 'warning');
-        } catch (e) {
-            console.error(e);
-            showToast(e?.message || 'PDF出力中にエラーが発生しました。', 'error');
-        } finally {
-            setIsExportingPDF(false);
-        }
-    };
-
-    // 日報PDF保存（印刷画面を通さずにPDFファイルをダウンロード。週の決め方は日報出力と同じ）
-    const handleDownloadReportPDF = async () => {
-        if (!loggedInWorker) return;
-        setIsDownloadingPDF(true);
-        try {
-            const days = buildWeekDays(selectedDate, { alignToMonday: true });
-            const weekPrefix = buildWeekPrefix(days[0]);
-            const [holidayData, workerData, { downloadWorkerReportPDF }] = await Promise.all([
-                fetchCompanyHolidays(),
-                fetchWorkerReportData({
-                    workerName: loggedInWorker.name,
-                    days,
-                    projects,
-                    foremanWorkerId: loggedInWorker.id,
-                    canReadBreakSettings: canReadReportBreakSettings,
-                }),
-                // PDF 生成ライブラリは大きいので、使うときに読み込む
-                import('./WorkerReportPDF'),
-            ]);
-            const result = await downloadWorkerReportPDF([workerData], weekPrefix, holidayData || [], {
-                confirmShare: () => confirm({
-                    title: '日報PDFができました',
-                    message: '共有メニューを開きます。「"ファイル"に保存」を選ぶと保存できます。',
-                    confirmText: '共有メニューを開く',
-                    variant: 'primary',
-                }),
-            });
-            // 管理者画面の PDF 保存と同じ流れ: 取りやめたら何も出さず、保存・共有したら休憩設定の警告を添える
-            if (result === 'cancelled') return;
-            if (result === 'downloaded') showToast('日報PDFを保存しました', 'success');
-            const breakWarning = getBreakSettingsWarning([workerData]);
-            if (breakWarning) showToast(breakWarning, 'warning');
-        } catch (e) {
-            console.error(e);
-            showToast(e?.message || 'PDF保存中にエラーが発生しました。', 'error');
-        } finally {
-            setIsDownloadingPDF(false);
-        }
-    };
+    const { isExportingPDF, isDownloadingPDF, handleExportReportPDF, handleDownloadReportPDF } = useReportPdfExport({
+        worker: loggedInWorker, selectedDate, projects, canReadBreakSettings: canReadReportBreakSettings,
+    });
 
     // ========== タスク操作 ==========
     const updateTaskField = (taskId, field, value) => {
@@ -839,175 +509,7 @@ const WorkerApp = () => {
         });
     }, [selectedProjectId]);
 
-    // ドラッグ状態（作業項目タイルの長押し並び替え用）
-    const [draggingTaskId, setDraggingTaskId] = useState(null);
-    const [dragOverTaskId, setDragOverTaskId] = useState(null);
-    // window に着脱するリスナーやタイマーを保持する。関数の同一性を固定するため ref に集約する。
-    const dragRef = useRef({
-        active: false,
-        fromId: null,
-        longPressTimer: null,
-        startX: 0,
-        startY: 0,
-        overId: null,
-        onMove: null,
-        onUp: null,
-        // 端部オートスクロール用
-        pointerX: 0,        // 直近のポインタ座標（clientX / clientY）
-        pointerY: 0,
-        scrollRaf: null,    // requestAnimationFrame のハンドル
-        scrollSpeed: 0,     // 現在のスクロール速度（px/frame）。正=下方向、負=上方向
-    });
-
-    // ドラッグ中、ポインタが画面の上端／下端に近いほど速く自動スクロールする。
-    const EDGE_SCROLL_ZONE = 90;      // 端からこの範囲(px)に入るとスクロール開始
-    const EDGE_SCROLL_MAX_SPEED = 18; // 端に密着したときの最大速度(px/frame)
-
-    const stopEdgeScroll = useCallback(() => {
-        const st = dragRef.current;
-        if (st.scrollRaf != null) {
-            cancelAnimationFrame(st.scrollRaf);
-            st.scrollRaf = null;
-        }
-        st.scrollSpeed = 0;
-    }, []);
-
-    // 現在のポインタ Y 座標から上端／下端への接近度合いを求め、必要ならスクロールループを回す。
-    const updateEdgeScroll = useCallback(() => {
-        const st = dragRef.current;
-        const vh = window.innerHeight;
-        const y = st.pointerY;
-        let speed = 0;
-        if (y < EDGE_SCROLL_ZONE) {
-            // 端に近いほど ratio が 1 に近づく → 速く上スクロール
-            const ratio = (EDGE_SCROLL_ZONE - y) / EDGE_SCROLL_ZONE;
-            speed = -Math.ceil(ratio * EDGE_SCROLL_MAX_SPEED);
-        } else if (y > vh - EDGE_SCROLL_ZONE) {
-            const ratio = (y - (vh - EDGE_SCROLL_ZONE)) / EDGE_SCROLL_ZONE;
-            speed = Math.ceil(ratio * EDGE_SCROLL_MAX_SPEED);
-        }
-        st.scrollSpeed = speed;
-
-        if (speed !== 0 && st.scrollRaf == null) {
-            const step = () => {
-                const s = dragRef.current;
-                if (!s.active || s.scrollSpeed === 0) {
-                    s.scrollRaf = null;
-                    return;
-                }
-                const before = window.scrollY;
-                window.scrollBy(0, s.scrollSpeed);
-                // これ以上スクロールできない（先頭／末尾に到達）なら停止
-                if (window.scrollY === before) {
-                    s.scrollRaf = null;
-                    s.scrollSpeed = 0;
-                    return;
-                }
-                // スクロールで下敷きのタイルが変わるのでドロップ先を再判定
-                const overId = findTaskIdAtPoint(s.pointerX, s.pointerY);
-                const nextOver = overId && overId !== String(s.fromId) ? overId : null;
-                if (nextOver !== s.overId) {
-                    s.overId = nextOver;
-                    setDragOverTaskId(nextOver);
-                }
-                s.scrollRaf = requestAnimationFrame(step);
-            };
-            st.scrollRaf = requestAnimationFrame(step);
-        }
-    }, []);
-
-    // 最新の reorderTasks を ref 経由で参照できるようにする（リスナー内から呼ぶため）
-    const reorderTasksRef = useRef(reorderTasks);
-    useEffect(() => { reorderTasksRef.current = reorderTasks; }, [reorderTasks]);
-
-    const teardownDragListeners = useCallback(() => {
-        const st = dragRef.current;
-        if (st.longPressTimer) { clearTimeout(st.longPressTimer); st.longPressTimer = null; }
-        if (st.onMove) { window.removeEventListener('pointermove', st.onMove); st.onMove = null; }
-        if (st.onUp) {
-            window.removeEventListener('pointerup', st.onUp);
-            window.removeEventListener('pointercancel', st.onUp);
-            st.onUp = null;
-        }
-        stopEdgeScroll();
-    }, [stopEdgeScroll]);
-
-    // タイル要素からタスクidを引く（ポインタ座標のヒットテスト用）
-    const findTaskIdAtPoint = (clientX, clientY) => {
-        const el = document.elementFromPoint(clientX, clientY);
-        if (!el) return null;
-        const tile = el.closest('[data-task-tile-id]');
-        return tile ? tile.getAttribute('data-task-tile-id') : null;
-    };
-
-    // アンマウント時にリスナーを確実に外す
-    useEffect(() => teardownDragListeners, [teardownDragListeners]);
-
-    const handleTaskHandlePointerDown = (e, taskId) => {
-        // 主ボタン（タッチ / 左クリック）のみ
-        if (e.button != null && e.button !== 0) return;
-        teardownDragListeners();
-        const st = dragRef.current;
-        st.active = false;
-        st.fromId = taskId;
-        st.startX = e.clientX;
-        st.startY = e.clientY;
-        st.pointerX = e.clientX;
-        st.pointerY = e.clientY;
-        st.overId = null;
-
-        const onMove = (ev) => {
-            const s = dragRef.current;
-            if (!s.active) {
-                // 長押し確定前に大きく動いたらスクロール意図とみなしてキャンセル
-                if (Math.abs(ev.clientX - s.startX) > 10 || Math.abs(ev.clientY - s.startY) > 10) {
-                    teardownDragListeners();
-                }
-                return;
-            }
-            ev.preventDefault();
-            s.pointerX = ev.clientX;
-            s.pointerY = ev.clientY;
-            const overId = findTaskIdAtPoint(ev.clientX, ev.clientY);
-            const next = overId && overId !== String(s.fromId) ? overId : null;
-            if (next !== s.overId) {
-                s.overId = next;
-                setDragOverTaskId(next);
-            }
-            // 上端／下端に近ければ自動スクロール（接近度合いで速度を段階変化）
-            updateEdgeScroll();
-        };
-        const onUp = () => {
-            const s = dragRef.current;
-            const wasActive = s.active;
-            const fromId = s.fromId;
-            const overId = s.overId;
-            teardownDragListeners();
-            s.active = false;
-            s.fromId = null;
-            s.overId = null;
-            setDraggingTaskId(null);
-            setDragOverTaskId(null);
-            if (wasActive && fromId != null && overId != null) {
-                reorderTasksRef.current(fromId, overId);
-            }
-        };
-
-        st.onMove = onMove;
-        st.onUp = onUp;
-        window.addEventListener('pointermove', onMove, { passive: false });
-        window.addEventListener('pointerup', onUp);
-        window.addEventListener('pointercancel', onUp);
-
-        // 250ms 長押しでドラッグ開始
-        st.longPressTimer = setTimeout(() => {
-            const s = dragRef.current;
-            s.longPressTimer = null;
-            s.active = true;
-            setDraggingTaskId(String(taskId));
-            if (navigator.vibrate) { try { navigator.vibrate(15); } catch { /* noop */ } }
-        }, 250);
-    };
+    const { draggingTaskId, dragOverTaskId, handleTaskHandlePointerDown } = useTaskDragReorder(reorderTasks);
 
     const updateSlotField = (taskId, slotId, field, value) => {
         setHasUnsavedChanges(true);
