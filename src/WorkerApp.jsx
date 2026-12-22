@@ -44,19 +44,20 @@ import { useSubcontractorDirectory } from './hooks/useSubcontractorDirectory';
 import { useApprovalNotices } from './hooks/useApprovalNotices';
 import { useForemanApprovals } from './hooks/useForemanApprovals';
 import { useReportPdfExport } from './hooks/useReportPdfExport';
+import { useDailyReportForm } from './hooks/useDailyReportForm';
 import { useTaskDragReorder } from './hooks/useTaskDragReorder';
 import ProgressStepInput from './components/worker/ProgressStepInput';
 import { calculateTimeOverlapWarnings } from './utils/timeOverlapUtils';
 // ローカルタイムゾーンでの 'YYYY-MM-DD' 生成は dateUtils が持ち主
 import { toDateStr } from './utils/dateUtils';
 // 作業項目タイルの並び順の保存・適用は taskOrderUtils が持ち主
-import { applyTaskOrder, saveTaskOrder } from './utils/taskOrderUtils';
+import { applyTaskOrder } from './utils/taskOrderUtils';
 import { useProjectNinku } from './hooks/useProjectNinku';
 import { resolveOvertimeApprover } from './utils/siteManagers';
 import { formatNinkuRatio, NINKU_SOURCE_NOTE } from './utils/ninkuDisplay';
-import { mapRecordsToTasks, updateSlotFieldInTasks, addSlotToTasks, removeSlotFromTasks, moveTask, matchCopiedTaskIds, applyCopiedRecords, buildNewTask, nextTaskOrder, clearTaskInputs } from './utils/dailyReportTasks';
+import { mapRecordsToTasks, matchCopiedTaskIds, buildNewTask, nextTaskOrder } from './utils/dailyReportTasks';
 import { sumOtherProjectsHours, calculateTasksWithHours, formatBreakSummary, firstStartOfTasks, round2 } from './utils/dailyReportCalc';
-import { validateDailyReport, buildRecordOps, buildSubcontractorOps, buildInsertedIdMap, applySaveResultToTasks, hasVanishedCachedRecord } from './utils/dailyReportSubmit';
+import { validateDailyReport, buildRecordOps, buildSubcontractorOps, buildInsertedIdMap, hasVanishedCachedRecord } from './utils/dailyReportSubmit';
 import { buildPendingRestore, consumePendingRestore } from './utils/draftRestore';
 import { taskRecordsCacheKey, allTaskRecordsCacheKey, planDailyRecordCacheRefresh } from './utils/workerAppSelectors';
 import { getSubmitStatus, submitTargetKey, latestUpdatedAt, undeliveredReportsLabel } from './utils/workerSubmitStatus';
@@ -100,7 +101,11 @@ const WorkerApp = () => {
     // 画面の下に固定した送信欄の高さ。完了メッセージなどで高さが変わっても、本文の最後が隠れないよう下を空ける
     const [submitFooterRef, submitFooterHeight] = useElementHeight();
 
-    const [tasks, setTasks] = useState([]);
+    // 日報の入力フォーム。値の変え方と未送信の印の付け方は utils/dailyReportForm.ts にまとめてある
+    const {
+        tasks, subcontractors, deletedSubcontractorIds, overtimeReason, hasUnsavedChanges, dispatchForm, reorderTasks: reorderFormTasks,
+    } = useDailyReportForm();
+    const setHasUnsavedChanges = (value) => dispatchForm({ type: 'UNSAVED_SET', value });
     const [isSaving, setIsSaving] = useState(false);
     // 送信中は作業員・現場・日付の切替や入力欄の入れ替えをさせない。送信後の処理（id の書き戻し・協力業者・一覧）が
     // 切り替え後の画面に混ざり、別の日の記録を書き換えることがあったため
@@ -113,8 +118,6 @@ const WorkerApp = () => {
     const [saveMessage, setSaveMessage] = useState('');
     // 送信済みの記録（どの作業員・現場・日付を、いつ送ったか）。送信ボタンの上の「送信済み HH:MM」に使う
     const [sentStamp, setSentStamp] = useState(null);
-
-    const [subcontractors, setSubcontractors] = useState([]);
 
     // 選んだ現場の「消化人工/目標人工」（ログイン後、現場を選んだらその1現場だけ取得する）
     const selectedNinkuProjectIds = useMemo(
@@ -130,7 +133,6 @@ const WorkerApp = () => {
         enabled: !!loggedInWorker && selectedNinkuProjectIds.length > 0,
         onError: handleNinkuLoadError
     });
-    const [deletedSubcontractorIds, setDeletedSubcontractorIds] = useState([]);
 
     const [allProjectRecords, setAllProjectRecords] = useState([]);
     // 下請け会社マスタ（日報の協力業者入力で選ぶ）。空のときは従来どおり会社名を手入力する
@@ -146,7 +148,6 @@ const WorkerApp = () => {
     const [departureInput, setDepartureInput] = useState('');
     // 下書きから復元した出発時間。出発時間の読み込みで上書きしないよう、読み込み後に当てる
     const restoredDepartureRef = useRef(null);
-    const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
     const isOnline = useOnlineStatus({
         enabled: !isAuthLoading && isAuthenticated,
         onOnline: () => {
@@ -187,8 +188,6 @@ const WorkerApp = () => {
     // 配置表（全画面・閲覧専用）の表示状態
     const [showAssignmentChart, setShowAssignmentChart] = useState(false);
 
-    // 残業理由（その現場・その日の残業に対する任意のメモ）
-    const [overtimeReason, setOvertimeReason] = useState('');
     // 表示中の現場・日付の残業申請の状態（送信で承認済みの残業が承認待ちに戻ったかの判定用）。
     // 切替直後や送信後の取り直しで別の現場・日付の状態と取り違えないよう、projectId / date を一緒に持つ
     const [dayOvertimeApproval, setDayOvertimeApproval] = useState(null);
@@ -294,7 +293,7 @@ const WorkerApp = () => {
 
     // Load tasks when project is selected
     useEffect(() => {
-        if (!selectedProjectId || !loggedInWorker) { setTasks([]); return; }
+        if (!selectedProjectId || !loggedInWorker) { dispatchForm({ type: 'TASKS_CLEARED' }); return; }
 
         // 切替後に古い応答が届いても反映しないためのフラグ
         let active = true;
@@ -308,10 +307,7 @@ const WorkerApp = () => {
 
         // 前の現場・日付の入力欄を残さない。読み込みに失敗したとき前の入力（record_id 付き）が残ると、
         // 別の日・別の現場の日報として送られ、その行が書き換わってしまう
-        if (!keepRestoredInputs) {
-            setTasks([]);
-            setSubcontractors([]);
-        }
+        if (!keepRestoredInputs) dispatchForm({ type: 'LOAD_STARTED' });
         // 作業項目・自分の記録を読み終えたか（読み込みの失敗を知らせる文言を分けるため）
         let reportLoaded = false;
 
@@ -369,10 +365,7 @@ const WorkerApp = () => {
                     : null);
                 // 読み込み中に下書きが復元された場合も、復元内容を優先する
                 if (!keepRestoredInputs && restoreSeqRef.current === startSeq) {
-                    setTasks(applyTaskOrder(mappedTasks, selectedProjectId));
-                    setSubcontractors(sData || []);
-                    setDeletedSubcontractorIds([]);
-                    setHasUnsavedChanges(false);
+                    dispatchForm({ type: 'LOADED', tasks: applyTaskOrder(mappedTasks, selectedProjectId), subcontractors: sData || [] });
                 }
                 reportLoaded = true;
 
@@ -381,10 +374,10 @@ const WorkerApp = () => {
                 try {
                     const approval = await fetchDayOvertimeApproval(selectedProjectId, loggedInWorker.name, selectedDate);
                     if (active) setDayOvertimeApproval({ ...approval, projectId: String(selectedProjectId), date: selectedDate });
-                    if (!keepRestoredReason && active && restoreSeqRef.current === startSeq) setOvertimeReason(approval.reason);
+                    if (!keepRestoredReason && active && restoreSeqRef.current === startSeq) dispatchForm({ type: 'OVERTIME_REASON_LOADED', reason: approval.reason });
                 } catch (e) {
                     if (active) setDayOvertimeApproval(null);
-                    if (!keepRestoredReason && active && restoreSeqRef.current === startSeq) setOvertimeReason('');
+                    if (!keepRestoredReason && active && restoreSeqRef.current === startSeq) dispatchForm({ type: 'OVERTIME_REASON_LOADED', reason: '' });
                 }
                 if (!active) return;
 
@@ -436,8 +429,7 @@ const WorkerApp = () => {
         autosaveEpochRef.current += 1;
         // 破棄を選んだので、いまの作業員・現場・日付の自動保存も消す
         if (hasUnsavedChanges) discardCurrentAutosave();
-        setHasUnsavedChanges(false);
-        setTasks([]); setSubcontractors([]); setDeletedSubcontractorIds([]);
+        dispatchForm({ type: 'RESET' });
         switchWorker(next);
     };
 
@@ -492,30 +484,17 @@ const WorkerApp = () => {
     });
 
     // ========== タスク操作 ==========
-    const updateTaskField = (taskId, field, value) => {
-        setHasUnsavedChanges(true);
-        setTasks(prev => prev.map(t => t.id === taskId ? { ...t, [field]: value } : t));
-    };
+    const updateTaskField = (taskId, field, value) => dispatchForm({ type: 'TASK_FIELD_CHANGED', taskId, field, value });
 
     // 作業項目タイルの並び替え（作業名を長押し＋ドラッグ）
-    // fromId のタイルを toId のタイルの位置へ移動する。並び順は作業員・現場ごとに localStorage へ保存。
-    const reorderTasks = useCallback((fromId, toId) => {
-        if (fromId == null || toId == null || String(fromId) === String(toId)) return;
-        setTasks(prev => {
-            const next = moveTask(prev, fromId, toId);
-            if (!next) return prev;
-            saveTaskOrder(next, selectedProjectId);
-            return next;
-        });
-    }, [selectedProjectId]);
+    const reorderTasks = useCallback(
+        (fromId, toId) => reorderFormTasks(fromId, toId, selectedProjectId),
+        [reorderFormTasks, selectedProjectId]
+    );
 
     const { draggingTaskId, dragOverTaskId, handleTaskHandlePointerDown } = useTaskDragReorder(reorderTasks);
 
-    const updateSlotField = (taskId, slotId, field, value) => {
-        setHasUnsavedChanges(true);
-        // 時刻を変えたら翌日フラグを読み込み時と同じ規則で付け直す（チェックボックスで上書き可）
-        setTasks(prev => updateSlotFieldInTasks(prev, taskId, slotId, field, value));
-    };
+    const updateSlotField = (taskId, slotId, field, value) => dispatchForm({ type: 'SLOT_FIELD_CHANGED', taskId, slotId, field, value });
 
     // 時刻のワンタップ入力（定時・午前・午後・前の続き。docs/roadmap.md P1-4）。
     // 入れる先はその作業の空いている時間帯（無ければ最後の時間帯）。管理者が時間数だけで入れた行は入れる先にせず、
@@ -525,7 +504,7 @@ const WorkerApp = () => {
         let slotId = target?.slot_id;
         if (!slotId) {
             slotId = `new-${Date.now()}`;
-            setTasks(prev => addSlotToTasks(prev, task.id, slotId));
+            dispatchForm({ type: 'SLOT_ADDED', taskId: task.id, slotId });
         }
         updateSlotField(task.id, slotId, 'start_time', start);
         updateSlotField(task.id, slotId, 'end_time', end);
@@ -536,16 +515,10 @@ const WorkerApp = () => {
         return latestEndTime(tasks.flatMap(x => x.time_slots).filter(sl => sl.slot_id !== target?.slot_id));
     };
 
-    const addTimeSlot = (taskId) => {
-        setHasUnsavedChanges(true);
-        setTasks(prev => addSlotToTasks(prev, taskId, `new-${Date.now()}`));
-    };
+    const addTimeSlot = (taskId) => dispatchForm({ type: 'SLOT_ADDED', taskId, slotId: `new-${Date.now()}` });
 
-    const removeTimeSlot = (taskId, slotId, recordId) => {
-        setHasUnsavedChanges(true);
-        // 保存済みの行は送信時に消す。枠が無くなったら空の枠を1つ残す
-        setTasks(prev => removeSlotFromTasks(prev, taskId, slotId, recordId, `new-${Date.now()}`));
-    };
+    const removeTimeSlot = (taskId, slotId, recordId) =>
+        dispatchForm({ type: 'SLOT_REMOVED', taskId, slotId, recordId, emptySlotId: `new-${Date.now()}` });
 
     // 直前に入力実績がある日のこの現場のデータを、現在の日付にコピーする
     const handleCopyPreviousDay = async () => {
@@ -585,11 +558,7 @@ const WorkerApp = () => {
                 return;
             }
 
-            // この日に保存済みの枠は送信時に削除する（残すと二重計上になる）。時間数だけの行は残す
-            const copiedAt = Date.now();
-            setTasks(prev => applyCopiedRecords(prev, srcRecords, matchedTaskIds, copiedAt));
-
-            setHasUnsavedChanges(true);
+            dispatchForm({ type: 'PREVIOUS_DAY_COPIED', records: srcRecords, matchedTaskIds, now: Date.now() });
             showToast(`${sourceDate} の作業を${matchedTaskIds.size}件コピーしました。内容を確認して送信してください。`, 'success');
         } catch (e) {
             console.error('Copy previous day error:', e);
@@ -600,13 +569,9 @@ const WorkerApp = () => {
     };
 
     // 仮 id に UUID を使い、保存時にそのまま DB の id にする（応答が届かず再送しても二重登録にならない）
-    const addSubcontractor = () => { setHasUnsavedChanges(true); setSubcontractors(prev => [...prev, { id: 'temp-' + newClientUuid(), company_name: '', worker_count: 1 }]); };
-    const updateSubcontractor = (id, field, value) => { setHasUnsavedChanges(true); setSubcontractors(prev => prev.map(s => s.id === id ? { ...s, [field]: value } : s)); };
-    const removeSubcontractor = (id) => {
-        setHasUnsavedChanges(true);
-        if (!String(id).startsWith('temp-')) setDeletedSubcontractorIds(prev => [...prev, id]);
-        setSubcontractors(prev => prev.filter(s => s.id !== id));
-    };
+    const addSubcontractor = () => dispatchForm({ type: 'SUBCONTRACTOR_ADDED', id: 'temp-' + newClientUuid() });
+    const updateSubcontractor = (id, field, value) => dispatchForm({ type: 'SUBCONTRACTOR_CHANGED', id, field, value });
+    const removeSubcontractor = (id) => dispatchForm({ type: 'SUBCONTRACTOR_REMOVED', id });
 
     const handleAddNewTask = async () => {
         if (blockWhileSaving()) return;
@@ -637,8 +602,7 @@ const WorkerApp = () => {
                 workerId: loggedInWorker.id,
                 workerName: loggedInWorker.name,
             });
-            setTasks(prev => [...prev, buildNewTask(ins, `new-${Date.now()}`)]);
-            setHasUnsavedChanges(true);
+            dispatchForm({ type: 'TASK_ADDED', task: buildNewTask(ins, `new-${Date.now()}`) });
         } catch (e) { console.error(e); showToast(describeSaveError(e, { action: '作業項目を追加', fallback: '作業項目の追加に失敗しました。' }), 'error'); }
         finally { setIsLoading(false); }
     };
@@ -764,16 +728,19 @@ const WorkerApp = () => {
         setBreakSettingsLoadFailed(false);
         setSelectedProjectId(draft.selectedProjectId);
         setSelectedDate(draft.selectedDate);
-        setTasks(applyTaskOrder(draft.tasks || [], draft.selectedProjectId));
+        dispatchForm({
+            type: 'RESTORED_FROM_DRAFT',
+            tasks: applyTaskOrder(draft.tasks || [], draft.selectedProjectId),
+            subcontractors: draft.subcontractors || [],
+            deletedSubcontractorIds: draft.deletedSubcontractorIds || [],
+            // 古い下書きには理由が無い。その場合は入力欄の理由をそのまま残す
+            reason: typeof draft.overtimeReason === 'string' ? draft.overtimeReason : undefined,
+        });
         setDailyBreakSettings({
             workerName: loggedInWorker.name,
             date: draft.selectedDate,
             durations: resolveSavedBreakDurations(draft.breakDurations, draft.selectedDate),
         });
-        setSubcontractors(draft.subcontractors || []);
-        setDeletedSubcontractorIds(draft.deletedSubcontractorIds || []);
-        // 古い下書きには理由が無い。その場合は入力欄の理由をそのまま残す
-        if (typeof draft.overtimeReason === 'string') setOvertimeReason(draft.overtimeReason);
         // 出発時間を持つ下書きは、出発時間の読み込みの後に入力欄へ戻す
         if (typeof draft.departureTime === 'string') {
             restoredDepartureRef.current = { date: draft.selectedDate, projectId: String(draft.selectedProjectId), value: draft.departureTime };
@@ -784,7 +751,6 @@ const WorkerApp = () => {
                 setDepartureInput(draft.departureTime);
             }
         }
-        setHasUnsavedChanges(true);
         showToast('下書きを復元しました。内容を確認し「実績を送信」ボタンを押してください。', 'success');
     };
 
@@ -866,10 +832,7 @@ const WorkerApp = () => {
             // 予約済みの自動保存は削除前の入力（削除済みの record_id）を持つので、世代を上げて書き込ませない
             if (isSelectedProject) {
                 autosaveEpochRef.current += 1;
-                const clearedAt = Date.now();
-                setTasks(prev => clearTaskInputs(prev, clearedAt));
-                setOvertimeReason('');
-                setHasUnsavedChanges(false);
+                dispatchForm({ type: 'PROJECT_DAY_CLEARED', now: Date.now() });
             }
 
             // 消したので「送信済み」の表示も外す
@@ -1086,7 +1049,7 @@ const WorkerApp = () => {
             // （同じ作業項目 id の別の日の入力欄に、送った日の record_id が入ってしまうため）
             if (isStillSubmitTarget()) {
                 // 送った進捗を DB の値にし、新しい id を書き戻す。キャッシュから読んだ行の印は外す
-                setTasks(prev => applySaveResultToTasks(prev, { savedTaskIds, insertedIdByKey, clearedSlotKeys, sentProgress }));
+                dispatchForm({ type: 'SUBMIT_SUCCEEDED', result: { savedTaskIds, insertedIdByKey, clearedSlotKeys, sentProgress } });
             }
 
             // 協力業者は DB 側で id が振られるため取り直す（仮 id のままだと次の送信で二重に追加される）
@@ -1099,8 +1062,7 @@ const WorkerApp = () => {
                     );
                     if (fromCache) throw new Error('offline');
                     if (isStillSubmitTarget()) {
-                        setSubcontractors(freshSubs || []);
-                        setDeletedSubcontractorIds([]);
+                        dispatchForm({ type: 'SUBCONTRACTORS_REFRESHED', subcontractors: freshSubs || [] });
                     }
                 } catch (e) {
                     console.error('Refresh subcontractors failed:', e);
@@ -2035,7 +1997,7 @@ const WorkerApp = () => {
                                 <div className="p-4">
                                     <textarea
                                         value={overtimeReason}
-                                        onChange={(e) => { setOvertimeReason(e.target.value); setHasUnsavedChanges(true); }}
+                                        onChange={(e) => dispatchForm({ type: 'OVERTIME_REASON_CHANGED', reason: e.target.value })}
                                         rows={2}
                                         placeholder="例）天候による作業遅れの挽回、緊急対応 など"
                                         className="w-full bg-slate-50 border border-slate-200 p-3 rounded-lg text-sm outline-none focus:border-orange-400 resize-none"

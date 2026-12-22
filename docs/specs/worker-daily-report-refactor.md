@@ -69,7 +69,7 @@
 | **0.5** | `fix/worker-daily-report-integrity` | データを壊す不具合の最小限の修正（§4） | **あり（不具合修正のみ）** |
 | 1 | `refactor/worker-p1-pure` | 純粋関数を切り出してテストで固定する（§5.1） | なし |
 | 2a | `refactor/worker-app-2a` | 結合の弱いフックを切り出す。**✅ 2026-12-22 実施** | なし |
-| 2b | `refactor/worker-p2b-form` | reducer と、結合の強いフックを切り出す | なし |
+| 2b | `refactor/worker-app-2b1`〜 | reducer と、結合の強いフックを切り出す。3 回に分ける（下の「フェーズ 2b の区切り」）。**2b-1 ✅ 2026-12-22 実施** | なし |
 | 3 | `refactor/worker-p3-components` | JSX をコンポーネントに分ける。見た目のクラスは変えない | なし |
 | 4 | `feat/worker-ui-*`（候補ごとに分けてよい） | UI の改善（§6）と、残りの不具合の修正 | あり |
 
@@ -93,6 +93,10 @@
   - `useForemanApprovals` は残業と作業手当の 2 系統を 1 つのフックに入れたが、処理はまとめていない。
   - 分ける前に E2E（`tests/e2e/worker-app.spec.ts`）で並び替え・PDF・作業手当の承認とお知らせ・作業員の切替の動きを固定し、分けた後も同じテストが通ることを確かめた（§7 の F・H の一部・J・K・M にあたる）。
 - フェーズ 2b: reducer、`useRestoreCoordinator`、`useDailyBreakSettings`、`useDailyReportForm`、`useForemanProjectData`、`useDraftQueue` と自動保存、`useDailyReportSubmit`、各種操作、`useUnsavedGuard` を切り出す。§5.4 の結合の順序は変えない。
+  - フェーズ 2b の区切り（1 つずつ単独でリリースする）
+    - **2b-1（✅ 2026-12-22）**: 入力フォームの 5 つの値を `src/utils/dailyReportForm.ts` の reducer にまとめ、`useDailyReportForm` から使う。分ける前に、下書きの復元・破棄・記録の削除・休憩の再計算・時間帯の増減・協力業者と作業項目の追加を E2E（`tests/e2e/worker-input.spec.ts`。§7 の B・C・E・I と、F・H の残り）で固定した。
+    - 2b-2: 休憩設定・会社出発時間・下書き（復元の受け渡しと自動保存）。§5.4 の ①〜③ に触れる。
+    - 2b-3: 現場の読み込み・送信・記録の削除・前回の作業のコピー。
 - フェーズ 3: 外枠の `WorkerApp` と `WorkerReportScreen` に分け、§5.3 の部品に JSX を移す。375px 幅とデスクトップ幅で確かめる。
 
 ---
@@ -156,6 +160,12 @@
 | `MARK_DIRTY` / `MARK_CLEAN` | 休憩の変更・日付や現場の切替・送信の完了で使う | 1150, 1628, 1488 |
 
 並び替えの保存（`saveTaskOrder`）は今は setState の更新関数の中で呼んでいる（667）。分割後は `actions.reorder` の中で「最新の tasks → `moveTask` → dispatch → `saveTaskOrder`」の順に処理する。
+
+実装（2b-1）の action は、上の表の `RESTORED_FROM_DRAFT` などをそのまま使い、次だけ変えた。
+
+- 読み込みの始めに入力欄を空にする `TASKS_CLEARED`（現場が未選択）と `LOAD_STARTED` を足した。未保存の印は変えない（今までと同じ）。
+- `MARK_DIRTY` / `MARK_CLEAN` は、送信の完了が値を渡すので `UNSAVED_SET`（`value` を持つ）の 1 つにした。
+- 未保存の印の名前は、下書きや表示と合わせて `hasUnsavedChanges` のままにした。
 
 休憩設定・ドラッグの状態・承認一覧は reducer に入れず、それぞれのフックの `useState` のままにする。
 
