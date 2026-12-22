@@ -27,7 +27,7 @@ const SystemSettingsTab = ({
     isLoading, 
     setIsLoading, 
     workers = [], 
-    fetchAllData,
+    refreshWorkers,
     onPasswordLogsViewed,
     onCustomersChanged,
     initialSubTab = null, // 最初に開く中のタブ（トップページの資格の期限アラート・?tab=settings&sub=certs から）
@@ -296,7 +296,7 @@ const SystemSettingsTab = ({
                     workers={workers}
                     isLoading={isLoading}
                     setIsLoading={setIsLoading}
-                    fetchAllData={fetchAllData}
+                    refreshWorkers={refreshWorkers}
                 />
             )}
 

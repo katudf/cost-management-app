@@ -98,7 +98,7 @@
     "get_paid_leave_balances",
     "get_paid_leave_obligations",
     "get_project_delete_impact",
-    "get_project_subcontract_cost",
+    "get_project_cost_summaries",
     "get_public_schedule",
     "get_substitute_holiday_candidates",
     "get_task_record_presence",

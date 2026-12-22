@@ -94,7 +94,6 @@ export const fetchTaskRecordsResult = (projectId, workerName, date) =>
 /**
  * 協力業者の記録は、単価（unit_price）を含まない安全列ビューから読む。
  * worker が単価を読めないようにするため（docs/specs/subcontractors.md §13 のマイグレーションC）。
- * 単価を含む集計は DB の RPC（get_project_subcontract_cost）が行う。
  */
 export const SUBCONTRACTOR_RECORDS_VIEW = 'subcontractor_records_directory';
 
@@ -112,17 +111,6 @@ export const fetchSubcontractorDirectoryResult = () =>
     supabase.from('subcontractors_directory').select('id, name, active')
         .eq('active', true)
         .order('id', { ascending: true });
-
-/**
- * 職長向け: 現場の協力業者費の合計（常用 + 請負）。単価・契約は返さない（DB の RPC が集計する）。
- * マイグレーション適用前は関数が無く error になる。呼び出し側で従来の記録からの計算に戻す。
- */
-export const fetchProjectSubcontractCostResult = (projectId, workerId, workerName) =>
-    supabase.rpc('get_project_subcontract_cost', {
-        p_project_id: Number(projectId),
-        p_worker_id: workerId,
-        p_worker_name: workerName,
-    });
 
 /** 指定現場の全日報レコード（職長の進捗確認用）。 */
 export const fetchAllProjectRecordsResult = (projectId) =>

@@ -4,7 +4,7 @@ import { useCertifications } from '../../../hooks/useCertifications';
 import { useToast } from '../../../components/Toast';
 import ConfirmModal from '../../ConfirmModal';
 
-const CertificationManager = ({ workers = [], isLoading, setIsLoading, fetchAllData }) => {
+const CertificationManager = ({ workers = [], isLoading, setIsLoading, refreshWorkers }) => {
     const { showToast } = useToast();
     const [confirmDeleteCertId, setConfirmDeleteCertId] = useState(null);
     const [isSaving, setIsSaving] = useState(false);
@@ -121,7 +121,7 @@ const CertificationManager = ({ workers = [], isLoading, setIsLoading, fetchAllD
 
             setCertForm({ id: null, workerId: '', name: '', registrationNumber: '', acquisitionDate: '', expiryDate: '' });
             setIsCustomCertName(false);
-            if (fetchAllData) await fetchAllData();
+            if (refreshWorkers) await refreshWorkers();
         } catch (error) {
             console.error('資格保存エラー:', error);
             showToast('保存に失敗しました: ' + error.message, 'error');
@@ -136,7 +136,7 @@ const CertificationManager = ({ workers = [], isLoading, setIsLoading, fetchAllD
         setIsLoading(true);
         try {
             await deleteWorkerCertification(certId);
-            if (fetchAllData) await fetchAllData();
+            if (refreshWorkers) await refreshWorkers();
         } catch (error) {
             console.error('資格削除エラー:', error);
             showToast('削除に失敗しました: ' + error.message, 'error');

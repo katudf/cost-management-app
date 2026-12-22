@@ -1,5 +1,6 @@
 // HOURLY_WAGE is now dynamically passed as 'hourlyWage' in calculateProjectsSummary
 import { PROJECT_STATUS, CONTRACT_TYPE } from './constants';
+import { calculateNinku } from './workTimeUtils';
 
 /**
  * 原価集計の共通コア。
@@ -12,6 +13,8 @@ import { PROJECT_STATUS, CONTRACT_TYPE } from './constants';
  *   - 予測着地   = 実績 / (進捗率 / 100)   … このペースで進んだ場合の最終工数
  *   - 予測損益   = (目標 - 予測着地) * 時間単価
  *   - 加重平均進捗 = Σ(進捗 * 目標) / Σ目標
+ *   - 工数差異   = 進捗率 - (実績 / 目標 * 100) … マイナスは予定より工数がかかっている
+ *   - 残り人工   = (目標 - 実績) を人工に換算   … マイナスは目標を超えた分
  */
 
 /**
@@ -158,8 +161,57 @@ export function sumTravelHours(departures) {
     return Math.round((departures || []).reduce((sum, d) => sum + (Number(d.travel_hours) || 0), 0) * 100) / 100;
 }
 
+/**
+ * 職長向けの現場の進み具合。金額は含めない（職長には金額を出さない。docs/roadmap.md §2.2 e）。
+ * 目標工数が無い現場は比べられないので、工数差異と残り人工を null にする。
+ * @param {Array<{target: number, actual: number, progress: number}>} items
+ * @returns {{totalTarget: number, totalActual: number, overallProgress: number,
+ *            variance: number|null, remainingNinku: number|null}}
+ */
+export function summarizeForemanProgress(items) {
+    const totalTarget = items.reduce((sum, i) => sum + Number(i.target || 0), 0);
+    const totalActual = items.reduce((sum, i) => sum + Number(i.actual || 0), 0);
+    const progress = calcWeightedProgress(items);
+    const hasTarget = totalTarget > 0;
+    return {
+        totalTarget,
+        totalActual,
+        overallProgress: Math.round(progress),
+        variance: hasTarget ? Math.round((progress - (totalActual / totalTarget) * 100) * 10) / 10 : null,
+        remainingNinku: hasTarget ? calculateNinku(totalTarget - totalActual, null) : null,
+    };
+}
+
+/**
+ * 明細を読み込んでいない現場の損益。DB の集計（get_project_cost_summaries）を同じ計算式に通す。
+ * 集計が無い（取得できなかった）ときと、工種も原価も無い現場は null（未集計）。
+ */
+const summarizeCostSummary = (costSummary, hourlyWage) => {
+    if (!costSummary) return null;
+    const { items, subcontractorCost, travelHours } = costSummary;
+    if (items.length === 0 && !subcontractorCost && !travelHours) return null;
+    const summary = summarizeTaskCosts(items, hourlyWage, [], [], travelHours);
+    return { ...summary, predictedProfitLoss: summary.predictedProfitLoss - subcontractorCost };
+};
+
 export const calculateProjectsSummary = (projects, hourlyWage) => {
     return projects.map(proj => {
+        // 完了などで明細（工種・日報）をまだ読み込んでいない現場は、DB の集計があればそれで計算する。
+        // 無ければ損益を計算できない。0 円と出すと「損益ゼロ」と誤解されるため null にし、表示側で「未集計」と出す。
+        if (proj._isLoaded === false) {
+            const summary = summarizeCostSummary(proj.costSummary, hourlyWage);
+            const hasItems = (proj.costSummary?.items.length || 0) > 0;
+            return {
+                ...proj,
+                totalActual: summary?.totalActual ?? 0,
+                totalTarget: summary?.totalTarget ?? 0,
+                overallProgress: hasItems
+                    ? Math.round(summary.overallProgress)
+                    : (proj.status === PROJECT_STATUS.COMPLETED ? 100 : 0),
+                predictedProfitLoss: summary ? summary.predictedProfitLoss : null,
+            };
+        }
+
         const masterData = proj.masterData || [];
         const records = proj.records || [];
         const progressData = proj.progressData || {};
@@ -179,15 +231,12 @@ export const calculateProjectsSummary = (projects, hourlyWage) => {
             overallProgress = 100;
         }
 
-        // 完了などで明細（工種・日報）をまだ読み込んでいない現場は、損益を計算できない。
-        // 0 円と出すと「損益ゼロ」と誤解されるため null にし、表示側で「未集計」と出す。
-        const notLoaded = proj._isLoaded === false;
         return {
             ...proj,
             totalActual,
             totalTarget,
             overallProgress,
-            predictedProfitLoss: notLoaded ? null : predictedProfitLoss,
+            predictedProfitLoss,
         };
     });
 };

@@ -21,6 +21,7 @@ import ExportPeriodDialog from '../assignment/ExportPeriodDialog';
 import { isNonWorkingDay, getHolidayStyle } from '../../utils/holidayUtils';
 import { useProjectNinku, fetchProjectNinkuSummary } from '../../hooks/useProjectNinku';
 import { formatNinkuLabels, formatNinkuAsOfLabel, parseTargetNinkuInput, NINKU_SOURCE_NOTE } from '../../utils/ninkuDisplay';
+import { formatProfitLoss } from '../../utils/projectUtils';
 
 // メモ化した行コンポーネントに「変化なし」を安定した参照で伝えるための定数
 const EMPTY_ARRAY = [];
@@ -781,8 +782,8 @@ const AssignmentChartTab = ({ projects, workers, allProjectsSummary, setActiveTa
                         </div>
                         <div className="flex justify-between items-center">
                             <span className="text-slate-400">予測損益:</span>
-                            <span className={`font-bold ${hoverProjectStats.data.predictedProfitLoss >= 0 ? 'text-green-400' : 'text-red-400'}`}>
-                                ¥{Math.abs(Math.round(hoverProjectStats.data.predictedProfitLoss || 0)).toLocaleString()}
+                            <span className={`font-bold ${hoverProjectStats.data.predictedProfitLoss == null ? 'text-slate-400' : hoverProjectStats.data.predictedProfitLoss >= 0 ? 'text-green-400' : 'text-red-400'}`}>
+                                {formatProfitLoss(hoverProjectStats.data.predictedProfitLoss)}
                             </span>
                         </div>
                     </div>
