@@ -363,7 +363,10 @@ App.jsx  ─ ErrorBoundary → AuthProvider → 各アプリ
 │                      ScheduleShareSettings, PasswordChangeLogs, EarlyRuleStartDateSetting)
 │
 ├── WorkerApp.jsx
-│   └── worker/ (WorkerAssignmentView)
+│   └── worker/ （日報の各欄。一覧は specs/worker-daily-report-refactor.md §5.3）
+│       ├── WorkerHeader, StaffWorkerSwitcher, DateNavigator, NextAssignmentCard, BreakSettingsPanel, DailySummaryCard
+│       ├── ProjectSelector, DepartureCard, TaskCard → TimeSlotRow, OvertimeReasonCard, SubcontractorSection, SubmitFooter
+│       └── WorkerAssignmentView（配置表）など
 │
 ├── ScheduleViewApp.jsx
 │
