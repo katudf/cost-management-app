@@ -1851,7 +1851,7 @@ export type Database = {
           isPaid?: boolean | null
           name?: string | null
           order: number
-          project_code: string | null
+          project_code?: string | null
           short_name?: string | null
           show_on_home?: boolean | null
           site_address?: string | null
@@ -3917,6 +3917,15 @@ export type Database = {
           worker_id: number
         }[]
       }
+      get_project_cost_summaries: {
+        Args: { p_project_ids: number[] }
+        Returns: {
+          items: Json
+          project_id: number
+          subcontractor_cost: number
+          travel_hours: number
+        }[]
+      }
       get_project_delete_impact: {
         Args: { p_project_id: number }
         Returns: Json
@@ -3928,14 +3937,6 @@ export type Database = {
           project_id: number
           target_ninku: number
         }[]
-      }
-      get_project_subcontract_cost: {
-        Args: {
-          p_project_id: number
-          p_worker_id: number
-          p_worker_name: string
-        }
-        Returns: number
       }
       get_public_schedule: {
         Args: { p_end: string; p_key: string; p_start: string }
