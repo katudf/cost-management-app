@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Clock, Save } from 'lucide-react';
+import SaveStatus from '../../SaveStatus';
 import { fetchSystemSettings, updateSystemSettings } from '../../../hooks/useSystemSettings';
 import { useToast } from '../../Toast';
 import { useUnsavedGuard } from '../../../hooks/useUnsavedGuard';
@@ -18,7 +19,9 @@ const EarlyRuleStartDateSetting = ({ role }) => {
     const [saved, setSaved] = useState(null);
     const [value, setValue] = useState('');
     const [isSaving, setIsSaving] = useState(false);
-    useUnsavedGuard({ label: '早出の適用開始日', isDirty: canEdit && (value || null) !== saved, isSaving, onDiscard: () => setValue(saved || '') });
+    const [savedAt, setSavedAt] = useState(null);
+    const isDirty = canEdit && (value || null) !== saved;
+    useUnsavedGuard({ label: '早出の適用開始日', isDirty, isSaving, onDiscard: () => setValue(saved || '') });
 
     useEffect(() => {
         let cancelled = false;
@@ -47,6 +50,7 @@ const EarlyRuleStartDateSetting = ({ role }) => {
         try {
             await updateSystemSettings({ early_rule_start_date: next });
             setSaved(next);
+            setSavedAt(new Date());
             showToast('早出の適用開始日を保存しました', 'success');
         } catch (e) {
             console.error('早出の適用開始日の保存エラー:', e);
@@ -72,12 +76,13 @@ const EarlyRuleStartDateSetting = ({ role }) => {
                 {canEdit && (
                     <button
                         onClick={handleSave}
-                        disabled={isSaving || (value || null) === saved}
+                        disabled={isSaving || !isDirty}
                         className="px-4 py-3 rounded-lg bg-blue-600 text-white text-sm font-bold flex items-center gap-1.5 hover:bg-blue-700 transition disabled:opacity-40"
                     >
                         <Save size={16} /> 保存
                     </button>
                 )}
+                <SaveStatus isSaving={isSaving} isDirty={isDirty} savedAt={savedAt} />
             </div>
             <p className="text-xs text-slate-500 mt-2 italic px-1">
                 {saved ? `${saved} 以降の日報に適用中。` : '未設定（08:00 より前はすべて承認不要の早出）。'}

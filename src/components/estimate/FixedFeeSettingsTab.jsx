@@ -1,8 +1,9 @@
 // 見積書管理 › 設定タブ: 法定福利費・安全費（安全衛生経費）の料率。
 // ここで決めた値は、これから新しく作る見積に写される（すでにある見積の金額は変わらない）。
 // 計算式は src/utils/fixedFees.js。保存は事務・管理者（RPC update_estimate_fixed_fee_defaults）。
-import React from 'react';
+import React, { useState } from 'react';
 import { Loader2, Save } from 'lucide-react';
+import SaveStatus from '../SaveStatus';
 import { useToast } from '../Toast';
 import { useEstimateFixedFeeSettings } from '../../hooks/useSystemSettings';
 import { useUnsavedGuard } from '../../hooks/useUnsavedGuard';
@@ -13,6 +14,7 @@ const inputCls = 'w-full border border-slate-300 rounded-md px-3 py-2 text-sm fo
 const FixedFeeSettingsTab = () => {
   const { showToast } = useToast();
   const { settings, setSettings, loadFailed, isSaving, isDirty, save } = useEstimateFixedFeeSettings();
+  const [savedAt, setSavedAt] = useState(null);
   useUnsavedGuard({ label: '法定福利費・安全費の設定', isDirty, isSaving });
 
   if (loadFailed) {
@@ -47,6 +49,7 @@ const FixedFeeSettingsTab = () => {
     }
     try {
       await save();
+      setSavedAt(new Date());
       showToast('法定福利費・安全費の設定を保存しました', 'success');
     } catch (e) {
       showToast('設定の保存に失敗しました: ' + e.message, 'error');
@@ -133,7 +136,8 @@ const FixedFeeSettingsTab = () => {
         税抜合計 ＝ 工事費 ＋ 安全費 ＋ 法定福利費。
       </p>
 
-      <div className="flex justify-end">
+      <div className="flex items-center justify-end gap-4">
+        <SaveStatus isSaving={isSaving} isDirty={isDirty} savedAt={savedAt} />
         <button type="button" onClick={handleSave} disabled={!isDirty || isSaving}
           className="flex items-center gap-2 bg-blue-600 hover:bg-blue-700 disabled:bg-slate-300 text-white px-5 py-2 rounded-lg font-bold transition">
           {isSaving ? <Loader2 size={16} className="animate-spin" /> : <Save size={16} />}

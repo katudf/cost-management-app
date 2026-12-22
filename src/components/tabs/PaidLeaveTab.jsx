@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { CalendarCheck, ListChecks, Gift, Import, Loader2, ChevronRight, ChevronDown, ChevronUp, FileText, X, Plus, Calculator, AlertTriangle, Inbox, Trash2, BookOpen } from 'lucide-react';
+import Modal from '../Modal';
 import { useToast } from '../Toast';
 import { useConfirm } from '../ConfirmProvider';
 import {
@@ -564,12 +565,6 @@ const WorkerDetail = ({ worker, grants, adjustments, balances, onClose, onSaved 
     const balanceByGrant = useMemo(() => new Map(balances.map(b => [b.grant_id, b])), [balances]);
     const grantIds = useMemo(() => new Set(grants.map(g => g.id)), [grants]);
     const ownAdjustments = adjustments.filter(a => grantIds.has(a.grant_id));
-    // Esc で閉じる
-    useEffect(() => {
-        const onKey = (e) => { if (e.key === 'Escape') onClose(); };
-        window.addEventListener('keydown', onKey);
-        return () => window.removeEventListener('keydown', onKey);
-    }, [onClose]);
     const confirmedGrants = grants.filter(g => g.status === PAID_LEAVE_GRANT_STATUS.CONFIRMED);
 
     const run = async (action, successMessage, reset) => {
@@ -631,119 +626,121 @@ const WorkerDetail = ({ worker, grants, adjustments, balances, onClose, onSaved 
     };
 
     return (
-        <div className="fixed inset-0 z-50 bg-slate-900/40 flex justify-end">
-            <button type="button" className="flex-1 cursor-default" onClick={onClose} aria-label="閉じる" tabIndex={-1} />
-            <div role="dialog" aria-modal="true" aria-label={`${worker.name} の有給`} className="w-full max-w-2xl h-full bg-white shadow-2xl overflow-y-auto p-6 space-y-5">
-                <div className="flex items-center justify-between">
-                    <h3 className="text-lg font-bold text-slate-800">{worker.name} の有給</h3>
-                    <button onClick={onClose} aria-label="閉じる" title="閉じる" className="p-2 rounded-lg text-slate-400 hover:bg-slate-100">
-                        <X size={20} />
-                    </button>
-                </div>
-                <p className="text-xs text-slate-500">
-                    入社日 {worker.hireDate || '未入力'}・{EMPLOYMENT_TYPE_LABEL[worker.employment_type] || '雇用区分 未設定'}
-                    {worker.on_leave_of_absence ? '・休職中' : ''}
-                </p>
+        <Modal
+            label={`${worker.name} の有給`}
+            onClose={onClose}
+            overlayClassName="fixed inset-0 z-50 bg-slate-900/40 flex justify-end"
+            className="w-full max-w-2xl h-full bg-white shadow-2xl overflow-y-auto p-6 space-y-5"
+        >
+            <div className="flex items-center justify-between">
+                <h3 className="text-lg font-bold text-slate-800">{worker.name} の有給</h3>
+                <button onClick={onClose} aria-label="閉じる" title="閉じる" className="p-2 rounded-lg text-slate-400 hover:bg-slate-100">
+                    <X size={20} />
+                </button>
+            </div>
+            <p className="text-xs text-slate-500">
+                入社日 {worker.hireDate || '未入力'}・{EMPLOYMENT_TYPE_LABEL[worker.employment_type] || '雇用区分 未設定'}
+                {worker.on_leave_of_absence ? '・休職中' : ''}
+            </p>
 
-                <section>
-                    <h4 className="font-bold text-slate-700 mb-2">付与の記録</h4>
-                    {grants.length === 0 ? (
-                        <p className="text-sm text-slate-400">記録がありません</p>
-                    ) : (
-                        <table className="w-full text-sm">
-                            <thead className="text-xs text-slate-500 bg-slate-50">
-                                <tr>
-                                    <th className="text-left px-2 py-1.5">付与日</th>
-                                    <th className="text-left px-2 py-1.5">期限</th>
-                                    <th className="text-right px-2 py-1.5">付与</th>
-                                    <th className="text-right px-2 py-1.5">修正</th>
-                                    <th className="text-right px-2 py-1.5">残り</th>
-                                    <th className="text-left px-2 py-1.5">状態</th>
-                                    <th className="px-2 py-1.5"><span className="sr-only">操作</span></th>
-                                </tr>
-                            </thead>
-                            <tbody className="divide-y divide-slate-100">
-                                {grants.map(g => {
-                                    const b = balanceByGrant.get(g.id);
-                                    return (
-                                        <tr key={g.id} className={g.status === PAID_LEAVE_GRANT_STATUS.EXCLUDED ? 'text-slate-400' : ''}>
-                                            <td className="px-2 py-1.5">{g.grant_date}<span className="ml-1 text-[10px] text-slate-400">{SOURCE_LABEL[g.source]}</span></td>
-                                            <td className="px-2 py-1.5">{g.expires_on}</td>
-                                            <td className="px-2 py-1.5 text-right">{formatDays(g.days)}</td>
-                                            <td className="px-2 py-1.5 text-right">{b && Number(b.adjusted_days) !== 0 ? formatDays(b.adjusted_days) : ''}</td>
-                                            <td className="px-2 py-1.5 text-right font-bold">{b ? formatDays(b.remaining_days) : '-'}</td>
-                                            <td className="px-2 py-1.5 text-xs">
-                                                {g.status === PAID_LEAVE_GRANT_STATUS.EXCLUDED ? `外した（${g.note}）` : STATE_LABEL[b?.state] || ''}
-                                            </td>
-                                            <td className="px-2 py-1.5 text-right">
-                                                {g.source === PAID_LEAVE_GRANT_SOURCE.MANUAL && (
-                                                    <button type="button" onClick={() => handleDeleteGrant(g)} disabled={isSaving}
-                                                        aria-label={`${g.grant_date} の手で追加した付与を消す`} title="手で追加した付与を消す"
-                                                        className="p-1 rounded text-slate-400 hover:text-red-600 hover:bg-red-50 disabled:opacity-50">
-                                                        <Trash2 size={14} />
-                                                    </button>
-                                                )}
-                                            </td>
-                                        </tr>
-                                    );
-                                })}
-                            </tbody>
-                        </table>
-                    )}
-                </section>
-
-                {ownAdjustments.length > 0 && (
-                    <section>
-                        <h4 className="font-bold text-slate-700 mb-2">修正の履歴</h4>
-                        <ul className="text-sm text-slate-600 space-y-1">
-                            {ownAdjustments.map(a => {
-                                const g = grants.find(x => x.id === a.grant_id);
+            <section>
+                <h4 className="font-bold text-slate-700 mb-2">付与の記録</h4>
+                {grants.length === 0 ? (
+                    <p className="text-sm text-slate-400">記録がありません</p>
+                ) : (
+                    <table className="w-full text-sm">
+                        <thead className="text-xs text-slate-500 bg-slate-50">
+                            <tr>
+                                <th className="text-left px-2 py-1.5">付与日</th>
+                                <th className="text-left px-2 py-1.5">期限</th>
+                                <th className="text-right px-2 py-1.5">付与</th>
+                                <th className="text-right px-2 py-1.5">修正</th>
+                                <th className="text-right px-2 py-1.5">残り</th>
+                                <th className="text-left px-2 py-1.5">状態</th>
+                                <th className="px-2 py-1.5"><span className="sr-only">操作</span></th>
+                            </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100">
+                            {grants.map(g => {
+                                const b = balanceByGrant.get(g.id);
                                 return (
-                                    <li key={a.id} className="flex items-center gap-2">
-                                        <span>{String(a.created_at).slice(0, 10)}：{g?.grant_date} 付与分を {Number(a.delta_days) > 0 ? '+' : ''}{formatDays(a.delta_days)} 日（{a.reason}）</span>
-                                        <button type="button" onClick={() => handleDeleteAdjustment(a, g)} disabled={isSaving}
-                                            aria-label={`${g?.grant_date ?? ''} 付与分の修正を消す`} title="この修正を消す"
-                                            className="p-1 rounded text-slate-400 hover:text-red-600 hover:bg-red-50 disabled:opacity-50">
-                                            <Trash2 size={14} />
-                                        </button>
-                                    </li>
+                                    <tr key={g.id} className={g.status === PAID_LEAVE_GRANT_STATUS.EXCLUDED ? 'text-slate-400' : ''}>
+                                        <td className="px-2 py-1.5">{g.grant_date}<span className="ml-1 text-[10px] text-slate-400">{SOURCE_LABEL[g.source]}</span></td>
+                                        <td className="px-2 py-1.5">{g.expires_on}</td>
+                                        <td className="px-2 py-1.5 text-right">{formatDays(g.days)}</td>
+                                        <td className="px-2 py-1.5 text-right">{b && Number(b.adjusted_days) !== 0 ? formatDays(b.adjusted_days) : ''}</td>
+                                        <td className="px-2 py-1.5 text-right font-bold">{b ? formatDays(b.remaining_days) : '-'}</td>
+                                        <td className="px-2 py-1.5 text-xs">
+                                            {g.status === PAID_LEAVE_GRANT_STATUS.EXCLUDED ? `外した（${g.note}）` : STATE_LABEL[b?.state] || ''}
+                                        </td>
+                                        <td className="px-2 py-1.5 text-right">
+                                            {g.source === PAID_LEAVE_GRANT_SOURCE.MANUAL && (
+                                                <button type="button" onClick={() => handleDeleteGrant(g)} disabled={isSaving}
+                                                    aria-label={`${g.grant_date} の手で追加した付与を消す`} title="手で追加した付与を消す"
+                                                    className="p-1 rounded text-slate-400 hover:text-red-600 hover:bg-red-50 disabled:opacity-50">
+                                                    <Trash2 size={14} />
+                                                </button>
+                                            )}
+                                        </td>
+                                    </tr>
                                 );
                             })}
-                        </ul>
-                    </section>
+                        </tbody>
+                    </table>
                 )}
+            </section>
 
-                <section className="bg-slate-50 rounded-xl border border-slate-200 p-4 space-y-2">
-                    <h4 className="font-bold text-slate-700">手での修正</h4>
-                    <div className="flex flex-wrap gap-2 items-center">
-                        <select value={adjust.grantId} onChange={(e) => setAdjust({ ...adjust, grantId: e.target.value })} aria-label="修正する付与分" className={inputClass}>
-                            <option value="">付与分を選ぶ</option>
-                            {confirmedGrants.map(g => <option key={g.id} value={g.id}>{g.grant_date} 付与分</option>)}
-                        </select>
-                        <input type="number" step="0.5" value={adjust.delta} onChange={(e) => setAdjust({ ...adjust, delta: e.target.value })}
-                            placeholder="増減（例 -1）" aria-label="増減する日数" className={`${inputClass} w-28`} />
-                        <input type="text" value={adjust.reason} onChange={(e) => setAdjust({ ...adjust, reason: e.target.value })}
-                            placeholder="理由（必須）" aria-label="修正の理由" className={`${inputClass} flex-1 min-w-[10rem]`} />
-                        <button onClick={handleAdjust} disabled={isSaving} className="px-3 py-1.5 rounded-lg text-sm font-bold bg-blue-600 text-white disabled:opacity-50">記録する</button>
-                    </div>
+            {ownAdjustments.length > 0 && (
+                <section>
+                    <h4 className="font-bold text-slate-700 mb-2">修正の履歴</h4>
+                    <ul className="text-sm text-slate-600 space-y-1">
+                        {ownAdjustments.map(a => {
+                            const g = grants.find(x => x.id === a.grant_id);
+                            return (
+                                <li key={a.id} className="flex items-center gap-2">
+                                    <span>{String(a.created_at).slice(0, 10)}：{g?.grant_date} 付与分を {Number(a.delta_days) > 0 ? '+' : ''}{formatDays(a.delta_days)} 日（{a.reason}）</span>
+                                    <button type="button" onClick={() => handleDeleteAdjustment(a, g)} disabled={isSaving}
+                                        aria-label={`${g?.grant_date ?? ''} 付与分の修正を消す`} title="この修正を消す"
+                                        className="p-1 rounded text-slate-400 hover:text-red-600 hover:bg-red-50 disabled:opacity-50">
+                                        <Trash2 size={14} />
+                                    </button>
+                                </li>
+                            );
+                        })}
+                    </ul>
                 </section>
+            )}
 
-                <section className="bg-slate-50 rounded-xl border border-slate-200 p-4 space-y-2">
-                    <h4 className="font-bold text-slate-700">付与を手で追加</h4>
-                    <div className="flex flex-wrap gap-2 items-center">
-                        <input type="date" value={manual.grantDate} onChange={(e) => setManual({ ...manual, grantDate: e.target.value })} aria-label="付与日" className={inputClass} />
-                        <input type="number" min="0" step="0.5" value={manual.days} onChange={(e) => setManual({ ...manual, days: e.target.value })}
-                            placeholder="日数" aria-label="付与日数" className={`${inputClass} w-24`} />
-                        <input type="text" value={manual.reason} onChange={(e) => setManual({ ...manual, reason: e.target.value })}
-                            placeholder="理由（必須）" aria-label="追加の理由" className={`${inputClass} flex-1 min-w-[10rem]`} />
-                        <button onClick={handleManual} disabled={isSaving} className="px-3 py-1.5 rounded-lg text-sm font-bold bg-blue-600 text-white disabled:opacity-50">追加する</button>
-                    </div>
-                    {manual.grantDate && (
-                        <p className="text-xs text-slate-400">有効期限は {defaultExpiresOn(manual.grantDate)}（付与日の 2 年後の前日）になります。</p>
-                    )}
-                </section>
-            </div>
-        </div>
+            <section className="bg-slate-50 rounded-xl border border-slate-200 p-4 space-y-2">
+                <h4 className="font-bold text-slate-700">手での修正</h4>
+                <div className="flex flex-wrap gap-2 items-center">
+                    <select value={adjust.grantId} onChange={(e) => setAdjust({ ...adjust, grantId: e.target.value })} aria-label="修正する付与分" className={inputClass}>
+                        <option value="">付与分を選ぶ</option>
+                        {confirmedGrants.map(g => <option key={g.id} value={g.id}>{g.grant_date} 付与分</option>)}
+                    </select>
+                    <input type="number" step="0.5" value={adjust.delta} onChange={(e) => setAdjust({ ...adjust, delta: e.target.value })}
+                        placeholder="増減（例 -1）" aria-label="増減する日数" className={`${inputClass} w-28`} />
+                    <input type="text" value={adjust.reason} onChange={(e) => setAdjust({ ...adjust, reason: e.target.value })}
+                        placeholder="理由（必須）" aria-label="修正の理由" className={`${inputClass} flex-1 min-w-[10rem]`} />
+                    <button onClick={handleAdjust} disabled={isSaving} className="px-3 py-1.5 rounded-lg text-sm font-bold bg-blue-600 text-white disabled:opacity-50">記録する</button>
+                </div>
+            </section>
+
+            <section className="bg-slate-50 rounded-xl border border-slate-200 p-4 space-y-2">
+                <h4 className="font-bold text-slate-700">付与を手で追加</h4>
+                <div className="flex flex-wrap gap-2 items-center">
+                    <input type="date" value={manual.grantDate} onChange={(e) => setManual({ ...manual, grantDate: e.target.value })} aria-label="付与日" className={inputClass} />
+                    <input type="number" min="0" step="0.5" value={manual.days} onChange={(e) => setManual({ ...manual, days: e.target.value })}
+                        placeholder="日数" aria-label="付与日数" className={`${inputClass} w-24`} />
+                    <input type="text" value={manual.reason} onChange={(e) => setManual({ ...manual, reason: e.target.value })}
+                        placeholder="理由（必須）" aria-label="追加の理由" className={`${inputClass} flex-1 min-w-[10rem]`} />
+                    <button onClick={handleManual} disabled={isSaving} className="px-3 py-1.5 rounded-lg text-sm font-bold bg-blue-600 text-white disabled:opacity-50">追加する</button>
+                </div>
+                {manual.grantDate && (
+                    <p className="text-xs text-slate-400">有効期限は {defaultExpiresOn(manual.grantDate)}（付与日の 2 年後の前日）になります。</p>
+                )}
+            </section>
+        </Modal>
     );
 };
 

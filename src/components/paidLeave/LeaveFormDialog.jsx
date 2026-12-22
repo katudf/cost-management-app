@@ -1,5 +1,6 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import { X, FileText, Loader2 } from 'lucide-react';
+import Modal from '../Modal';
 import { useToast } from '../Toast';
 import { todayInJapan } from '../../utils/resignation';
 import { formatLeaveRange } from '../../utils/leaveScreenUtils';
@@ -19,17 +20,6 @@ export default function LeaveFormDialog({ unit, onClose }) {
     const defaultDate = createdOn ? todayInJapan(new Date(createdOn)) : todayInJapan();
     const [appliedOn, setAppliedOn] = useState(defaultDate);
     const [busy, setBusy] = useState(false);
-
-    useEffect(() => {
-        // 下の「自分の休み」の画面も Esc で閉じるので、先に受けて止める（この画面だけを閉じる）
-        const onKey = (e) => {
-            if (e.key !== 'Escape') return;
-            e.stopImmediatePropagation();
-            if (!busy) onClose();
-        };
-        window.addEventListener('keydown', onKey, true);
-        return () => window.removeEventListener('keydown', onKey, true);
-    }, [onClose, busy]);
 
     const handleExport = async () => {
         if (busy || !appliedOn) return;
@@ -52,31 +42,35 @@ export default function LeaveFormDialog({ unit, onClose }) {
     const last = unit[unit.length - 1];
 
     return (
-        <div className="fixed inset-0 z-[60] bg-black/50 flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-label="有給の申請書">
-            <div className="w-full max-w-sm bg-white rounded-2xl shadow-xl">
-                <div className="flex items-center justify-between px-4 py-3 border-b border-slate-200">
-                    <h2 className="font-bold text-slate-800 flex items-center gap-2"><FileText size={18} className="text-blue-600" /> 有給の申請書</h2>
-                    <button type="button" onClick={onClose} disabled={busy} aria-label="閉じる" title="閉じる"
-                        className="p-2 rounded-full text-slate-400 hover:text-slate-700 hover:bg-slate-100 disabled:opacity-50">
-                        <X size={18} />
-                    </button>
-                </div>
-                <div className="p-4 space-y-3">
-                    <p className="text-sm font-bold text-slate-700">{formatLeaveRange(first.leave_date, last.leave_date)} の有給</p>
-                    <label className="block">
-                        <span className="text-xs font-bold text-slate-500">申請日（申請書に印字する日）</span>
-                        <input type="date" value={appliedOn} onChange={(e) => setAppliedOn(e.target.value)}
-                            className="mt-1 w-full h-10 border-2 border-slate-200 rounded-lg px-2 font-bold text-slate-700 outline-none focus:border-blue-500" />
-                    </label>
-                    <p className="text-[11px] text-slate-500 leading-snug">
-                        初めは申請を入れた日（{defaultDate}）です。変えた日はこの申請書にだけ使い、申請の記録は変わりません。
-                    </p>
-                    <button type="button" onClick={handleExport} disabled={busy || !appliedOn}
-                        className="w-full h-11 rounded-xl font-bold text-sm text-white bg-blue-600 disabled:bg-slate-200 disabled:text-slate-400 flex items-center justify-center gap-2">
-                        {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <FileText size={16} />} PDF を出す
-                    </button>
-                </div>
+        <Modal
+            label="有給の申請書"
+            onClose={busy ? undefined : onClose}
+            closeOnBackdrop={false}
+            overlayClassName="fixed inset-0 z-[60] bg-black/50 flex items-center justify-center p-4"
+            className="w-full max-w-sm bg-white rounded-2xl shadow-xl"
+        >
+            <div className="flex items-center justify-between px-4 py-3 border-b border-slate-200">
+                <h2 className="font-bold text-slate-800 flex items-center gap-2"><FileText size={18} className="text-blue-600" /> 有給の申請書</h2>
+                <button type="button" onClick={onClose} disabled={busy} aria-label="閉じる" title="閉じる"
+                    className="p-2 rounded-full text-slate-400 hover:text-slate-700 hover:bg-slate-100 disabled:opacity-50">
+                    <X size={18} />
+                </button>
             </div>
-        </div>
+            <div className="p-4 space-y-3">
+                <p className="text-sm font-bold text-slate-700">{formatLeaveRange(first.leave_date, last.leave_date)} の有給</p>
+                <label className="block">
+                    <span className="text-xs font-bold text-slate-500">申請日（申請書に印字する日）</span>
+                    <input type="date" value={appliedOn} onChange={(e) => setAppliedOn(e.target.value)}
+                        className="mt-1 w-full h-10 border-2 border-slate-200 rounded-lg px-2 font-bold text-slate-700 outline-none focus:border-blue-500" />
+                </label>
+                <p className="text-[11px] text-slate-500 leading-snug">
+                    初めは申請を入れた日（{defaultDate}）です。変えた日はこの申請書にだけ使い、申請の記録は変わりません。
+                </p>
+                <button type="button" onClick={handleExport} disabled={busy || !appliedOn}
+                    className="w-full h-11 rounded-xl font-bold text-sm text-white bg-blue-600 disabled:bg-slate-200 disabled:text-slate-400 flex items-center justify-center gap-2">
+                    {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <FileText size={16} />} PDF を出す
+                </button>
+            </div>
+        </Modal>
     );
 }

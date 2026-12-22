@@ -9,12 +9,14 @@ import { isConflictError, describeSaveError } from '../utils/dailyReportSave';
 
 const DOW = ['日', '月', '火', '水', '木', '金', '土'];
 
+const isRowDirty = (row) => row.input !== (row.saved ? formatTimeDisplay(row.saved.departure_time) : '');
+
 /**
  * 就労日報の出力画面で、1 人 1 週分の会社出発時間を直す（docs/specs/early-overtime-travel.md 決定 #24）。
  * 現場①（その日のいちばん早い開始の現場）が遠方で、適用開始日以降の日だけ入力できる。
  * 保存は DB 関数 save_worker_departure（承認申請の同期も DB が行う）。
  */
-const WeekDepartureEditor = ({ workerName, weekStart, projects = [], onSaved }) => {
+const WeekDepartureEditor = ({ workerName, weekStart, projects = [], onSaved, onDirtyChange }) => {
     const { showToast } = useToast();
     const [ruleStartDate, setRuleStartDate] = useState(null);
     const [rows, setRows] = useState([]); // { date, firstSite, saved, input }
@@ -50,6 +52,13 @@ const WeekDepartureEditor = ({ workerName, weekStart, projects = [], onSaved }) 
     }, [workerName, weekStart, showToast]);
 
     useEffect(() => { load(); }, [load]);
+
+    // 保存していない入力があるかを親に知らせる（書きかけのまま画面を閉じるときの確認用）
+    const hasUnsaved = rows.some(isRowDirty);
+    useEffect(() => {
+        onDirtyChange?.(hasUnsaved);
+        return () => onDirtyChange?.(false);
+    }, [hasUnsaved, onDirtyChange]);
 
     const setInput = (date, value) => setRows(prev => prev.map(r => (r.date === date ? { ...r, input: value } : r)));
 
@@ -112,7 +121,7 @@ const WeekDepartureEditor = ({ workerName, weekStart, projects = [], onSaved }) 
                         const active = isEarlyRuleActive(row.date, ruleStartDate);
                         // 現場①が遠方の日か、すでに出発時間がある日だけ入力できる
                         const editable = active && (!!row.saved || (!!row.firstSite && !!target));
-                        const dirty = row.input !== (row.saved ? formatTimeDisplay(row.saved.departure_time) : '');
+                        const dirty = isRowDirty(row);
                         const d = new Date(`${row.date}T00:00:00`);
                         return (
                             <div key={row.date} className="flex items-center gap-2 px-2 py-1.5 text-xs">

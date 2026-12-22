@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { KeyRound, X, Loader2, Link2, Unlink, RefreshCw, PenLine, UserPlus, Ban, Merge } from 'lucide-react';
 import { useToast } from '../../Toast';
+import Modal from '../../Modal';
 import { useConfirm } from '../../ConfirmProvider';
 import StaffLoginDialog from './StaffLoginDialog';
 import { fetchLinkableStaff } from '../../../hooks/useWorkerLogins';
@@ -87,10 +88,13 @@ const LinkStaffDialog = ({ worker, variant = 'link', isSystemAdmin, linkedStaffI
     };
 
     return (
-        <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm"
-            onClick={() => { if (!isSubmitting) onClose(); }}>
-            <form role="dialog" aria-modal="true" aria-labelledby="link-staff-title" onSubmit={handleSubmit}
-                onClick={(e) => e.stopPropagation()} className="bg-white rounded-2xl shadow-2xl max-w-md w-full overflow-hidden">
+        <Modal
+            labelledBy="link-staff-title"
+            onClose={isSubmitting ? undefined : onClose}
+            overlayClassName="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm"
+            className="bg-white rounded-2xl shadow-2xl max-w-md w-full overflow-hidden"
+        >
+            <form onSubmit={handleSubmit}>
                 <div className="p-6 space-y-4">
                     <div className="flex items-center justify-between">
                         <h3 id="link-staff-title" className="text-lg font-bold text-slate-900 flex items-center gap-2">
@@ -132,7 +136,7 @@ const LinkStaffDialog = ({ worker, variant = 'link', isSystemAdmin, linkedStaffI
                     </button>
                 </div>
             </form>
-        </div>
+        </Modal>
     );
 };
 
@@ -260,51 +264,53 @@ const WorkerLoginDialogs = ({ worker, login, loginMap, isSystemAdmin, workerLogi
     }
 
     return (
-        <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm" onClick={onClose}>
-            <div role="dialog" aria-modal="true" aria-labelledby="worker-login-title" onClick={(e) => e.stopPropagation()}
-                className="bg-white rounded-2xl shadow-2xl max-w-sm w-full p-6 space-y-4">
-                <div className="flex items-center justify-between">
-                    <h3 id="worker-login-title" className="text-lg font-bold text-slate-900 flex items-center gap-2">
-                        <KeyRound size={20} className="text-blue-600" /> ログイン
-                    </h3>
-                    <button type="button" onClick={onClose} aria-label="閉じる" title="閉じる"
-                        className="p-2 hover:bg-slate-100 rounded-full text-slate-400">
-                        <X size={20} />
-                    </button>
-                </div>
-                <div className="text-sm text-slate-600 space-y-1">
-                    <div>対象: <span className="font-bold text-slate-800">{worker.name}</span></div>
-                    <div>
-                        ログインID: {login?.login_id
-                            ? <span className="font-mono font-bold text-slate-800">{login.login_id}</span>
-                            : <span className="text-slate-400">未発行</span>}
-                        {login?.linked_staff_id && <span className="ml-2 text-xs font-bold text-blue-700">（担当者と共有）</span>}
-                    </div>
-                </div>
-
-                {resigned ? (
-                    <p className="flex items-start gap-2 text-xs text-rose-700 bg-rose-50 border border-rose-200 rounded-lg p-2.5">
-                        <Ban size={14} className="shrink-0 mt-0.5" />
-                        <span>退職日が入っているため、ログインは止まっています。退職日を消すと再開します。</span>
-                    </p>
-                ) : login ? (
-                    <div className="space-y-2">
-                        <ActionButton icon={RefreshCw} label="パスワードリセット" onClick={() => setMode('reset')} />
-                        <ActionButton icon={PenLine} label="ID変更" onClick={() => setMode('changeId')} />
-                        {/* 自分のIDを持つ作業員だけ（担当者と共有済みなら統合するものが無い） */}
-                        {!login.linked_staff_id && (
-                            <ActionButton icon={Merge} label="担当者のIDに統合" onClick={() => setMode('merge')} />
-                        )}
-                        <ActionButton icon={Unlink} label="ログイン解除" onClick={handleUnlink} tone="red" />
-                    </div>
-                ) : (
-                    <div className="space-y-2">
-                        <ActionButton icon={UserPlus} label="ID発行" onClick={() => setMode('create')} />
-                        <ActionButton icon={Link2} label="担当者のIDを紐付ける" onClick={() => setMode('link')} />
-                    </div>
-                )}
+        <Modal
+            labelledBy="worker-login-title"
+            onClose={onClose}
+            overlayClassName="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm"
+            className="bg-white rounded-2xl shadow-2xl max-w-sm w-full p-6 space-y-4"
+        >
+            <div className="flex items-center justify-between">
+                <h3 id="worker-login-title" className="text-lg font-bold text-slate-900 flex items-center gap-2">
+                    <KeyRound size={20} className="text-blue-600" /> ログイン
+                </h3>
+                <button type="button" onClick={onClose} aria-label="閉じる" title="閉じる"
+                    className="p-2 hover:bg-slate-100 rounded-full text-slate-400">
+                    <X size={20} />
+                </button>
             </div>
-        </div>
+            <div className="text-sm text-slate-600 space-y-1">
+                <div>対象: <span className="font-bold text-slate-800">{worker.name}</span></div>
+                <div>
+                    ログインID: {login?.login_id
+                        ? <span className="font-mono font-bold text-slate-800">{login.login_id}</span>
+                        : <span className="text-slate-400">未発行</span>}
+                    {login?.linked_staff_id && <span className="ml-2 text-xs font-bold text-blue-700">（担当者と共有）</span>}
+                </div>
+            </div>
+
+            {resigned ? (
+                <p className="flex items-start gap-2 text-xs text-rose-700 bg-rose-50 border border-rose-200 rounded-lg p-2.5">
+                    <Ban size={14} className="shrink-0 mt-0.5" />
+                    <span>退職日が入っているため、ログインは止まっています。退職日を消すと再開します。</span>
+                </p>
+            ) : login ? (
+                <div className="space-y-2">
+                    <ActionButton icon={RefreshCw} label="パスワードリセット" onClick={() => setMode('reset')} />
+                    <ActionButton icon={PenLine} label="ID変更" onClick={() => setMode('changeId')} />
+                    {/* 自分のIDを持つ作業員だけ（担当者と共有済みなら統合するものが無い） */}
+                    {!login.linked_staff_id && (
+                        <ActionButton icon={Merge} label="担当者のIDに統合" onClick={() => setMode('merge')} />
+                    )}
+                    <ActionButton icon={Unlink} label="ログイン解除" onClick={handleUnlink} tone="red" />
+                </div>
+            ) : (
+                <div className="space-y-2">
+                    <ActionButton icon={UserPlus} label="ID発行" onClick={() => setMode('create')} />
+                    <ActionButton icon={Link2} label="担当者のIDを紐付ける" onClick={() => setMode('link')} />
+                </div>
+            )}
+        </Modal>
     );
 };
 

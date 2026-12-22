@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
-import { Building2, Upload, X, Save, CheckCircle2 } from 'lucide-react';
+import { Building2, Upload, X, Save } from 'lucide-react';
+import SaveStatus from '../../SaveStatus';
 import { useToast } from '../../../components/Toast';
 import { getStampSignedUrl, uploadStamp } from '../../../utils/stampStorage';
 import { useCompanyInfoSettings } from '../../../hooks/useSystemSettings';
@@ -11,7 +12,7 @@ const CompanyInfoSettings = ({ isLoading, setIsLoading }) => {
     // 自社情報ステート（取得・保存は useCompanyInfoSettings が持つ）
     const { companyInfo, setCompanyInfo, isLoaded, loadFailed, isSaving, isDirty, save } = useCompanyInfoSettings();
     useUnsavedGuard({ label: '自社情報', isDirty, isSaving });
-    const [companySuccess, setCompanySuccess] = useState(false);
+    const [savedAt, setSavedAt] = useState(null);
     // stamps バケットは private のため、プレビュー表示には署名付きURLを使う
     // （companyInfo にはバケット内パスを保持し、そのままDBへ保存する）
     const [stampPreviews, setStampPreviews] = useState({ company: '', representative: '' });
@@ -35,8 +36,7 @@ const CompanyInfoSettings = ({ isLoading, setIsLoading }) => {
     const handleSaveCompany = async () => {
         try {
             await save();
-            setCompanySuccess(true);
-            setTimeout(() => setCompanySuccess(false), 3000);
+            setSavedAt(new Date());
             showToast('自社情報を保存しました', 'success');
         } catch (e) {
             console.error('自社情報保存エラー:', e);
@@ -223,11 +223,7 @@ const CompanyInfoSettings = ({ isLoading, setIsLoading }) => {
                                 <Save size={18} />
                                 {isSaving ? '保存中...' : '自社情報を保存'}
                             </button>
-                            {companySuccess && (
-                                <span className="text-green-600 font-bold text-sm flex items-center gap-1 animate-bounce">
-                                    <CheckCircle2 size={18} /> 保存完了
-                                </span>
-                            )}
+                            <SaveStatus isSaving={isSaving} isDirty={isDirty} savedAt={savedAt} />
                         </div>
                     </>
                 )}

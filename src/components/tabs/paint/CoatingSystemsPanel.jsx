@@ -1,7 +1,10 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { Search, Plus, Edit3, Trash2, X, Save, Loader2, Layers, ChevronDown, ChevronUp, ArrowUp, ArrowDown } from 'lucide-react';
 import { useToast } from '../../Toast';
 import ConfirmModal from '../../ConfirmModal';
+import Modal from '../../Modal';
+import { useDiscardConfirm } from '../../../hooks/useUnsavedGuard';
+import { isFormChanged } from '../../../utils/unsavedGuard';
 import {
     fetchCoatingSystems,
     fetchPaintProducts,
@@ -126,6 +129,19 @@ const CoatingSystemsPanel = ({ masters }) => {
             [next[index], next[target]] = [next[target], next[index]];
             return next;
         });
+    };
+
+    // 書きかけのまま閉じるときは確かめる。開いたときの値は、開いた直後の描画で覚える
+    const initialFormRef = useRef(null);
+    useEffect(() => {
+        initialFormRef.current = isModalOpen ? { ...form, steps: formSteps } : null;
+        // eslint-disable-next-line react-hooks/exhaustive-deps -- 開いたときの値だけを覚える
+    }, [isModalOpen]);
+    const confirmDiscard = useDiscardConfirm();
+    const requestClose = async () => {
+        if (isSaving) return;
+        const changed = !!initialFormRef.current && isFormChanged(initialFormRef.current, { ...form, steps: formSteps });
+        if (await confirmDiscard(changed)) setIsModalOpen(false);
     };
 
     const handleSave = async () => {
@@ -333,119 +349,123 @@ const CoatingSystemsPanel = ({ masters }) => {
 
             {/* 作成/編集モーダル */}
             {isModalOpen && (
-                <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
-                    <div className="bg-white rounded-xl shadow-2xl w-full max-w-2xl max-h-[90vh] overflow-y-auto">
-                        <div className="sticky top-0 bg-white border-b border-slate-200 px-6 py-4 flex justify-between items-center rounded-t-xl">
-                            <h4 className="font-bold text-slate-800 flex items-center gap-2">
-                                {form.id ? <Edit3 size={18} className="text-blue-600" /> : <Plus size={18} className="text-green-600" />}
-                                {form.id ? '塗装仕様の編集' : '塗装仕様の作成'}
-                            </h4>
-                            <button
-                                onClick={() => setIsModalOpen(false)}
-                                className="text-slate-400 hover:text-slate-600 p-1 rounded-lg hover:bg-slate-100 transition"
-                                aria-label="閉じる" title="閉じる"
-                            >
-                                <X size={20} />
-                            </button>
-                        </div>
-                        <div className="p-6 space-y-4">
-                            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                                <div>
-                                    <label className={labelClass}>仕様名 <span className="text-red-500">*</span></label>
-                                    <input type="text" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} className={inputClass} placeholder="例: Rc-Ⅰ / 住宅屋根用フッ素系" />
-                                </div>
-                                <div>
-                                    <label className={labelClass}>用途</label>
-                                    <input type="text" value={form.target_use} onChange={(e) => setForm({ ...form, target_use: e.target.value })} className={inputClass} placeholder="例: 橋梁 / 住宅屋根" />
-                                </div>
-                                <div className="md:col-span-2">
-                                    <label className={labelClass}>説明</label>
-                                    <textarea value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} className={inputClass} rows={2} placeholder="補足メモ（任意）" />
-                                </div>
+                <Modal
+                    label={form.id ? '塗装仕様の編集' : '塗装仕様の作成'}
+                    onClose={requestClose}
+                    closeOnBackdrop={false}
+                    overlayClassName="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4"
+                    className="bg-white rounded-xl shadow-2xl w-full max-w-2xl max-h-[90vh] overflow-y-auto"
+                >
+                    <div className="sticky top-0 bg-white border-b border-slate-200 px-6 py-4 flex justify-between items-center rounded-t-xl">
+                        <h4 className="font-bold text-slate-800 flex items-center gap-2">
+                            {form.id ? <Edit3 size={18} className="text-blue-600" /> : <Plus size={18} className="text-green-600" />}
+                            {form.id ? '塗装仕様の編集' : '塗装仕様の作成'}
+                        </h4>
+                        <button
+                            onClick={requestClose}
+                            className="text-slate-400 hover:text-slate-600 p-1 rounded-lg hover:bg-slate-100 transition"
+                            aria-label="閉じる" title="閉じる"
+                        >
+                            <X size={20} />
+                        </button>
+                    </div>
+                    <div className="p-6 space-y-4">
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                            <div>
+                                <label className={labelClass}>仕様名 <span className="text-red-500">*</span></label>
+                                <input type="text" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} className={inputClass} placeholder="例: Rc-Ⅰ / 住宅屋根用フッ素系" />
                             </div>
+                            <div>
+                                <label className={labelClass}>用途</label>
+                                <input type="text" value={form.target_use} onChange={(e) => setForm({ ...form, target_use: e.target.value })} className={inputClass} placeholder="例: 橋梁 / 住宅屋根" />
+                            </div>
+                            <div className="md:col-span-2">
+                                <label className={labelClass}>説明</label>
+                                <textarea value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} className={inputClass} rows={2} placeholder="補足メモ（任意）" />
+                            </div>
+                        </div>
 
-                            {/* 構成行ビルダー */}
-                            <div className="border-t border-slate-100 pt-4">
-                                <div className="flex justify-between items-center mb-2">
-                                    <div className="text-xs font-bold text-slate-500">構成（工程順）</div>
-                                    <button
-                                        onClick={addStep}
-                                        className="px-3 py-1.5 rounded-lg font-bold text-xs bg-slate-100 text-slate-600 hover:bg-slate-200 transition flex items-center gap-1"
-                                    >
-                                        <Plus size={14} /> 行を追加
-                                    </button>
-                                </div>
-                                {formSteps.length === 0 ? (
-                                    <div className="p-4 text-center text-slate-400 font-bold text-xs border border-dashed border-slate-200 rounded-lg">
-                                        「行を追加」で工程を追加してください
-                                    </div>
-                                ) : (
-                                    <div className="space-y-2">
-                                        {formSteps.map((step, index) => {
-                                            const candidates = productsForRole(step.process_role_id);
-                                            return (
-                                                <div key={index} className="flex items-center gap-2 bg-slate-50 border border-slate-200 rounded-lg p-2">
-                                                    <span className="text-xs font-bold text-slate-400 w-5 text-center shrink-0">{index + 1}</span>
-                                                    <select
-                                                        value={step.process_role_id}
-                                                        onChange={(e) => updateStep(index, 'process_role_id', e.target.value)}
-                                                        className="w-32 shrink-0 px-2 py-2 rounded-lg border border-slate-200 bg-white text-xs font-bold text-slate-700 outline-none focus:border-blue-400 transition"
-                                                        aria-label={`${index + 1}行目の工程区分`}
-                                                    >
-                                                        <option value="">工程区分</option>
-                                                        {processRoles.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
-                                                    </select>
-                                                    <select
-                                                        value={step.product_id}
-                                                        onChange={(e) => updateStep(index, 'product_id', e.target.value)}
-                                                        disabled={!step.process_role_id}
-                                                        className="flex-1 min-w-0 px-2 py-2 rounded-lg border border-slate-200 bg-white text-xs font-bold text-slate-700 outline-none focus:border-blue-400 transition disabled:bg-slate-100 disabled:text-slate-400"
-                                                        aria-label={`${index + 1}行目の製品`}
-                                                    >
-                                                        <option value="">{step.process_role_id ? (candidates.length ? '製品を選択' : 'この工程の製品なし') : '先に工程区分を選択'}</option>
-                                                        {candidates.map((p) => (
-                                                            <option key={p.id} value={p.id}>
-                                                                {p.manufacturer?.name ? `[${p.manufacturer.name}] ` : ''}{p.name}
-                                                            </option>
-                                                        ))}
-                                                    </select>
-                                                    <div className="flex gap-0.5 shrink-0">
-                                                        <button onClick={() => moveStep(index, -1)} disabled={index === 0} className="p-1.5 rounded text-slate-400 hover:text-slate-600 hover:bg-slate-200 transition disabled:opacity-30" aria-label="上へ移動" title="上へ移動">
-                                                            <ArrowUp size={14} />
-                                                        </button>
-                                                        <button onClick={() => moveStep(index, 1)} disabled={index === formSteps.length - 1} className="p-1.5 rounded text-slate-400 hover:text-slate-600 hover:bg-slate-200 transition disabled:opacity-30" aria-label="下へ移動" title="下へ移動">
-                                                            <ArrowDown size={14} />
-                                                        </button>
-                                                        <button onClick={() => removeStep(index)} className="p-1.5 rounded text-red-400 hover:text-red-600 hover:bg-red-50 transition" aria-label="行を削除" title="行を削除">
-                                                            <Trash2 size={14} />
-                                                        </button>
-                                                    </div>
-                                                </div>
-                                            );
-                                        })}
-                                    </div>
-                                )}
+                        {/* 構成行ビルダー */}
+                        <div className="border-t border-slate-100 pt-4">
+                            <div className="flex justify-between items-center mb-2">
+                                <div className="text-xs font-bold text-slate-500">構成（工程順）</div>
+                                <button
+                                    onClick={addStep}
+                                    className="px-3 py-1.5 rounded-lg font-bold text-xs bg-slate-100 text-slate-600 hover:bg-slate-200 transition flex items-center gap-1"
+                                >
+                                    <Plus size={14} /> 行を追加
+                                </button>
                             </div>
-                        </div>
-                        <div className="sticky bottom-0 bg-white border-t border-slate-200 px-6 py-4 flex justify-end gap-3 rounded-b-xl">
-                            <button
-                                onClick={() => setIsModalOpen(false)}
-                                disabled={isSaving}
-                                className="px-5 py-2.5 rounded-lg font-bold text-sm text-slate-500 bg-white border border-slate-200 hover:bg-slate-100 transition disabled:opacity-50"
-                            >
-                                キャンセル
-                            </button>
-                            <button
-                                onClick={handleSave}
-                                disabled={isSaving}
-                                className="px-5 py-2.5 rounded-lg font-bold text-sm bg-blue-600 text-white hover:bg-blue-700 transition flex items-center gap-1 disabled:opacity-50 shadow-lg shadow-blue-100"
-                            >
-                                {isSaving ? <Loader2 size={16} className="animate-spin" /> : <Save size={16} />}
-                                {form.id ? '更新する' : '登録する'}
-                            </button>
+                            {formSteps.length === 0 ? (
+                                <div className="p-4 text-center text-slate-400 font-bold text-xs border border-dashed border-slate-200 rounded-lg">
+                                    「行を追加」で工程を追加してください
+                                </div>
+                            ) : (
+                                <div className="space-y-2">
+                                    {formSteps.map((step, index) => {
+                                        const candidates = productsForRole(step.process_role_id);
+                                        return (
+                                            <div key={index} className="flex items-center gap-2 bg-slate-50 border border-slate-200 rounded-lg p-2">
+                                                <span className="text-xs font-bold text-slate-400 w-5 text-center shrink-0">{index + 1}</span>
+                                                <select
+                                                    value={step.process_role_id}
+                                                    onChange={(e) => updateStep(index, 'process_role_id', e.target.value)}
+                                                    className="w-32 shrink-0 px-2 py-2 rounded-lg border border-slate-200 bg-white text-xs font-bold text-slate-700 outline-none focus:border-blue-400 transition"
+                                                    aria-label={`${index + 1}行目の工程区分`}
+                                                >
+                                                    <option value="">工程区分</option>
+                                                    {processRoles.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
+                                                </select>
+                                                <select
+                                                    value={step.product_id}
+                                                    onChange={(e) => updateStep(index, 'product_id', e.target.value)}
+                                                    disabled={!step.process_role_id}
+                                                    className="flex-1 min-w-0 px-2 py-2 rounded-lg border border-slate-200 bg-white text-xs font-bold text-slate-700 outline-none focus:border-blue-400 transition disabled:bg-slate-100 disabled:text-slate-400"
+                                                    aria-label={`${index + 1}行目の製品`}
+                                                >
+                                                    <option value="">{step.process_role_id ? (candidates.length ? '製品を選択' : 'この工程の製品なし') : '先に工程区分を選択'}</option>
+                                                    {candidates.map((p) => (
+                                                        <option key={p.id} value={p.id}>
+                                                            {p.manufacturer?.name ? `[${p.manufacturer.name}] ` : ''}{p.name}
+                                                        </option>
+                                                    ))}
+                                                </select>
+                                                <div className="flex gap-0.5 shrink-0">
+                                                    <button onClick={() => moveStep(index, -1)} disabled={index === 0} className="p-1.5 rounded text-slate-400 hover:text-slate-600 hover:bg-slate-200 transition disabled:opacity-30" aria-label="上へ移動" title="上へ移動">
+                                                        <ArrowUp size={14} />
+                                                    </button>
+                                                    <button onClick={() => moveStep(index, 1)} disabled={index === formSteps.length - 1} className="p-1.5 rounded text-slate-400 hover:text-slate-600 hover:bg-slate-200 transition disabled:opacity-30" aria-label="下へ移動" title="下へ移動">
+                                                        <ArrowDown size={14} />
+                                                    </button>
+                                                    <button onClick={() => removeStep(index)} className="p-1.5 rounded text-red-400 hover:text-red-600 hover:bg-red-50 transition" aria-label="行を削除" title="行を削除">
+                                                        <Trash2 size={14} />
+                                                    </button>
+                                                </div>
+                                            </div>
+                                        );
+                                    })}
+                                </div>
+                            )}
                         </div>
                     </div>
-                </div>
+                    <div className="sticky bottom-0 bg-white border-t border-slate-200 px-6 py-4 flex justify-end gap-3 rounded-b-xl">
+                        <button
+                            onClick={requestClose}
+                            disabled={isSaving}
+                            className="px-5 py-2.5 rounded-lg font-bold text-sm text-slate-500 bg-white border border-slate-200 hover:bg-slate-100 transition disabled:opacity-50"
+                        >
+                            キャンセル
+                        </button>
+                        <button
+                            onClick={handleSave}
+                            disabled={isSaving}
+                            className="px-5 py-2.5 rounded-lg font-bold text-sm bg-blue-600 text-white hover:bg-blue-700 transition flex items-center gap-1 disabled:opacity-50 shadow-lg shadow-blue-100"
+                        >
+                            {isSaving ? <Loader2 size={16} className="animate-spin" /> : <Save size={16} />}
+                            {form.id ? '更新する' : '登録する'}
+                        </button>
+                    </div>
+                </Modal>
             )}
 
             <ConfirmModal

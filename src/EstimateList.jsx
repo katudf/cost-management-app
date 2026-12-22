@@ -24,6 +24,8 @@ import {
 } from './supabaseEstimates';
 import { buildPdfEstimateFromSaved } from './estimate-editor/savedEstimatePdfData';
 import { useToast } from './components/Toast';
+import ConfirmModal from './components/ConfirmModal';
+import Modal from './components/Modal';
 import { ESTIMATE_STATUS, ESTIMATE_STATUS_LABEL } from './utils/constants';
 import CustomerResolveModal from './components/estimate/CustomerResolveModal';
 import FixedFeeSettingsTab from './components/estimate/FixedFeeSettingsTab';
@@ -600,92 +602,77 @@ const EstimateList = ({ onEdit }) => {
       </>)}
 
       {/* 削除確認ダイアログ */}
-      {confirmDelete && (
-        <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4">
-          <div className="bg-white rounded-xl shadow-2xl max-w-sm w-full p-6">
-            <h3 className="font-bold text-slate-800 text-lg mb-2">見積書を削除しますか？</h3>
-            <p className="text-slate-500 text-sm mb-1">
-              <span className="font-bold">{confirmDelete.estimate_number}</span>
-            </p>
-            <p className="text-slate-500 text-sm mb-5">{confirmDelete.title}</p>
-            <div className="flex gap-3 justify-end">
-              <button
-                onClick={() => setConfirmDelete(null)}
-                className="px-4 py-2 rounded-lg border border-slate-300 text-slate-600 hover:bg-slate-50 font-bold transition"
-              >
-                キャンセル
-              </button>
-              <button
-                onClick={() => handleDelete(confirmDelete.id)}
-                className="px-4 py-2 rounded-lg bg-red-500 hover:bg-red-600 text-white font-bold transition"
-              >
-                削除する
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <ConfirmModal
+        isOpen={!!confirmDelete}
+        onClose={() => setConfirmDelete(null)}
+        onConfirm={() => handleDelete(confirmDelete.id)}
+        title="見積書を削除しますか？"
+        message={confirmDelete ? `${confirmDelete.estimate_number}\n${confirmDelete.title}` : ''}
+      />
 
       {/* ゴミ箱（削除済み見積書一覧） */}
       {showTrash && (
-        <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4">
-          <div className="bg-white rounded-xl shadow-2xl max-w-2xl w-full max-h-[80vh] flex flex-col">
-            <div className="flex items-center justify-between px-6 py-4 border-b border-slate-100">
-              <h3 className="font-bold text-slate-800 text-lg flex items-center gap-2">
-                <Trash2 size={18} className="text-slate-500" />
-                ゴミ箱（削除から{ESTIMATE_TRASH_RETENTION_DAYS}日以内のみ復元可能）
-              </h3>
-              <button
-                onClick={() => setShowTrash(false)}
-                aria-label="閉じる"
-                title="閉じる"
-                className="p-1.5 rounded-md hover:bg-slate-100 text-slate-400 transition"
-              >
-                <X size={18} />
-              </button>
-            </div>
-            <div className="overflow-y-auto flex-1 p-4">
-              {loadingTrash ? (
-                <div className="text-center py-12 text-slate-400">読み込み中...</div>
-              ) : deletedEstimates.length === 0 ? (
-                <div className="text-center py-12 text-slate-400">
-                  <Trash2 size={32} className="mx-auto mb-2 opacity-30" />
-                  <p>削除済みの見積書はありません</p>
-                </div>
-              ) : (
-                <ul className="divide-y divide-slate-100">
-                  {deletedEstimates.map(e => {
-                    const deletedAt = new Date(e.deleted_at);
-                    const daysLeft = ESTIMATE_TRASH_RETENTION_DAYS - Math.floor((Date.now() - deletedAt.getTime()) / (1000 * 60 * 60 * 24));
-                    return (
-                      <li key={e.id} className="flex items-center justify-between gap-3 py-3">
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-2">
-                            <span className="font-mono text-xs text-slate-500">{e.estimate_number}</span>
-                            <span className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold ${daysLeft <= 7 ? 'bg-red-100 text-red-600' : 'bg-slate-100 text-slate-500'}`}>
-                              残り{Math.max(daysLeft, 0)}日
-                            </span>
-                          </div>
-                          <p className="text-sm text-slate-800 font-medium truncate">{e.title}</p>
-                          <p className="text-xs text-slate-400">{e.customer?.name || '-'}</p>
-                        </div>
-                        <button
-                          onClick={() => handleRestore(e.id)}
-                          aria-label="復元"
-                          title="復元"
-                          className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-600 text-sm font-bold transition shrink-0"
-                        >
-                          <RotateCcw size={14} />
-                          復元
-                        </button>
-                      </li>
-                    );
-                  })}
-                </ul>
-              )}
-            </div>
+        <Modal
+          label="ゴミ箱"
+          onClose={() => setShowTrash(false)}
+          overlayClassName="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4"
+          className="bg-white rounded-xl shadow-2xl max-w-2xl w-full max-h-[80vh] flex flex-col"
+        >
+          <div className="flex items-center justify-between px-6 py-4 border-b border-slate-100">
+            <h3 className="font-bold text-slate-800 text-lg flex items-center gap-2">
+              <Trash2 size={18} className="text-slate-500" />
+              ゴミ箱（削除から{ESTIMATE_TRASH_RETENTION_DAYS}日以内のみ復元可能）
+            </h3>
+            <button
+              onClick={() => setShowTrash(false)}
+              aria-label="閉じる"
+              title="閉じる"
+              className="p-1.5 rounded-md hover:bg-slate-100 text-slate-400 transition"
+            >
+              <X size={18} />
+            </button>
           </div>
-        </div>
+          <div className="overflow-y-auto flex-1 p-4">
+            {loadingTrash ? (
+              <div className="text-center py-12 text-slate-400">読み込み中...</div>
+            ) : deletedEstimates.length === 0 ? (
+              <div className="text-center py-12 text-slate-400">
+                <Trash2 size={32} className="mx-auto mb-2 opacity-30" />
+                <p>削除済みの見積書はありません</p>
+              </div>
+            ) : (
+              <ul className="divide-y divide-slate-100">
+                {deletedEstimates.map(e => {
+                  const deletedAt = new Date(e.deleted_at);
+                  const daysLeft = ESTIMATE_TRASH_RETENTION_DAYS - Math.floor((Date.now() - deletedAt.getTime()) / (1000 * 60 * 60 * 24));
+                  return (
+                    <li key={e.id} className="flex items-center justify-between gap-3 py-3">
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2">
+                          <span className="font-mono text-xs text-slate-500">{e.estimate_number}</span>
+                          <span className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold ${daysLeft <= 7 ? 'bg-red-100 text-red-600' : 'bg-slate-100 text-slate-500'}`}>
+                            残り{Math.max(daysLeft, 0)}日
+                          </span>
+                        </div>
+                        <p className="text-sm text-slate-800 font-medium truncate">{e.title}</p>
+                        <p className="text-xs text-slate-400">{e.customer?.name || '-'}</p>
+                      </div>
+                      <button
+                        onClick={() => handleRestore(e.id)}
+                        aria-label="復元"
+                        title="復元"
+                        className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-600 text-sm font-bold transition shrink-0"
+                      >
+                        <RotateCcw size={14} />
+                        復元
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </div>
+        </Modal>
       )}
 
       {/* Excel取込：顧客未確定の確認モーダル */}

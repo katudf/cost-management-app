@@ -2,6 +2,7 @@ import React from 'react';
 import { describe, it, expect, vi } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { EMPLOYMENT_TYPE } from '../utils/constants';
+import { ConfirmProvider } from './ConfirmProvider';
 
 vi.mock('../hooks/useOrganization', () => ({
     useDepartments: () => ({
@@ -18,7 +19,9 @@ vi.mock('../hooks/useOrganization', () => ({
 const { default: WorkerEditModal } = await import('./WorkerEditModal');
 
 const render = (editingWorker) => renderToStaticMarkup(
-    <WorkerEditModal isOpen editingWorker={editingWorker} setEditingWorker={() => {}} onClose={() => {}} onSave={() => {}} />
+    <ConfirmProvider>
+        <WorkerEditModal isOpen editingWorker={editingWorker} setEditingWorker={() => {}} onClose={() => {}} onSave={() => {}} />
+    </ConfirmProvider>
 );
 
 describe('WorkerEditModal の雇用の欄', () => {

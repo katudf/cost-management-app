@@ -11,6 +11,7 @@ import {
 import { useToast } from '../Toast';
 import { useConfirm } from '../ConfirmProvider';
 import IconButton from '../IconButton';
+import Modal from '../Modal';
 import {
     SUPPLIER_LEDGER_ENTRY_TYPE,
     SUPPLIER_LEDGER_ENTRY_TYPE_LIST,
@@ -30,6 +31,8 @@ import {
 } from '../../utils/supplierLedger';
 import { readLedgerFileRows } from '../../utils/supplierLedgerFile';
 import { importFileSizeError } from '../../utils/importFileLimit';
+import { useDiscardConfirm } from '../../hooks/useUnsavedGuard';
+import { isFormChanged } from '../../utils/unsavedGuard';
 
 const PAGE_SIZE = 100;
 
@@ -83,71 +86,79 @@ const inputCls = 'w-full px-2 py-1.5 border border-slate-300 rounded text-sm foc
 /** 1 行の登録・編集 */
 const EntryModal = ({ initial, suppliers, onClose, onSave, isSaving }) => {
     const [form, setForm] = useState(initial);
+    const confirmDiscard = useDiscardConfirm();
+    const requestClose = async () => {
+        if (!isSaving && await confirmDiscard(isFormChanged(initial, form))) onClose();
+    };
     const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }));
     const isPayment = form.entry_type !== SUPPLIER_LEDGER_ENTRY_TYPE.PURCHASE;
     const canSave = form.entry_date && form.supplier_name.trim();
     return (
-        <div className="fixed inset-0 bg-black/40 z-50 flex items-center justify-center p-4">
-            <div className="bg-white rounded-xl shadow-xl w-full max-w-3xl max-h-[90vh] overflow-y-auto">
-                <div className="flex items-center justify-between p-4 border-b border-slate-200">
-                    <h3 className="font-bold text-slate-800">{initial.id ? '仕入先台帳の行を編集' : '仕入先台帳に登録'}</h3>
-                    <IconButton label="閉じる" onClick={onClose}><X size={18} /></IconButton>
-                </div>
-                <div className="p-4 grid grid-cols-2 md:grid-cols-4 gap-3">
-                    <Field label="日付 *"><input type="date" value={form.entry_date} onChange={set('entry_date')} className={inputCls} /></Field>
-                    <Field label="区分">
-                        <select value={form.entry_type} onChange={set('entry_type')} className={inputCls}>
-                            {SUPPLIER_LEDGER_ENTRY_TYPE_LIST.map((t) => <option key={t} value={t}>{t}</option>)}
-                        </select>
-                    </Field>
-                    <Field label="要素">
-                        <input list="supplier-ledger-elements" value={form.cost_element} onChange={set('cost_element')} className={inputCls} />
-                        <datalist id="supplier-ledger-elements">
-                            {SUPPLIER_LEDGER_COST_ELEMENT_LIST.map((e) => <option key={e} value={e} />)}
+        <Modal
+            label={initial.id ? '仕入先台帳の行を編集' : '仕入先台帳に登録'}
+            onClose={requestClose}
+            closeOnBackdrop={false}
+            overlayClassName="fixed inset-0 bg-black/40 z-50 flex items-center justify-center p-4"
+            className="bg-white rounded-xl shadow-xl w-full max-w-3xl max-h-[90vh] overflow-y-auto"
+        >
+            <div className="flex items-center justify-between p-4 border-b border-slate-200">
+                <h3 className="font-bold text-slate-800">{initial.id ? '仕入先台帳の行を編集' : '仕入先台帳に登録'}</h3>
+                <IconButton label="閉じる" onClick={requestClose}><X size={18} /></IconButton>
+            </div>
+            <div className="p-4 grid grid-cols-2 md:grid-cols-4 gap-3">
+                <Field label="日付 *"><input type="date" value={form.entry_date} onChange={set('entry_date')} className={inputCls} /></Field>
+                <Field label="区分">
+                    <select value={form.entry_type} onChange={set('entry_type')} className={inputCls}>
+                        {SUPPLIER_LEDGER_ENTRY_TYPE_LIST.map((t) => <option key={t} value={t}>{t}</option>)}
+                    </select>
+                </Field>
+                <Field label="要素">
+                    <input list="supplier-ledger-elements" value={form.cost_element} onChange={set('cost_element')} className={inputCls} />
+                    <datalist id="supplier-ledger-elements">
+                        {SUPPLIER_LEDGER_COST_ELEMENT_LIST.map((e) => <option key={e} value={e} />)}
+                    </datalist>
+                </Field>
+                <Field label="仕入先CD"><input value={form.supplier_code} onChange={set('supplier_code')} className={inputCls} /></Field>
+                <div className="col-span-2">
+                    <Field label="仕入先名 *">
+                        <input list="supplier-ledger-suppliers" value={form.supplier_name} onChange={set('supplier_name')} className={inputCls} />
+                        <datalist id="supplier-ledger-suppliers">
+                            {suppliers.map((s) => <option key={s} value={s} />)}
                         </datalist>
                     </Field>
-                    <Field label="仕入先CD"><input value={form.supplier_code} onChange={set('supplier_code')} className={inputCls} /></Field>
-                    <div className="col-span-2">
-                        <Field label="仕入先名 *">
-                            <input list="supplier-ledger-suppliers" value={form.supplier_name} onChange={set('supplier_name')} className={inputCls} />
-                            <datalist id="supplier-ledger-suppliers">
-                                {suppliers.map((s) => <option key={s} value={s} />)}
-                            </datalist>
-                        </Field>
-                    </div>
-                    <Field label="工事CD" hint="現場の工事コードと同じなら自動で紐付きます">
-                        <input value={form.project_code} onChange={set('project_code')} className={inputCls} />
-                    </Field>
-                    <Field label="工事名"><input value={form.project_name} onChange={set('project_name')} className={inputCls} /></Field>
-                    <div className="col-span-2"><Field label="名称"><input value={form.item_name} onChange={set('item_name')} className={inputCls} /></Field></div>
-                    <Field label="仕様"><input value={form.spec} onChange={set('spec')} className={inputCls} /></Field>
-                    <Field label="単位"><input value={form.unit} onChange={set('unit')} className={inputCls} /></Field>
-                    {/* 返品・値引きでマイナスを入れるため、金額・数量に min="0" は付けない */}
-                    <Field label="数量"><input type="number" step="any" value={form.quantity} onChange={set('quantity')} className={inputCls} /></Field>
-                    <Field label="単価"><input type="number" step="any" value={form.unit_price} onChange={set('unit_price')} className={inputCls} /></Field>
-                    <Field label="税抜金額"><input type="number" step="any" value={form.amount_excl_tax} onChange={set('amount_excl_tax')} className={inputCls} /></Field>
-                    <Field label="消費税"><input type="number" step="any" value={form.tax_amount} onChange={set('tax_amount')} className={inputCls} /></Field>
-                    <Field label="税込金額" hint="空なら 税抜＋消費税 で入ります">
-                        <input type="number" step="any" value={form.amount_incl_tax} onChange={set('amount_incl_tax')} className={inputCls} />
-                    </Field>
-                    <Field label={isPayment ? '支払金額 *' : '支払金額'} hint="振込・現金・手形などの行に入れます">
-                        <input type="number" step="any" value={form.payment_amount} onChange={set('payment_amount')} className={inputCls} />
-                    </Field>
-                    <div className="col-span-2 md:col-span-4"><Field label="メモ"><input value={form.note} onChange={set('note')} className={inputCls} /></Field></div>
                 </div>
-                <div className="flex justify-end gap-2 p-4 border-t border-slate-200">
-                    <button type="button" onClick={onClose} className="px-4 py-2 rounded border border-slate-300 text-sm font-bold text-slate-600 hover:bg-slate-50">やめる</button>
-                    <button
-                        type="button"
-                        disabled={!canSave || isSaving}
-                        onClick={() => onSave(form)}
-                        className="px-4 py-2 rounded bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-sm font-bold flex items-center gap-1"
-                    >
-                        {isSaving && <Loader2 size={14} className="animate-spin" />} 保存
-                    </button>
-                </div>
+                <Field label="工事CD" hint="現場の工事コードと同じなら自動で紐付きます">
+                    <input value={form.project_code} onChange={set('project_code')} className={inputCls} />
+                </Field>
+                <Field label="工事名"><input value={form.project_name} onChange={set('project_name')} className={inputCls} /></Field>
+                <div className="col-span-2"><Field label="名称"><input value={form.item_name} onChange={set('item_name')} className={inputCls} /></Field></div>
+                <Field label="仕様"><input value={form.spec} onChange={set('spec')} className={inputCls} /></Field>
+                <Field label="単位"><input value={form.unit} onChange={set('unit')} className={inputCls} /></Field>
+                {/* 返品・値引きでマイナスを入れるため、金額・数量に min="0" は付けない */}
+                <Field label="数量"><input type="number" step="any" value={form.quantity} onChange={set('quantity')} className={inputCls} /></Field>
+                <Field label="単価"><input type="number" step="any" value={form.unit_price} onChange={set('unit_price')} className={inputCls} /></Field>
+                <Field label="税抜金額"><input type="number" step="any" value={form.amount_excl_tax} onChange={set('amount_excl_tax')} className={inputCls} /></Field>
+                <Field label="消費税"><input type="number" step="any" value={form.tax_amount} onChange={set('tax_amount')} className={inputCls} /></Field>
+                <Field label="税込金額" hint="空なら 税抜＋消費税 で入ります">
+                    <input type="number" step="any" value={form.amount_incl_tax} onChange={set('amount_incl_tax')} className={inputCls} />
+                </Field>
+                <Field label={isPayment ? '支払金額 *' : '支払金額'} hint="振込・現金・手形などの行に入れます">
+                    <input type="number" step="any" value={form.payment_amount} onChange={set('payment_amount')} className={inputCls} />
+                </Field>
+                <div className="col-span-2 md:col-span-4"><Field label="メモ"><input value={form.note} onChange={set('note')} className={inputCls} /></Field></div>
             </div>
-        </div>
+            <div className="flex justify-end gap-2 p-4 border-t border-slate-200">
+                <button type="button" onClick={requestClose} className="px-4 py-2 rounded border border-slate-300 text-sm font-bold text-slate-600 hover:bg-slate-50">やめる</button>
+                <button
+                    type="button"
+                    disabled={!canSave || isSaving}
+                    onClick={() => onSave(form)}
+                    className="px-4 py-2 rounded bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-sm font-bold flex items-center gap-1"
+                >
+                    {isSaving && <Loader2 size={14} className="animate-spin" />} 保存
+                </button>
+            </div>
+        </Modal>
     );
 };
 
@@ -211,111 +222,115 @@ const ImportModal = ({ file, rows, existing, projects, onClose, onDone }) => {
     };
 
     return (
-        <div className="fixed inset-0 bg-black/40 z-50 flex items-center justify-center p-4">
-            <div className="bg-white rounded-xl shadow-xl w-full max-w-3xl max-h-[90vh] overflow-y-auto">
-                <div className="flex items-center justify-between p-4 border-b border-slate-200">
-                    <h3 className="font-bold text-slate-800 flex items-center gap-2"><Upload size={18} className="text-emerald-600" /> 仕入明細表の取込</h3>
-                    <IconButton label="閉じる" onClick={onClose} disabled={isRunning}><X size={18} /></IconButton>
-                </div>
-                <div className="p-4 space-y-4 text-sm">
-                    <div className="text-slate-600">ファイル: <span className="font-bold">{file.name}</span></div>
-                    {!parsed.headerFound ? (
-                        <p className="text-red-600 font-bold">見出し行（日付・仕入先名など）が見つかりません。元のシステムの「仕入明細表」を選んでください。</p>
-                    ) : (
-                        <>
-                            <div>
-                                <div className="font-bold text-slate-700 mb-1">出力期間</div>
-                                <div className="flex items-center gap-2">
-                                    <input type="date" value={start} onChange={(e) => setStart(e.target.value)} className={`${inputCls} max-w-[11rem]`} aria-label="出力期間の開始日" />
-                                    <span>〜</span>
-                                    <input type="date" value={end} onChange={(e) => setEnd(e.target.value)} className={`${inputCls} max-w-[11rem]`} aria-label="出力期間の終了日" />
-                                </div>
-                                <p className="text-xs text-slate-500 mt-1">
-                                    日付に年がないため、元のシステムで指定した期間から年を決めます（ファイル名の「令和N年…～令和N年…」から読みます）。
-                                    期間は 1 年以内にしてください。
-                                </p>
-                                {!periodOk && <p className="text-xs text-red-600 font-bold mt-1">期間を 1 年以内で入れてください。</p>}
-                            </div>
-
-                            <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
-                                <div className="bg-slate-50 rounded p-2"><div className="text-xs text-slate-500">取り込む行</div><div className="font-bold">{summary.count.toLocaleString()} 件</div></div>
-                                <div className="bg-slate-50 rounded p-2"><div className="text-xs text-slate-500">日付の範囲</div><div className="font-bold">{summary.minDate || '-'} 〜 {summary.maxDate || '-'}</div></div>
-                                <div className="bg-slate-50 rounded p-2"><div className="text-xs text-slate-500">現場に紐付く行</div><div className="font-bold">{summary.linked.toLocaleString()} 件</div></div>
-                                <div className="bg-slate-50 rounded p-2"><div className="text-xs text-slate-500">税込合計</div><div className="font-bold">{fmtYen(summary.suppliers.reduce((a, s) => a + s.incl, 0))} 円</div></div>
-                            </div>
-
-                            {(parsed.errors.length > 0 || outside.length > 0) && (
-                                <div className="bg-red-50 border border-red-200 rounded p-2">
-                                    <div className="font-bold text-red-700 mb-1">取り込まない行: {(parsed.errors.length + outside.length).toLocaleString()} 件</div>
-                                    <ul className="text-xs text-red-700 max-h-28 overflow-y-auto">
-                                        {parsed.errors.slice(0, 50).map((e) => <li key={`e${e.row}`}>{e.row} 行目: {e.message}</li>)}
-                                        {outside.slice(0, 50).map((e) => <li key={`o${e.source_row}`}>{e.source_row} 行目: 日付 {e.entry_date} が出力期間の外です</li>)}
-                                    </ul>
-                                </div>
-                            )}
-
-                            {renamed.length > 0 && (
-                                <div className="text-xs text-slate-600">
-                                    仕入先名を台帳にある名前にそろえます:{' '}
-                                    {renamed.map((r) => `${r.from} → ${r.to}（${r.count}件）`).join('、')}
-                                </div>
-                            )}
-
-                            {summary.unmatchedCodes.length > 0 && (
-                                <div className="text-xs text-slate-600">
-                                    工事コードが現場に見つからない工事CD（紐付けなしで入ります。あとで現場に工事コードを入れると紐付きます）:{' '}
-                                    {summary.unmatchedCodes.slice(0, 15).map((c) => `${c.code}（${c.count}件）`).join('、')}
-                                    {summary.unmatchedCodes.length > 15 && ' ほか'}
-                                </div>
-                            )}
-
-                            <div>
-                                <div className="font-bold text-slate-700 mb-1">仕入先ごと</div>
-                                <div className="max-h-40 overflow-y-auto border border-slate-200 rounded">
-                                    <table className="w-full text-xs">
-                                        <thead className="bg-slate-100 sticky top-0"><tr><th className="px-2 py-1 text-left">仕入先</th><th className="px-2 py-1 text-right">件数</th><th className="px-2 py-1 text-right">税込合計</th></tr></thead>
-                                        <tbody>
-                                            {summary.suppliers.map((s) => (
-                                                <tr key={s.name} className="border-t border-slate-100"><td className="px-2 py-1">{s.name}</td><td className="px-2 py-1 text-right">{s.count}</td><td className="px-2 py-1 text-right">{fmtYen(s.incl)}</td></tr>
-                                            ))}
-                                        </tbody>
-                                    </table>
-                                </div>
-                            </div>
-
-                            {overlap.length > 0 && (
-                                <div className="bg-amber-50 border border-amber-200 rounded p-2">
-                                    <div className="font-bold text-amber-800 flex items-center gap-1"><AlertTriangle size={14} /> 同じ仕入先・同じ期間の「仕入」の行がすでに {overlap.length.toLocaleString()} 件あります</div>
-                                    <div className="mt-1 space-y-1 text-xs text-amber-900">
-                                        <label className="flex items-center gap-1"><input type="radio" checked={mode === 'replace'} onChange={() => setMode('replace')} /> 置き換える（すでにある「仕入」の行を消して入れ直す。支払の行は残す）</label>
-                                        <label className="flex items-center gap-1"><input type="radio" checked={mode === 'append'} onChange={() => setMode('append')} /> 足す（二重になることがあります）</label>
-                                    </div>
-                                    {mode === 'replace' && (
-                                        <div className="mt-1 text-xs text-amber-900">
-                                            置き換える行のうち {carried.toLocaleString()} 件は、元の行の要素・並び順・元の差引残高を引き継ぎます。
-                                            {lostElements > 0 && ` 要素が入っていた ${lostElements.toLocaleString()} 件は対応する行が見つからず、要素が空になります。`}
-                                        </div>
-                                    )}
-                                </div>
-                            )}
-                        </>
-                    )}
-                </div>
-                <div className="flex justify-end items-center gap-2 p-4 border-t border-slate-200">
-                    {progress && <span className="text-xs text-slate-500 mr-auto">{progress}</span>}
-                    <button type="button" onClick={onClose} disabled={isRunning} className="px-4 py-2 rounded border border-slate-300 text-sm font-bold text-slate-600 hover:bg-slate-50 disabled:opacity-50">やめる</button>
-                    <button
-                        type="button"
-                        onClick={run}
-                        disabled={isRunning || !parsed.headerFound || !periodOk || entries.length === 0}
-                        className="px-4 py-2 rounded bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-sm font-bold flex items-center gap-1"
-                    >
-                        {isRunning && <Loader2 size={14} className="animate-spin" />}
-                        {entries.length.toLocaleString()} 件を取り込む
-                    </button>
-                </div>
+        <Modal
+            label="仕入明細表の取込"
+            onClose={isRunning ? undefined : onClose}
+            closeOnBackdrop={false}
+            overlayClassName="fixed inset-0 bg-black/40 z-50 flex items-center justify-center p-4"
+            className="bg-white rounded-xl shadow-xl w-full max-w-3xl max-h-[90vh] overflow-y-auto"
+        >
+            <div className="flex items-center justify-between p-4 border-b border-slate-200">
+                <h3 className="font-bold text-slate-800 flex items-center gap-2"><Upload size={18} className="text-emerald-600" /> 仕入明細表の取込</h3>
+                <IconButton label="閉じる" onClick={onClose} disabled={isRunning}><X size={18} /></IconButton>
             </div>
-        </div>
+            <div className="p-4 space-y-4 text-sm">
+                <div className="text-slate-600">ファイル: <span className="font-bold">{file.name}</span></div>
+                {!parsed.headerFound ? (
+                    <p className="text-red-600 font-bold">見出し行（日付・仕入先名など）が見つかりません。元のシステムの「仕入明細表」を選んでください。</p>
+                ) : (
+                    <>
+                        <div>
+                            <div className="font-bold text-slate-700 mb-1">出力期間</div>
+                            <div className="flex items-center gap-2">
+                                <input type="date" value={start} onChange={(e) => setStart(e.target.value)} className={`${inputCls} max-w-[11rem]`} aria-label="出力期間の開始日" />
+                                <span>〜</span>
+                                <input type="date" value={end} onChange={(e) => setEnd(e.target.value)} className={`${inputCls} max-w-[11rem]`} aria-label="出力期間の終了日" />
+                            </div>
+                            <p className="text-xs text-slate-500 mt-1">
+                                日付に年がないため、元のシステムで指定した期間から年を決めます（ファイル名の「令和N年…～令和N年…」から読みます）。
+                                期間は 1 年以内にしてください。
+                            </p>
+                            {!periodOk && <p className="text-xs text-red-600 font-bold mt-1">期間を 1 年以内で入れてください。</p>}
+                        </div>
+
+                        <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
+                            <div className="bg-slate-50 rounded p-2"><div className="text-xs text-slate-500">取り込む行</div><div className="font-bold">{summary.count.toLocaleString()} 件</div></div>
+                            <div className="bg-slate-50 rounded p-2"><div className="text-xs text-slate-500">日付の範囲</div><div className="font-bold">{summary.minDate || '-'} 〜 {summary.maxDate || '-'}</div></div>
+                            <div className="bg-slate-50 rounded p-2"><div className="text-xs text-slate-500">現場に紐付く行</div><div className="font-bold">{summary.linked.toLocaleString()} 件</div></div>
+                            <div className="bg-slate-50 rounded p-2"><div className="text-xs text-slate-500">税込合計</div><div className="font-bold">{fmtYen(summary.suppliers.reduce((a, s) => a + s.incl, 0))} 円</div></div>
+                        </div>
+
+                        {(parsed.errors.length > 0 || outside.length > 0) && (
+                            <div className="bg-red-50 border border-red-200 rounded p-2">
+                                <div className="font-bold text-red-700 mb-1">取り込まない行: {(parsed.errors.length + outside.length).toLocaleString()} 件</div>
+                                <ul className="text-xs text-red-700 max-h-28 overflow-y-auto">
+                                    {parsed.errors.slice(0, 50).map((e) => <li key={`e${e.row}`}>{e.row} 行目: {e.message}</li>)}
+                                    {outside.slice(0, 50).map((e) => <li key={`o${e.source_row}`}>{e.source_row} 行目: 日付 {e.entry_date} が出力期間の外です</li>)}
+                                </ul>
+                            </div>
+                        )}
+
+                        {renamed.length > 0 && (
+                            <div className="text-xs text-slate-600">
+                                仕入先名を台帳にある名前にそろえます:{' '}
+                                {renamed.map((r) => `${r.from} → ${r.to}（${r.count}件）`).join('、')}
+                            </div>
+                        )}
+
+                        {summary.unmatchedCodes.length > 0 && (
+                            <div className="text-xs text-slate-600">
+                                工事コードが現場に見つからない工事CD（紐付けなしで入ります。あとで現場に工事コードを入れると紐付きます）:{' '}
+                                {summary.unmatchedCodes.slice(0, 15).map((c) => `${c.code}（${c.count}件）`).join('、')}
+                                {summary.unmatchedCodes.length > 15 && ' ほか'}
+                            </div>
+                        )}
+
+                        <div>
+                            <div className="font-bold text-slate-700 mb-1">仕入先ごと</div>
+                            <div className="max-h-40 overflow-y-auto border border-slate-200 rounded">
+                                <table className="w-full text-xs">
+                                    <thead className="bg-slate-100 sticky top-0"><tr><th className="px-2 py-1 text-left">仕入先</th><th className="px-2 py-1 text-right">件数</th><th className="px-2 py-1 text-right">税込合計</th></tr></thead>
+                                    <tbody>
+                                        {summary.suppliers.map((s) => (
+                                            <tr key={s.name} className="border-t border-slate-100"><td className="px-2 py-1">{s.name}</td><td className="px-2 py-1 text-right">{s.count}</td><td className="px-2 py-1 text-right">{fmtYen(s.incl)}</td></tr>
+                                        ))}
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+
+                        {overlap.length > 0 && (
+                            <div className="bg-amber-50 border border-amber-200 rounded p-2">
+                                <div className="font-bold text-amber-800 flex items-center gap-1"><AlertTriangle size={14} /> 同じ仕入先・同じ期間の「仕入」の行がすでに {overlap.length.toLocaleString()} 件あります</div>
+                                <div className="mt-1 space-y-1 text-xs text-amber-900">
+                                    <label className="flex items-center gap-1"><input type="radio" checked={mode === 'replace'} onChange={() => setMode('replace')} /> 置き換える（すでにある「仕入」の行を消して入れ直す。支払の行は残す）</label>
+                                    <label className="flex items-center gap-1"><input type="radio" checked={mode === 'append'} onChange={() => setMode('append')} /> 足す（二重になることがあります）</label>
+                                </div>
+                                {mode === 'replace' && (
+                                    <div className="mt-1 text-xs text-amber-900">
+                                        置き換える行のうち {carried.toLocaleString()} 件は、元の行の要素・並び順・元の差引残高を引き継ぎます。
+                                        {lostElements > 0 && ` 要素が入っていた ${lostElements.toLocaleString()} 件は対応する行が見つからず、要素が空になります。`}
+                                    </div>
+                                )}
+                            </div>
+                        )}
+                    </>
+                )}
+            </div>
+            <div className="flex justify-end items-center gap-2 p-4 border-t border-slate-200">
+                {progress && <span className="text-xs text-slate-500 mr-auto">{progress}</span>}
+                <button type="button" onClick={onClose} disabled={isRunning} className="px-4 py-2 rounded border border-slate-300 text-sm font-bold text-slate-600 hover:bg-slate-50 disabled:opacity-50">やめる</button>
+                <button
+                    type="button"
+                    onClick={run}
+                    disabled={isRunning || !parsed.headerFound || !periodOk || entries.length === 0}
+                    className="px-4 py-2 rounded bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-sm font-bold flex items-center gap-1"
+                >
+                    {isRunning && <Loader2 size={14} className="animate-spin" />}
+                    {entries.length.toLocaleString()} 件を取り込む
+                </button>
+            </div>
+        </Modal>
     );
 };
 

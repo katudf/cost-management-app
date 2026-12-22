@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 
 const FOCUSABLE = [
     'button:not([disabled])', '[href]', 'input:not([disabled])', 'select:not([disabled])', 'textarea:not([disabled])', '[tabindex]:not([tabindex="-1"])',
@@ -9,7 +9,7 @@ const openModals = [];
 
 /**
  * ダイアログの土台。見た目は className で決め、キーボードの動きだけをそろえる。
- * - 開いたら initialFocusRef（無ければダイアログ自身）へフォーカスし、閉じたら元の場所へ戻す
+ * - 開いたら autoFocus の欄・initialFocusRef・ダイアログ自身の順でフォーカスし、閉じたら元の場所へ戻す
  * - Tab はダイアログの中だけを回る
  * - Esc と背景のクリックで onClose を呼ぶ。Esc はいちばん上のダイアログだけに効く
  *
@@ -20,7 +20,7 @@ const openModals = [];
  * @param {string} [props.labelledBy]
  * @param {string} [props.describedBy]
  * @param {React.RefObject<HTMLElement>} [props.initialFocusRef]
- * @param {boolean} [props.closeOnBackdrop] 入力の多いダイアログでは false にする
+ * @param {boolean} [props.closeOnBackdrop] 入力のあるダイアログでは false にする。保存中など閉じさせないときは onClose を渡さない
  */
 export default function Modal({
     onClose, label, labelledBy, describedBy, initialFocusRef, closeOnBackdrop = true,
@@ -28,6 +28,8 @@ export default function Modal({
     className = '', children,
 }) {
     const dialogRef = useRef(null);
+    // 開く前にフォーカスのあった場所。描画のときに覚える（effect の中では、autoFocus の欄がすでに受け取っている）
+    const [previous] = useState(() => (typeof document === 'undefined' ? null : document.activeElement));
     const onCloseRef = useRef(onClose);
     useEffect(() => { onCloseRef.current = onClose; });
     // 入力欄から背景までなぞって指を離したときに閉じないよう、押した場所も背景だったかを覚える
@@ -36,8 +38,8 @@ export default function Modal({
     useEffect(() => {
         const token = {};
         openModals.push(token);
-        const previous = document.activeElement;
-        (initialFocusRef?.current ?? dialogRef.current)?.focus();
+        // autoFocus の欄があれば、それを優先する
+        if (!dialogRef.current?.contains(document.activeElement)) (initialFocusRef?.current ?? dialogRef.current)?.focus();
 
         const handleKeyDown = (e) => {
             // 日本語入力の変換を取り消す Esc では閉じない
@@ -55,10 +57,11 @@ export default function Modal({
             const nothingFocused = !document.activeElement || document.activeElement === document.body;
             if (nothingFocused && previous instanceof HTMLElement && previous.isConnected) previous.focus();
         };
-    }, [initialFocusRef]);
+    }, [initialFocusRef, previous]);
 
     const handleTrapKeyDown = (e) => {
         if (e.key !== 'Tab') return;
+        e.stopPropagation(); // ダイアログの中から開いたダイアログの Tab を、下のダイアログに渡さない
         const focusable = [...(dialogRef.current?.querySelectorAll(FOCUSABLE) ?? [])];
         if (focusable.length === 0) { e.preventDefault(); return; }
         const first = focusable[0];

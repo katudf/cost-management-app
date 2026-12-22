@@ -2,6 +2,9 @@ import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import { Search, Plus, Edit3, Trash2, X, Save, Loader2, FlaskConical, Upload, Download } from 'lucide-react';
 import { useToast } from '../../Toast';
 import ConfirmModal from '../../ConfirmModal';
+import Modal from '../../Modal';
+import { useDiscardConfirm } from '../../../hooks/useUnsavedGuard';
+import { isFormChanged } from '../../../utils/unsavedGuard';
 import {
     fetchPaintProducts,
     createPaintProduct,
@@ -153,6 +156,19 @@ const PaintProductsPanel = ({ masters }) => {
         setFormTagIds((prev) =>
             prev.includes(tagId) ? prev.filter((id) => id !== tagId) : [...prev, tagId]
         );
+    };
+
+    // 書きかけのまま閉じるときは確かめる。開いたときの値は、開いた直後の描画で覚える
+    const initialFormRef = useRef(null);
+    useEffect(() => {
+        initialFormRef.current = isModalOpen ? { ...form, tagIds: formTagIds } : null;
+        // eslint-disable-next-line react-hooks/exhaustive-deps -- 開いたときの値だけを覚える
+    }, [isModalOpen]);
+    const confirmDiscard = useDiscardConfirm();
+    const requestClose = async () => {
+        if (isSaving) return;
+        const changed = !!initialFormRef.current && isFormChanged(initialFormRef.current, { ...form, tagIds: formTagIds });
+        if (await confirmDiscard(changed)) setIsModalOpen(false);
     };
 
     const handleSave = async () => {
@@ -458,226 +474,230 @@ const PaintProductsPanel = ({ masters }) => {
 
             {/* 登録/編集モーダル */}
             {isModalOpen && (
-                <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
-                    <div className="bg-white rounded-xl shadow-2xl w-full max-w-2xl max-h-[90vh] overflow-y-auto">
-                        <div className="sticky top-0 bg-white border-b border-slate-200 px-6 py-4 flex justify-between items-center rounded-t-xl">
-                            <h4 className="font-bold text-slate-800 flex items-center gap-2">
-                                {form.id ? <Edit3 size={18} className="text-blue-600" /> : <Plus size={18} className="text-green-600" />}
-                                {form.id ? '塗料製品の編集' : '塗料製品の登録'}
-                            </h4>
-                            <button
-                                onClick={() => setIsModalOpen(false)}
-                                className="text-slate-400 hover:text-slate-600 p-1 rounded-lg hover:bg-slate-100 transition"
-                                aria-label="閉じる" title="閉じる"
-                            >
-                                <X size={20} />
-                            </button>
-                        </div>
-                        <div className="p-6 space-y-4">
-                            {/* MDファイルからの一括登録（新規登録時のみ） */}
-                            {!form.id && (
-                                <div className="bg-slate-50 border border-slate-200 rounded-xl p-4">
-                                    <div className="flex flex-wrap items-center justify-between gap-2">
-                                        <div>
-                                            <div className="text-sm font-bold text-slate-700">MDファイルから一括登録</div>
-                                            <div className="text-[11px] font-bold text-slate-400 mt-0.5">
-                                                1つのファイルで複数の製品をまとめて登録できます
-                                            </div>
+                <Modal
+                    label={form.id ? '塗料製品の編集' : '塗料製品の登録'}
+                    onClose={requestClose}
+                    closeOnBackdrop={false}
+                    overlayClassName="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4"
+                    className="bg-white rounded-xl shadow-2xl w-full max-w-2xl max-h-[90vh] overflow-y-auto"
+                >
+                    <div className="sticky top-0 bg-white border-b border-slate-200 px-6 py-4 flex justify-between items-center rounded-t-xl">
+                        <h4 className="font-bold text-slate-800 flex items-center gap-2">
+                            {form.id ? <Edit3 size={18} className="text-blue-600" /> : <Plus size={18} className="text-green-600" />}
+                            {form.id ? '塗料製品の編集' : '塗料製品の登録'}
+                        </h4>
+                        <button
+                            onClick={requestClose}
+                            className="text-slate-400 hover:text-slate-600 p-1 rounded-lg hover:bg-slate-100 transition"
+                            aria-label="閉じる" title="閉じる"
+                        >
+                            <X size={20} />
+                        </button>
+                    </div>
+                    <div className="p-6 space-y-4">
+                        {/* MDファイルからの一括登録（新規登録時のみ） */}
+                        {!form.id && (
+                            <div className="bg-slate-50 border border-slate-200 rounded-xl p-4">
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                    <div>
+                                        <div className="text-sm font-bold text-slate-700">MDファイルから一括登録</div>
+                                        <div className="text-[11px] font-bold text-slate-400 mt-0.5">
+                                            1つのファイルで複数の製品をまとめて登録できます
                                         </div>
-                                        <div className="flex gap-2 shrink-0">
+                                    </div>
+                                    <div className="flex gap-2 shrink-0">
+                                        <button
+                                            onClick={handleDownloadTemplate}
+                                            className="px-3 py-2 rounded-lg font-bold text-xs bg-white border border-slate-200 text-slate-600 hover:bg-slate-100 transition flex items-center gap-1"
+                                            title="登録用フォーマットをダウンロード"
+                                        >
+                                            <Download size={14} /> フォーマット
+                                        </button>
+                                        <button
+                                            onClick={() => fileInputRef.current?.click()}
+                                            className="px-3 py-2 rounded-lg font-bold text-xs bg-emerald-600 text-white hover:bg-emerald-700 transition flex items-center gap-1"
+                                            title="MDファイルを読み込む"
+                                        >
+                                            <Upload size={14} /> 読み込み
+                                        </button>
+                                    </div>
+                                </div>
+                                <input
+                                    ref={fileInputRef}
+                                    type="file"
+                                    accept=".md,.markdown,.txt,text/markdown"
+                                    onChange={handleFileSelected}
+                                    className="hidden"
+                                    aria-label="一括登録用MDファイルを選択"
+                                />
+
+                                {importPreview && (
+                                    <div className="mt-3 border-t border-slate-200 pt-3 space-y-2">
+                                        <div className="text-xs font-bold text-slate-500">
+                                            {importPreview.fileName}：登録可能 {importPreview.valid.length}件
+                                            {importPreview.errors.length > 0 && ` / エラー ${importPreview.errors.length}件`}
+                                        </div>
+
+                                        {importPreview.valid.length > 0 && (
+                                            <ul className="max-h-32 overflow-y-auto bg-white border border-slate-200 rounded-lg p-2 space-y-0.5">
+                                                {importPreview.valid.map((v, i) => (
+                                                    <li key={i} className="text-xs font-bold text-slate-600">・{v.name}</li>
+                                                ))}
+                                            </ul>
+                                        )}
+
+                                        {importPreview.errors.length > 0 && (
+                                            <ul className="max-h-32 overflow-y-auto bg-red-50 border border-red-200 rounded-lg p-2 space-y-0.5">
+                                                {importPreview.errors.map((msg, i) => (
+                                                    <li key={i} className="text-xs font-bold text-red-600">・{msg}</li>
+                                                ))}
+                                            </ul>
+                                        )}
+
+                                        <div className="flex justify-end gap-2">
                                             <button
-                                                onClick={handleDownloadTemplate}
-                                                className="px-3 py-2 rounded-lg font-bold text-xs bg-white border border-slate-200 text-slate-600 hover:bg-slate-100 transition flex items-center gap-1"
-                                                title="登録用フォーマットをダウンロード"
+                                                onClick={() => setImportPreview(null)}
+                                                disabled={isImporting}
+                                                className="px-3 py-2 rounded-lg font-bold text-xs text-slate-500 bg-white border border-slate-200 hover:bg-slate-100 transition disabled:opacity-50"
                                             >
-                                                <Download size={14} /> フォーマット
+                                                取消
                                             </button>
                                             <button
-                                                onClick={() => fileInputRef.current?.click()}
-                                                className="px-3 py-2 rounded-lg font-bold text-xs bg-emerald-600 text-white hover:bg-emerald-700 transition flex items-center gap-1"
-                                                title="MDファイルを読み込む"
+                                                onClick={handleRunImport}
+                                                disabled={isImporting || importPreview.valid.length === 0}
+                                                className="px-3 py-2 rounded-lg font-bold text-xs bg-emerald-600 text-white hover:bg-emerald-700 transition flex items-center gap-1 disabled:opacity-50"
                                             >
-                                                <Upload size={14} /> 読み込み
+                                                {isImporting ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} />}
+                                                {importPreview.valid.length}件を登録
                                             </button>
                                         </div>
                                     </div>
-                                    <input
-                                        ref={fileInputRef}
-                                        type="file"
-                                        accept=".md,.markdown,.txt,text/markdown"
-                                        onChange={handleFileSelected}
-                                        className="hidden"
-                                        aria-label="一括登録用MDファイルを選択"
-                                    />
+                                )}
+                            </div>
+                        )}
 
-                                    {importPreview && (
-                                        <div className="mt-3 border-t border-slate-200 pt-3 space-y-2">
-                                            <div className="text-xs font-bold text-slate-500">
-                                                {importPreview.fileName}：登録可能 {importPreview.valid.length}件
-                                                {importPreview.errors.length > 0 && ` / エラー ${importPreview.errors.length}件`}
-                                            </div>
-
-                                            {importPreview.valid.length > 0 && (
-                                                <ul className="max-h-32 overflow-y-auto bg-white border border-slate-200 rounded-lg p-2 space-y-0.5">
-                                                    {importPreview.valid.map((v, i) => (
-                                                        <li key={i} className="text-xs font-bold text-slate-600">・{v.name}</li>
-                                                    ))}
-                                                </ul>
-                                            )}
-
-                                            {importPreview.errors.length > 0 && (
-                                                <ul className="max-h-32 overflow-y-auto bg-red-50 border border-red-200 rounded-lg p-2 space-y-0.5">
-                                                    {importPreview.errors.map((msg, i) => (
-                                                        <li key={i} className="text-xs font-bold text-red-600">・{msg}</li>
-                                                    ))}
-                                                </ul>
-                                            )}
-
-                                            <div className="flex justify-end gap-2">
-                                                <button
-                                                    onClick={() => setImportPreview(null)}
-                                                    disabled={isImporting}
-                                                    className="px-3 py-2 rounded-lg font-bold text-xs text-slate-500 bg-white border border-slate-200 hover:bg-slate-100 transition disabled:opacity-50"
-                                                >
-                                                    取消
-                                                </button>
-                                                <button
-                                                    onClick={handleRunImport}
-                                                    disabled={isImporting || importPreview.valid.length === 0}
-                                                    className="px-3 py-2 rounded-lg font-bold text-xs bg-emerald-600 text-white hover:bg-emerald-700 transition flex items-center gap-1 disabled:opacity-50"
-                                                >
-                                                    {isImporting ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} />}
-                                                    {importPreview.valid.length}件を登録
-                                                </button>
-                                            </div>
-                                        </div>
-                                    )}
-                                </div>
-                            )}
-
-                            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                            <div>
+                                <label className={labelClass}>メーカー <span className="text-red-500">*</span></label>
+                                <select
+                                    value={form.manufacturer_id}
+                                    onChange={(e) => setForm({ ...form, manufacturer_id: e.target.value })}
+                                    className={inputClass}
+                                >
+                                    <option value="">選択してください</option>
+                                    {manufacturers.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+                                </select>
+                                {manufacturers.length === 0 && (
+                                    <p className="text-[10px] text-amber-600 font-bold mt-1">メーカー未登録です。「マスタ管理」タブで先に登録してください。</p>
+                                )}
+                            </div>
+                            <div>
+                                <label className={labelClass}>工程区分 <span className="text-red-500">*</span></label>
+                                <select
+                                    value={form.process_role_id}
+                                    onChange={(e) => setForm({ ...form, process_role_id: e.target.value })}
+                                    className={inputClass}
+                                >
+                                    <option value="">選択してください</option>
+                                    {processRoles.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
+                                </select>
+                            </div>
+                            <div>
+                                <label className={labelClass}>製品名 <span className="text-red-500">*</span></label>
+                                <input type="text" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} className={inputClass} placeholder="例: ○○シリコンさび止め" />
+                            </div>
+                            <div>
+                                <label className={labelClass}>品番</label>
+                                <input type="text" value={form.product_code} onChange={(e) => setForm({ ...form, product_code: e.target.value })} className={inputClass} placeholder="メーカー品番" />
+                            </div>
+                            <div className="grid grid-cols-2 gap-2">
                                 <div>
-                                    <label className={labelClass}>メーカー <span className="text-red-500">*</span></label>
-                                    <select
-                                        value={form.manufacturer_id}
-                                        onChange={(e) => setForm({ ...form, manufacturer_id: e.target.value })}
-                                        className={inputClass}
-                                    >
-                                        <option value="">選択してください</option>
-                                        {manufacturers.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
-                                    </select>
-                                    {manufacturers.length === 0 && (
-                                        <p className="text-[10px] text-amber-600 font-bold mt-1">メーカー未登録です。「マスタ管理」タブで先に登録してください。</p>
-                                    )}
+                                    <label className={labelClass}>標準使用量</label>
+                                    <input type="number" min="0" step="any" value={form.standard_usage_rate} onChange={(e) => setForm({ ...form, standard_usage_rate: e.target.value })} className={inputClass} />
                                 </div>
                                 <div>
-                                    <label className={labelClass}>工程区分 <span className="text-red-500">*</span></label>
-                                    <select
-                                        value={form.process_role_id}
-                                        onChange={(e) => setForm({ ...form, process_role_id: e.target.value })}
-                                        className={inputClass}
-                                    >
-                                        <option value="">選択してください</option>
-                                        {processRoles.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
-                                    </select>
-                                </div>
-                                <div>
-                                    <label className={labelClass}>製品名 <span className="text-red-500">*</span></label>
-                                    <input type="text" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} className={inputClass} placeholder="例: ○○シリコンさび止め" />
-                                </div>
-                                <div>
-                                    <label className={labelClass}>品番</label>
-                                    <input type="text" value={form.product_code} onChange={(e) => setForm({ ...form, product_code: e.target.value })} className={inputClass} placeholder="メーカー品番" />
-                                </div>
-                                <div className="grid grid-cols-2 gap-2">
-                                    <div>
-                                        <label className={labelClass}>標準使用量</label>
-                                        <input type="number" min="0" step="any" value={form.standard_usage_rate} onChange={(e) => setForm({ ...form, standard_usage_rate: e.target.value })} className={inputClass} />
-                                    </div>
-                                    <div>
-                                        <label className={labelClass}>使用量単位</label>
-                                        <input type="text" value={form.usage_rate_unit} onChange={(e) => setForm({ ...form, usage_rate_unit: e.target.value })} className={inputClass} placeholder="g/m²" />
-                                    </div>
-                                </div>
-                                <div className="grid grid-cols-2 gap-2">
-                                    <div>
-                                        <label className={labelClass}>上塗間隔・標準（日）</label>
-                                        <input type="number" min="0" value={form.recoat_interval_standard_days} onChange={(e) => setForm({ ...form, recoat_interval_standard_days: e.target.value })} className={inputClass} />
-                                    </div>
-                                    <div>
-                                        <label className={labelClass}>上塗間隔・上限（日）</label>
-                                        <input type="number" min="0" value={form.recoat_interval_max_days} onChange={(e) => setForm({ ...form, recoat_interval_max_days: e.target.value })} className={inputClass} />
-                                    </div>
-                                </div>
-                                <div>
-                                    <label className={labelClass}>希釈率</label>
-                                    <input type="text" value={form.dilution_rate} onChange={(e) => setForm({ ...form, dilution_rate: e.target.value })} className={inputClass} placeholder="例: 清水 5〜10%" />
-                                </div>
-                                <div>
-                                    <label className={labelClass}>可使時間</label>
-                                    <input type="text" value={form.pot_life} onChange={(e) => setForm({ ...form, pot_life: e.target.value })} className={inputClass} placeholder="例: 5時間（23℃）" />
-                                </div>
-                                <div>
-                                    <label className={labelClass}>乾燥時間</label>
-                                    <input type="text" value={form.drying_time} onChange={(e) => setForm({ ...form, drying_time: e.target.value })} className={inputClass} placeholder="例: 4時間以上（23℃）" />
-                                </div>
-                                <div className="grid grid-cols-2 gap-2">
-                                    <div>
-                                        <label className={labelClass}>参考単価（円）</label>
-                                        <input type="number" min="0" step="any" value={form.reference_price} onChange={(e) => setForm({ ...form, reference_price: e.target.value })} className={inputClass} />
-                                    </div>
-                                    <div>
-                                        <label className={labelClass}>単価単位</label>
-                                        <input type="text" value={form.reference_price_unit} onChange={(e) => setForm({ ...form, reference_price_unit: e.target.value })} className={inputClass} placeholder="缶 / kg など" />
-                                    </div>
+                                    <label className={labelClass}>使用量単位</label>
+                                    <input type="text" value={form.usage_rate_unit} onChange={(e) => setForm({ ...form, usage_rate_unit: e.target.value })} className={inputClass} placeholder="g/m²" />
                                 </div>
                             </div>
-
-                            {/* タグ選択（軸ごと） */}
-                            <div className="border-t border-slate-100 pt-4 space-y-3">
-                                {axes.map((axis) => (
-                                    <div key={axis.id}>
-                                        <div className="text-xs font-bold text-slate-500 mb-1.5">{axis.name}</div>
-                                        <div className="flex flex-wrap gap-2">
-                                            {axis.tags.map((tag) => (
-                                                <label key={tag.id} className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-bold cursor-pointer transition ${
-                                                    formTagIds.includes(tag.id)
-                                                        ? 'bg-blue-50 border-blue-300 text-blue-700'
-                                                        : 'bg-white border-slate-200 text-slate-600 hover:border-slate-300'
-                                                }`}>
-                                                    <input
-                                                        type="checkbox"
-                                                        checked={formTagIds.includes(tag.id)}
-                                                        onChange={() => toggleFormTag(tag.id)}
-                                                        className="accent-blue-600"
-                                                    />
-                                                    {tag.value}
-                                                </label>
-                                            ))}
-                                        </div>
-                                    </div>
-                                ))}
+                            <div className="grid grid-cols-2 gap-2">
+                                <div>
+                                    <label className={labelClass}>上塗間隔・標準（日）</label>
+                                    <input type="number" min="0" value={form.recoat_interval_standard_days} onChange={(e) => setForm({ ...form, recoat_interval_standard_days: e.target.value })} className={inputClass} />
+                                </div>
+                                <div>
+                                    <label className={labelClass}>上塗間隔・上限（日）</label>
+                                    <input type="number" min="0" value={form.recoat_interval_max_days} onChange={(e) => setForm({ ...form, recoat_interval_max_days: e.target.value })} className={inputClass} />
+                                </div>
+                            </div>
+                            <div>
+                                <label className={labelClass}>希釈率</label>
+                                <input type="text" value={form.dilution_rate} onChange={(e) => setForm({ ...form, dilution_rate: e.target.value })} className={inputClass} placeholder="例: 清水 5〜10%" />
+                            </div>
+                            <div>
+                                <label className={labelClass}>可使時間</label>
+                                <input type="text" value={form.pot_life} onChange={(e) => setForm({ ...form, pot_life: e.target.value })} className={inputClass} placeholder="例: 5時間（23℃）" />
+                            </div>
+                            <div>
+                                <label className={labelClass}>乾燥時間</label>
+                                <input type="text" value={form.drying_time} onChange={(e) => setForm({ ...form, drying_time: e.target.value })} className={inputClass} placeholder="例: 4時間以上（23℃）" />
+                            </div>
+                            <div className="grid grid-cols-2 gap-2">
+                                <div>
+                                    <label className={labelClass}>参考単価（円）</label>
+                                    <input type="number" min="0" step="any" value={form.reference_price} onChange={(e) => setForm({ ...form, reference_price: e.target.value })} className={inputClass} />
+                                </div>
+                                <div>
+                                    <label className={labelClass}>単価単位</label>
+                                    <input type="text" value={form.reference_price_unit} onChange={(e) => setForm({ ...form, reference_price_unit: e.target.value })} className={inputClass} placeholder="缶 / kg など" />
+                                </div>
                             </div>
                         </div>
-                        <div className="sticky bottom-0 bg-white border-t border-slate-200 px-6 py-4 flex justify-end gap-3 rounded-b-xl">
-                            <button
-                                onClick={() => setIsModalOpen(false)}
-                                disabled={isSaving}
-                                className="px-5 py-2.5 rounded-lg font-bold text-sm text-slate-500 bg-white border border-slate-200 hover:bg-slate-100 transition disabled:opacity-50"
-                            >
-                                キャンセル
-                            </button>
-                            <button
-                                onClick={handleSave}
-                                disabled={isSaving}
-                                className="px-5 py-2.5 rounded-lg font-bold text-sm bg-blue-600 text-white hover:bg-blue-700 transition flex items-center gap-1 disabled:opacity-50 shadow-lg shadow-blue-100"
-                            >
-                                {isSaving ? <Loader2 size={16} className="animate-spin" /> : <Save size={16} />}
-                                {form.id ? '更新する' : '登録する'}
-                            </button>
+
+                        {/* タグ選択（軸ごと） */}
+                        <div className="border-t border-slate-100 pt-4 space-y-3">
+                            {axes.map((axis) => (
+                                <div key={axis.id}>
+                                    <div className="text-xs font-bold text-slate-500 mb-1.5">{axis.name}</div>
+                                    <div className="flex flex-wrap gap-2">
+                                        {axis.tags.map((tag) => (
+                                            <label key={tag.id} className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-bold cursor-pointer transition ${
+                                                formTagIds.includes(tag.id)
+                                                    ? 'bg-blue-50 border-blue-300 text-blue-700'
+                                                    : 'bg-white border-slate-200 text-slate-600 hover:border-slate-300'
+                                            }`}>
+                                                <input
+                                                    type="checkbox"
+                                                    checked={formTagIds.includes(tag.id)}
+                                                    onChange={() => toggleFormTag(tag.id)}
+                                                    className="accent-blue-600"
+                                                />
+                                                {tag.value}
+                                            </label>
+                                        ))}
+                                    </div>
+                                </div>
+                            ))}
                         </div>
                     </div>
-                </div>
+                    <div className="sticky bottom-0 bg-white border-t border-slate-200 px-6 py-4 flex justify-end gap-3 rounded-b-xl">
+                        <button
+                            onClick={requestClose}
+                            disabled={isSaving}
+                            className="px-5 py-2.5 rounded-lg font-bold text-sm text-slate-500 bg-white border border-slate-200 hover:bg-slate-100 transition disabled:opacity-50"
+                        >
+                            キャンセル
+                        </button>
+                        <button
+                            onClick={handleSave}
+                            disabled={isSaving}
+                            className="px-5 py-2.5 rounded-lg font-bold text-sm bg-blue-600 text-white hover:bg-blue-700 transition flex items-center gap-1 disabled:opacity-50 shadow-lg shadow-blue-100"
+                        >
+                            {isSaving ? <Loader2 size={16} className="animate-spin" /> : <Save size={16} />}
+                            {form.id ? '更新する' : '登録する'}
+                        </button>
+                    </div>
+                </Modal>
             )}
 
             <ConfirmModal

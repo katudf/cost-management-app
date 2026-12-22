@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { ArrowLeft, ChevronLeft, ChevronRight, Loader2, X } from 'lucide-react';
+import Modal from '../Modal';
 import { SCHEDULE_TYPES } from '../../utils/constants';
 import { useWorkerAssignments } from '../../hooks/useWorkerAssignments';
 import { isNonWorkingDay, getHolidayStyle } from '../../utils/holidayUtils';
@@ -100,7 +101,7 @@ const WorkerAssignmentView = ({ workers, projects, loggedInWorker, onClose }) =>
     };
 
     return (
-        <div className="fixed inset-0 z-50 bg-slate-100 flex flex-col">
+        <Modal label="配置表" onClose={onClose} overlayClassName="fixed inset-0 z-50" className="h-full bg-slate-100 flex flex-col">
             <header className="bg-blue-600 text-white p-3 shadow-md flex items-center gap-3 shrink-0">
                 <button
                     onClick={onClose}
@@ -276,45 +277,42 @@ const WorkerAssignmentView = ({ workers, projects, loggedInWorker, onClose }) =>
 
             {/* セル詳細ポップアップ（閲覧専用） */}
             {detail && (
-                <div
-                    className="fixed inset-0 z-[60] bg-black/40 flex items-center justify-center p-6"
-                    onClick={() => setDetail(null)}
+                <Modal
+                    label="配置の詳細"
+                    onClose={() => setDetail(null)}
+                    overlayClassName="fixed inset-0 z-[60] bg-black/40 flex items-center justify-center p-6"
+                    className="bg-white rounded-2xl shadow-xl w-full max-w-sm p-4"
                 >
-                    <div
-                        className="bg-white rounded-2xl shadow-xl w-full max-w-sm p-4"
-                        onClick={(e) => e.stopPropagation()}
-                    >
-                        <div className="flex items-center justify-between mb-3">
-                            <div className="font-bold text-slate-800">
-                                {detail.dateLabel}<span className="ml-2 text-sm text-slate-500">{detail.workerName}</span>
-                            </div>
-                            <button
-                                onClick={() => setDetail(null)}
-                                aria-label="閉じる"
-                                title="閉じる"
-                                className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-500"
-                            >
-                                <X size={18} />
-                            </button>
+                    <div className="flex items-center justify-between mb-3">
+                        <div className="font-bold text-slate-800">
+                            {detail.dateLabel}<span className="ml-2 text-sm text-slate-500">{detail.workerName}</span>
                         </div>
-                        <div className="space-y-2">
-                            {detail.items.map((item) => (
-                                <div key={item.key} className="flex items-start gap-2">
-                                    <span
-                                        className="inline-block w-4 h-4 rounded mt-0.5 shrink-0 border border-black/10"
-                                        style={{ backgroundColor: item.bgColor }}
-                                    ></span>
-                                    <span className="text-sm font-bold text-slate-800 break-all">
-                                        {item.fullName}
-                                        {item.isActual && <span className="ml-1 text-[10px] font-bold text-slate-500">（日報実績）</span>}
-                                    </span>
-                                </div>
-                            ))}
-                        </div>
+                        <button
+                            onClick={() => setDetail(null)}
+                            aria-label="閉じる"
+                            title="閉じる"
+                            className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-500"
+                        >
+                            <X size={18} />
+                        </button>
                     </div>
-                </div>
+                    <div className="space-y-2">
+                        {detail.items.map((item) => (
+                            <div key={item.key} className="flex items-start gap-2">
+                                <span
+                                    className="inline-block w-4 h-4 rounded mt-0.5 shrink-0 border border-black/10"
+                                    style={{ backgroundColor: item.bgColor }}
+                                ></span>
+                                <span className="text-sm font-bold text-slate-800 break-all">
+                                    {item.fullName}
+                                    {item.isActual && <span className="ml-1 text-[10px] font-bold text-slate-500">（日報実績）</span>}
+                                </span>
+                            </div>
+                        ))}
+                    </div>
+                </Modal>
             )}
-        </div>
+        </Modal>
     );
 };
 
