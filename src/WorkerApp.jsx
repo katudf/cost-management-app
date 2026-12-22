@@ -9,7 +9,6 @@ import {
     fetchSubcontractorRecordsResult,
     fetchAllProjectRecordsResult,
     fetchSubcontractorDirectoryResult,
-    fetchProjectSubcontractCostResult,
     fetchLatestRecordDateBefore,
     fetchTaskRecords,
     fetchWorkerDailyRecords,
@@ -43,8 +42,9 @@ import { fetchPendingWorkAllowanceApprovals, approveWorkAllowance } from './lib/
 import { fetchWithCache, writeCache, removeCache, getDraftQueue, upsertDraft, removeDraft, clearDraftQueue, removeWorkerDrafts } from './utils/offlineCache';
 import { newClientUuid, isNetworkSaveError, describeSaveError, isConflictError, buildExpectedVersions, buildProgressPayload } from './utils/dailyReportSave';
 import { draftKeyOf, isSameDraftTarget, upsertIntoQueue, selectNotifiableDrafts, selectWorkerDrafts, isWorkerDraft } from './utils/draftQueueUtils';
-import { fetchSystemSettings, DEFAULT_HOURLY_WAGE } from './hooks/useSystemSettings';
-import { summarizeTaskCosts } from './utils/projectUtils';
+import { fetchSystemSettings } from './hooks/useSystemSettings';
+import { summarizeForemanProgress } from './utils/projectUtils';
+import ForemanProgressCard from './components/worker/ForemanProgressCard';
 import { calculateTimeOverlapWarnings } from './utils/timeOverlapUtils';
 // ローカルタイムゾーンでの 'YYYY-MM-DD' 生成は dateUtils が持ち主
 import { toDateStr } from './utils/dateUtils';
@@ -149,12 +149,9 @@ const WorkerApp = () => {
     });
     const [deletedSubcontractorIds, setDeletedSubcontractorIds] = useState([]);
 
-    const [hourlyWage, setHourlyWage] = useState(DEFAULT_HOURLY_WAGE);
     const [allProjectRecords, setAllProjectRecords] = useState([]);
     // 下請け会社マスタ（日報の協力業者入力で選ぶ）。空のときは従来どおり会社名を手入力する
     const [subcontractorDirectory, setSubcontractorDirectory] = useState([]);
-    // 職長向けの協力業者費の合計（DB が常用 + 請負を集計）。null（読み込み中・取得失敗）のときは予測粗利を「不明」にする
-    const [serverSubcontractCost, setServerSubcontractCost] = useState(null);
     const [workerDailyAllRecords, setWorkerDailyAllRecords] = useState([]);
     // workerDailyAllRecords がどの作業員・日付の分か（`${workerId}|${date}`）。読み込み中・失敗時は null
     const [workerDailyRecordsKey, setWorkerDailyRecordsKey] = useState(null);
@@ -269,16 +266,11 @@ const WorkerApp = () => {
                 const { data: pData } = await fetchWithCache('projects-directory', fetchProjectsResult);
                 if (pData) setProjects(pData);
 
-                // system_settings へのアクセスは useSystemSettings.js に集約している。
-                // fetchWithCache は {data, error} 形式を期待するため、throw を error に戻して渡す。
-                const { data: settingsData } = await fetchWithCache('hourly_wage',
-                    () => fetchSystemSettings('hourly_wage')
-                        .then(data => ({ data, error: null }))
-                        .catch(error => ({ data: null, error }))
-                );
-                if (settingsData && settingsData.hourly_wage) setHourlyWage(settingsData.hourly_wage);
+                // 作業員画面は金額を出さないので時給を使わない。以前のキャッシュを端末から消す
+                removeCache('hourly_wage');
 
-                // 早出の適用開始日。列が無い古い DB で時給の読み込みを巻き込まないよう、別に読む
+                // 早出の適用開始日。system_settings へのアクセスは useSystemSettings.js に集約している。
+                // fetchWithCache は {data, error} 形式を期待するため、throw を error に戻して渡す。
                 const { data: earlyRuleData } = await fetchWithCache('early-rule-start-date',
                     () => fetchSystemSettings('early_rule_start_date')
                         .then(data => ({ data, error: null }))
@@ -531,12 +523,8 @@ const WorkerApp = () => {
                     );
                     if (!active) return;
                     setAllProjectRecords(allRecords || []);
-                    const { data: costData, error: costError } = await fetchProjectSubcontractCostResult(selectedProjectId, loggedInWorker.id, loggedInWorker.name);
-                    if (!active) return;
-                    setServerSubcontractCost(costError || costData == null ? null : Number(costData));
                 } else {
                     setAllProjectRecords([]);
-                    setServerSubcontractCost(null);
                 }
             } catch (error) {
                 console.error('Error loading project details:', error);
@@ -1607,9 +1595,6 @@ const WorkerApp = () => {
                         setSubcontractors(freshSubs || []);
                         setDeletedSubcontractorIds([]);
                     }
-                    // 保存で変わった協力業者費（トリガーによる単価コピー・暫定契約を含む）を取り直す
-                    const { data: costData, error: costError } = await fetchProjectSubcontractCostResult(selectedProjectId, loggedInWorker.id, loggedInWorker.name);
-                    if (!costError && costData != null && isStillSubmitTarget()) setServerSubcontractCost(Number(costData));
                 } catch (e) {
                     console.error('Refresh subcontractors failed:', e);
                     showToast('日報は保存しましたが、協力業者の一覧を取り直せませんでした。画面を開き直してから再度送信してください。', 'warning');
@@ -1791,17 +1776,7 @@ const WorkerApp = () => {
             actual: allProjectRecords.filter(r => r.project_task_id === t.id).reduce((s, r) => s + Number(r.hours), 0),
             progress: t.progress_percentage || 0,
         }));
-        // 協力業者費は DB の集計（常用 + 請負）を使う。記録は単価を含まないビューから読むため（マイグレーションC）
-        // 記録からは計算できない。集計を取れないときは、協力業者費を 0 とした粗利を出さず「不明」にする
-        const summary = summarizeTaskCosts(items, hourlyWage, []);
-        foremanSummary = {
-            totalTarget: summary.totalTarget,
-            totalActual: summary.totalActual,
-            overallProgress: Math.round(summary.overallProgress),
-            predictedProfitLoss: serverSubcontractCost == null
-                ? null
-                : Math.round(summary.predictedProfitLoss - serverSubcontractCost),
-        };
+        foremanSummary = summarizeForemanProgress(items);
     }
 
     const seasonLabel = seasonConfig.label;
@@ -2299,34 +2274,7 @@ const WorkerApp = () => {
                                     <span className="text-green-600 mt-0.5">※</span>
                                     <span>あなたは職長です。本日の作業終了後、各作業項目の<strong className="text-green-700 underline underline-offset-2 mx-1">進捗率</strong>を更新してください。</span>
                                 </div>
-                                <div className="p-4 bg-slate-50 flex flex-col gap-3">
-                                    <div className="grid grid-cols-2 gap-3">
-                                        <div className="bg-white p-3 rounded-xl border border-slate-200 shadow-sm flex flex-col items-center justify-center">
-                                            <div className="text-[10px] font-bold text-slate-500 mb-1">全体進捗率</div>
-                                            <div className="text-2xl font-black text-blue-600">{foremanSummary.overallProgress}%</div>
-                                        </div>
-                                        <div className="bg-white p-3 rounded-xl border border-slate-200 shadow-sm flex flex-col items-center justify-center">
-                                            <div className="text-[10px] font-bold text-slate-500 mb-1">消化工数 / 全体目標</div>
-                                            <div className="text-lg font-black text-slate-700">
-                                                {foremanSummary.totalActual.toFixed(1)} <span className="text-xs text-slate-400 font-bold mx-0.5">/</span> {foremanSummary.totalTarget.toFixed(1)} <span className="text-xs text-slate-400">h</span>
-                                            </div>
-                                        </div>
-                                    </div>
-                                    <div className="bg-white p-3 rounded-xl border border-slate-200 shadow-sm flex flex-col items-center justify-center">
-                                        <div className="text-[10px] font-bold text-slate-500 mb-1">現場全体の予測粗利</div>
-                                        {foremanSummary.predictedProfitLoss == null ? (
-                                            <>
-                                                <div className="text-2xl font-black text-slate-400">―</div>
-                                                <div className="text-[10px] text-slate-500 mt-0.5 text-center">協力業者費を取得できないため表示できません</div>
-                                            </>
-                                        ) : (
-                                            <div className={`text-2xl font-black ${foremanSummary.predictedProfitLoss >= 0 ? 'text-green-600' : 'text-red-600'}`}>
-                                                ¥{Math.abs(foremanSummary.predictedProfitLoss).toLocaleString()}
-                                                <span className="text-sm ml-1">{foremanSummary.predictedProfitLoss >= 0 ? '' : '赤字'}</span>
-                                            </div>
-                                        )}
-                                    </div>
-                                </div>
+                                <ForemanProgressCard summary={foremanSummary} />
                             </div>
                         )}
 

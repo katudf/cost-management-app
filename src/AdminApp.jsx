@@ -1159,7 +1159,7 @@ const App = () => {
                             isLoading={isLoading}
                             setIsLoading={setIsLoading}
                             workers={employeeWorkers}
-                            fetchAllData={fetchAllData}
+                            refreshWorkers={refreshWorkers}
                             onPasswordLogsViewed={refreshPasswordLogUnread}
                             onCustomersChanged={setCustomers}
                             initialSubTab={settingsSubTab}

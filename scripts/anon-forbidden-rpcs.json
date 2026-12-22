@@ -237,6 +237,13 @@
       },
       "why": "見積の安全費・法定福利費の既定値の更新",
       "sideEffect": true
+    },
+    {
+      "name": "get_project_cost_summaries",
+      "body": {
+        "p_project_ids": [0]
+      },
+      "why": "現場の原価の集計（協力業者費を含む）"
     }
   ]
 }

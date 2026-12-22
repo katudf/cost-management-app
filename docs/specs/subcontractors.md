@@ -167,7 +167,7 @@
 
 レビュー（2026-11-12）で出た指摘は、以下 1〜5 のとおりすべて決定済み（取り消し線の項目）。
 
-1. ~~**職長への単価・損益の見せ方（高）。**~~ **決定済み: A 案。** 単価・契約は職長に見せない。職長の予測損益は、DB の RPC（SECURITY DEFINER）が現場ごとの協力業者費の合計（常用 + 請負）だけを返し、職長画面（`WorkerApp.jsx:1553-1564`）はそれを使う。`SubcontractorRecords` と `Subcontractors` の単価列は、worker ロールから読めないようにする（既存の `workers_directory` 方式に合わせ、安全列のビュー経由にする。`select('*')` の取得箇所 `useDailyReport.js:64-78` は列指定に直す）。実装範囲は §8 に追記済み。
+1. ~~**職長への単価・損益の見せ方（高）。**~~ **2026-12-22 に変更: 職長には金額を出さず、工数差異と残り人工だけを出す（ロードマップ P2-3）。下の RPC は `20261225010000` で消す。** 以下は当初の決定: A 案。 単価・契約は職長に見せない。職長の予測損益は、DB の RPC（SECURITY DEFINER）が現場ごとの協力業者費の合計（常用 + 請負）だけを返し、職長画面（`WorkerApp.jsx:1553-1564`）はそれを使う。`SubcontractorRecords` と `Subcontractors` の単価列は、worker ロールから読めないようにする（既存の `workers_directory` 方式に合わせ、安全列のビュー経由にする。`select('*')` の取得箇所 `useDailyReport.js:64-78` は列指定に直す）。実装範囲は §8 に追記済み。
 2. ~~**暫定契約の単価確定時の過去記録の扱い（高）。**~~ **決定済み: B 案。** 記録へのコピー（`SubcontractorRecords.unit_price`）は維持する。暫定契約の単価を「確定」した時点（`needs_review` を false にする操作）で、その契約の対象記録（その現場・その会社の常用の記録）の `unit_price` を一括更新する。確定後に作られる記録は新しい単価をコピーし、確定後の単価改定は新しい記録にだけ効く。標準単価が 0 の会社の暫定契約には「単価未設定」の警告バッジを出す。確定操作は DB 側の RPC で行い、契約の更新と記録の更新を 1 トランザクションにする。移行時の単価の決め方（同じ現場・同じ会社で単価が複数あるとき、0 が混ざるとき）は、「最新の非 0 単価、なければ 0 のまま暫定（単価未設定バッジ付き）」とする。
 3. ~~**`planned_count` の worker / viewer への公開可否（高）。**~~ **決定済み: A 案。** DB では制限しない（`Assignments` の `select('*')` はそのまま）。管理者画面の配置表にだけ表示し、作業員・閲覧者の画面には表示を出さない。匿名の工程表（`get_public_schedule`）には含めない。
 4. ~~**日付判定の境界条件（中）。**~~ **決定済み:**
@@ -207,7 +207,7 @@
 
 | RPC | 内容 |
 |-----|------|
-| `get_project_subcontract_cost(p_project_id, p_worker_id, p_worker_name)` | 職長向け。協力業者費の合計（常用 + 請負）だけを返す。`SECURITY DEFINER`、`SET search_path = public`、先頭で `is_office_or_admin() OR is_declared_foreman(...)` を確認。`REVOKE ... FROM anon, PUBLIC; GRANT ... TO authenticated;`。分類は SQL 関数を正本とし、JS の `classifySubcontractorRecords` は同じテストケースの両側検証（パリティテスト）で固定する |
+| `get_project_subcontract_cost(p_project_id, p_worker_id, p_worker_name)` | **廃止（`20261225010000`）。事務・管理者の集計は `get_project_cost_summaries` が返す。** 職長向け。協力業者費の合計（常用 + 請負）だけを返す。`SECURITY DEFINER`、`SET search_path = public`、先頭で `is_office_or_admin() OR is_declared_foreman(...)` を確認。`REVOKE ... FROM anon, PUBLIC; GRANT ... TO authenticated;`。分類は SQL 関数を正本とし、JS の `classifySubcontractorRecords` は同じテストケースの両側検証（パリティテスト）で固定する |
 | 暫定契約の確定 RPC | 先頭で `is_office_or_admin()` を確認。契約の更新と、対象記録（その現場・その会社の常用の記録のうち `unit_price = 0` または NULL のもの）の更新を 1 トランザクションで行う。すでに非 0 の単価を持つ記録、請負期間内の記録は上書きしない。確定後の遡及訂正の UI は今回は設けない（必要なら SQL で対応） |
 | `save_daily_report`（再定義） | 最新は `20261107020000`。差分は最小にし、早出・手当・承認同期の既存処理を落とさない。`company_name` と `subcontractor_id` の両方を受け付ける。`REVOKE`／`GRANT` を忘れない |
 
