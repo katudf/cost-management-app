@@ -15,7 +15,7 @@
 |---|---|
 | 範囲 | 作業員側のみ。`WorkerApp.jsx` 全体（承認・お知らせ・PDF・認証まわりを含む）。管理側の `DailyReportTab` / `InputTab` は対象外 |
 | 動きの変更 | 分割の途中（フェーズ 1〜3）では動きを変えない。データを壊す不具合はフェーズ 0.5 で先に直す。UI の改善はフェーズ 4 で入れる |
-| 安全網 | 純粋関数と reducer は Vitest で現状の動きを固定する。画面は各フェーズの最後に手動確認手順（§7）で確かめる。E2E は後回し |
+| 安全網 | 純粋関数と reducer は Vitest で現状の動きを固定する。画面は E2E（`docs/e2e.md`。2026-12-22 から使える）で、分ける前に動きを固定する。E2E に無いものは手動確認手順（§7）で確かめる |
 | 言語 | 純粋関数は `.ts`。フックとコンポーネントは `.js` / `.jsx` |
 | 状態管理 | 新しいライブラリは入れない。関心ごとのカスタムフックに分ける。入力フォームだけ `useReducer` にする。Context は必要になってから考える |
 | 端末の保存形式 | localStorage のキー名と中身の形は変えない（未送信の下書きを消さないため） |
@@ -68,7 +68,7 @@
 | 0 | `refactor/worker-p0-safety-net` | 保存形式のテスト、現状の手動確認の記録 | なし |
 | **0.5** | `fix/worker-daily-report-integrity` | データを壊す不具合の最小限の修正（§4） | **あり（不具合修正のみ）** |
 | 1 | `refactor/worker-p1-pure` | 純粋関数を切り出してテストで固定する（§5.1） | なし |
-| 2a | `refactor/worker-p2a-hooks` | 結合の弱いフックを切り出す | なし |
+| 2a | `refactor/worker-app-2a` | 結合の弱いフックを切り出す。**✅ 2026-12-22 実施** | なし |
 | 2b | `refactor/worker-p2b-form` | reducer と、結合の強いフックを切り出す | なし |
 | 3 | `refactor/worker-p3-components` | JSX をコンポーネントに分ける。見た目のクラスは変えない | なし |
 | 4 | `feat/worker-ui-*`（候補ごとに分けてよい） | UI の改善（§6）と、残りの不具合の修正 | あり |
@@ -88,6 +88,10 @@
 
 - フェーズ 1: 関数ごとに「今のロジックを写したテストを書く → `WorkerApp` の該当箇所を関数呼び出しに置き換える」を 1 コミットずつ行う。
 - フェーズ 2a: 依存の少ない `useReportPdfExport`、`useOnlineStatus`、`useApprovalNotices`、`useForemanApprovals`、`useSubcontractorDirectory`、`useTaskDragReorder`、`useWorkerDayRecords`、`useWorkerSession` を切り出す。
+  - 実施結果（2026-12-22）: 8 つとも切り出し、`WorkerApp.jsx` は 2659 行から約 2150 行になった。中身は名前の付け替えだけで、処理は変えていない。使われていない `isSyncingQueue`（P4-17）も消した。
+  - `useWorkerSession` は起動時の読み込みを始めるときに、下書きと前回の現場も画面へ戻す。そのため `setIsLoading`・`setDraftQueue`・`setSelectedProjectId` を受け取る（§5.4 ⑧）。時給は読まなくなっているので返さない。
+  - `useForemanApprovals` は残業と作業手当の 2 系統を 1 つのフックに入れたが、処理はまとめていない。
+  - 分ける前に E2E（`tests/e2e/worker-app.spec.ts`）で並び替え・PDF・作業手当の承認とお知らせ・作業員の切替の動きを固定し、分けた後も同じテストが通ることを確かめた（§7 の F・H の一部・J・K・M にあたる）。
 - フェーズ 2b: reducer、`useRestoreCoordinator`、`useDailyBreakSettings`、`useDailyReportForm`、`useForemanProjectData`、`useDraftQueue` と自動保存、`useDailyReportSubmit`、各種操作、`useUnsavedGuard` を切り出す。§5.4 の結合の順序は変えない。
 - フェーズ 3: 外枠の `WorkerApp` と `WorkerReportScreen` に分け、§5.3 の部品に JSX を移す。375px 幅とデスクトップ幅で確かめる。
 
@@ -262,7 +266,7 @@
 | P4-14 | 季節名（`'夏季'`）と休憩名の直書き、DayLeaveSection の午前・午後の境目の直書き | 1824, 1491, 1851、DayLeaveSection:258 |
 | P4-15 | 承認中に別の承認を押すと、1 件目の完了で 2 件目のボタンが押せるようになる | 163, 512-527 |
 | P4-16 | 現場チップの切替が `<span onClick>` で、キーボードで操作できない。ラベルが select と結び付いていない | 1938, 1989, 2268, 2277 |
-| P4-17 | 使われていない `isSyncingQueue` を消す | 140 |
+| P4-17 | ✅（2026-12-22、フェーズ 2a で実施）使われていない `isSyncingQueue` を消す | 140 |
 
 ### 仕様として確認したいこと（今回は直さない）
 
