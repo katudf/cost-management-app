@@ -45,6 +45,7 @@ import { draftKeyOf, isSameDraftTarget, upsertIntoQueue, selectNotifiableDrafts,
 import { fetchSystemSettings } from './hooks/useSystemSettings';
 import { summarizeForemanProgress } from './utils/projectUtils';
 import ForemanProgressCard from './components/worker/ForemanProgressCard';
+import ProgressStepInput from './components/worker/ProgressStepInput';
 import { calculateTimeOverlapWarnings } from './utils/timeOverlapUtils';
 // ローカルタイムゾーンでの 'YYYY-MM-DD' 生成は dateUtils が持ち主
 import { toDateStr } from './utils/dateUtils';
@@ -2490,15 +2491,12 @@ const WorkerApp = () => {
 
                                     {/* 職長のみ進捗 */}
                                     {isForeman && (
-                                        <div className="mt-2 pt-4 border-t border-slate-100">
-                                            <div className="flex justify-between items-center mb-2">
-                                                <label className="text-xs font-bold text-green-700">現在の進捗率</label>
-                                                <span className="font-black text-green-700">{t.progress_percentage}%</span>
-                                            </div>
-                                            <input type="range" min="0" max="100" step="5" value={t.progress_percentage || 0}
-                                                onChange={(e) => updateTaskField(t.id, 'progress_percentage', Number(e.target.value))}
-                                                className="w-full h-3 bg-slate-200 rounded-lg appearance-none cursor-pointer accent-green-600" />
-                                        </div>
+                                        <ProgressStepInput
+                                            taskName={t.name}
+                                            value={t.progress_percentage}
+                                            savedValue={t.saved_progress}
+                                            onChange={(value) => updateTaskField(t.id, 'progress_percentage', value)}
+                                        />
                                     )}
                                 </div>
                             </div>
