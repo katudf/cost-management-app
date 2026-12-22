@@ -362,7 +362,7 @@ CREATE TABLE public."PurchaseRecords" (
 ```sql
 CREATE TABLE public.system_settings (
   id int4 NOT NULL PRIMARY KEY,
-  hourly_wage int4 NOT NULL,  -- 基本時給（収益予測用）
+  hourly_wage int4 NOT NULL,  -- 旧・人工単価。cost_settings.hourly_wage に移した（20261227010000 で消す）
   updated_at timestamptz NOT NULL DEFAULT now(),
   company_name text,          -- 自社名
   company_zip text,           -- 郵便番号

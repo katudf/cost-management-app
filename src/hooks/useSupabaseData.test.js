@@ -26,7 +26,7 @@ vi.mock('../lib/supabase', () => {
     };
     return { supabase: { from: query, rpc: (name, args) => { h.calls.push({ rpc: name, args }); return Promise.resolve(h.rpc); } } };
 });
-vi.mock('./useSystemSettings', () => ({ DEFAULT_HOURLY_WAGE: 3500, fetchSystemSettings: vi.fn(async () => ({ hourly_wage: 4000 })) }));
+vi.mock('./useSystemSettings', () => ({ DEFAULT_HOURLY_WAGE: 3500, fetchHourlyWage: vi.fn(async () => 4000) }));
 vi.mock('./useWorkerDepartures', () => ({ fetchDeparturesByProjects: vi.fn(async () => []) }));
 
 import { useSupabaseData } from './useSupabaseData';

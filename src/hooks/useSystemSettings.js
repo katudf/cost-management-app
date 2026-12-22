@@ -56,7 +56,32 @@ export async function updateSystemSettings(patch) {
 }
 
 /**
- * system_settings のうち「システム設定」タブが編集する項目（時給・見積有効期限）。
+ * 人工単価（円/時間）を取得する。作業員に見せないよう、管理者・事務だけが読める cost_settings（id=1 固定行）にある。
+ * @returns {Promise<number|null>} 行が無い・読む権限が無いときは null
+ */
+export async function fetchHourlyWage() {
+    const { data, error } = await supabase
+        .from('cost_settings')
+        .select('hourly_wage')
+        .eq('id', 1)
+        .maybeSingle();
+    if (error) throw error;
+    return data?.hourly_wage ?? null;
+}
+
+/** 人工単価を更新する。書けるのは管理者だけ（権限が無いと 0 行の更新になるので、エラーにして知らせる）。 */
+async function updateHourlyWage(hourlyWage) {
+    const { data, error } = await supabase
+        .from('cost_settings')
+        .update({ hourly_wage: hourlyWage, updated_at: new Date().toISOString() })
+        .eq('id', 1)
+        .select('id');
+    if (error) throw error;
+    if (!data?.length) throw new Error('人工費用を変更できるのは管理者だけです');
+}
+
+/**
+ * 「システム設定」タブが編集する項目（人工単価 = cost_settings、見積有効期限 = system_settings）。
  *
  * 保存ボタンの活性判定のため、編集中の値と「確定済みの値」を別々に保持する。
  * 時給の確定値はアプリ全体（useSupabaseData）が持つため引数で受け取り、
@@ -97,17 +122,19 @@ export function useSystemSettings({ hourlyWage, onHourlyWageSaved }) {
     const save = useCallback(async () => {
         setIsSaving(true);
         try {
-            await updateSystemSettings({
-                hourly_wage: localWage,
-                est_default_valid_days: validDays,
-            });
-            // 再取得はせず、確定値をその場で書き戻す
-            onHourlyWageSaved(localWage);
-            setInitialValidDays(validDays);
+            // 保存先が別の表なので、変えたものだけを順に保存し、確定値をその場で書き戻す（再取得はしない）
+            if (localWage !== hourlyWage) {
+                await updateHourlyWage(localWage);
+                onHourlyWageSaved(localWage);
+            }
+            if (validDays !== initialValidDays) {
+                await updateSystemSettings({ est_default_valid_days: validDays });
+                setInitialValidDays(validDays);
+            }
         } finally {
             setIsSaving(false);
         }
-    }, [localWage, validDays, onHourlyWageSaved]);
+    }, [localWage, hourlyWage, validDays, initialValidDays, onHourlyWageSaved]);
 
     return { localWage, setLocalWage, validDays, setValidDays, isSaving, isDirty, save };
 }

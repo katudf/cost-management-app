@@ -389,6 +389,25 @@ export type Database = {
         }
         Relationships: []
       }
+      cost_settings: {
+        Row: {
+          hourly_wage: number
+          id: number
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          hourly_wage: number
+          id?: number
+          updated_at?: string
+        }
+        Update: {
+          hourly_wage?: number
+          id?: number
+          updated_at?: string
+        }
+        Relationships: []
+      }
       Customers: {
         Row: {
           address: string | null

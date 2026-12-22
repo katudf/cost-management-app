@@ -4,7 +4,7 @@
 import { supabase } from './lib/supabase';
 import { ITEM_TYPE, ITEM_SENTINEL, ESTIMATE_STATUS, PROJECT_STATUS } from './utils/constants';
 import { getStampSignedUrl } from './utils/stampStorage';
-import { DEFAULT_HOURLY_WAGE } from './hooks/useSystemSettings';
+import { DEFAULT_HOURLY_WAGE, fetchHourlyWage } from './hooks/useSystemSettings';
 import { floorYen } from './utils/yenRounding';
 import { calcFixedFees, hasActiveFixedFees } from './utils/fixedFees';
 import { subtotalFromTotal } from './utils/grossProfit';
@@ -490,14 +490,13 @@ export const copyEstimateItemsToProjectTasks = async (projectId, estimateItems) 
   );
   if (workItems.length === 0) return;
 
-  // 目標時間は見積金額を人工単価（system_settings.hourly_wage）で割って算出する
+  // 目標時間は見積金額を人工単価（cost_settings.hourly_wage）で割って算出する
   // （MasterTab.jsx の手動設定と同じ計算式: Math.round(見積金額 / 人工単価)）
-  const { data: settingsData } = await supabase
-    .from('system_settings')
-    .select('hourly_wage')
-    .eq('id', 1)
-    .single();
-  const hourlyWage = settingsData?.hourly_wage || DEFAULT_HOURLY_WAGE;
+  const savedWage = await fetchHourlyWage().catch((e) => {
+    console.error('人工単価の取得エラー:', e);
+    return null;
+  });
+  const hourlyWage = savedWage || DEFAULT_HOURLY_WAGE;
 
   const rows = workItems.map((it, idx) => {
     const amount = Number(it.amount) || 0;
