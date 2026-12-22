@@ -69,7 +69,7 @@
 | **0.5** | `fix/worker-daily-report-integrity` | データを壊す不具合の最小限の修正（§4） | **あり（不具合修正のみ）** |
 | 1 | `refactor/worker-p1-pure` | 純粋関数を切り出してテストで固定する（§5.1） | なし |
 | 2a | `refactor/worker-app-2a` | 結合の弱いフックを切り出す。**✅ 2026-12-22 実施** | なし |
-| 2b | `refactor/worker-app-2b1`〜 | reducer と、結合の強いフックを切り出す。3 回に分ける（下の「フェーズ 2b の区切り」）。**2b-1 ✅ 2026-12-22 実施** | なし |
+| 2b | `refactor/worker-app-2b1`〜 | reducer と、結合の強いフックを切り出す。3 回に分ける（下の「フェーズ 2b の区切り」）。**2b-1・2b-2 ✅ 2026-12-22 実施** | なし |
 | 3 | `refactor/worker-p3-components` | JSX をコンポーネントに分ける。見た目のクラスは変えない | なし |
 | 4 | `feat/worker-ui-*`（候補ごとに分けてよい） | UI の改善（§6）と、残りの不具合の修正 | あり |
 
@@ -95,7 +95,9 @@
 - フェーズ 2b: reducer、`useRestoreCoordinator`、`useDailyBreakSettings`、`useDailyReportForm`、`useForemanProjectData`、`useDraftQueue` と自動保存、`useDailyReportSubmit`、各種操作、`useUnsavedGuard` を切り出す。§5.4 の結合の順序は変えない。
   - フェーズ 2b の区切り（1 つずつ単独でリリースする）
     - **2b-1（✅ 2026-12-22）**: 入力フォームの 5 つの値を `src/utils/dailyReportForm.ts` の reducer にまとめ、`useDailyReportForm` から使う。分ける前に、下書きの復元・破棄・記録の削除・休憩の再計算・時間帯の増減・協力業者と作業項目の追加を E2E（`tests/e2e/worker-input.spec.ts`。§7 の B・C・E・I と、F・H の残り）で固定した。
-    - 2b-2: 休憩設定・会社出発時間・下書き（復元の受け渡しと自動保存）。§5.4 の ①〜③ に触れる。
+    - **2b-2（✅ 2026-12-22）**: 休憩設定（`useDailyBreakSettings`）、会社出発時間（`useDayDeparture`）、下書きの一覧と自動保存（`useDraftQueue`・`useDraftAutosave`。1 つのファイル）、復元の受け渡し（`useRestoreCoordinator`）を切り出した。
+      - `pendingRestoreRef`・`restoreSeqRef`・`autosaveEpochRef` はフックの中に閉じ、画面からは `restore.begin` / `restore.consume` / `restore.trackLoad` と `cancelScheduledAutosave` で使う（§5.4 ①〜③）。effect の並び（休憩 → 会社出発 → 現場の読み込み）と依存は変えていない。
+      - 分ける前に、会社出発時間の保存・削除・復元、休憩設定を読めなかったときの確認、下書きの破棄とログアウトを E2E（`tests/e2e/worker-departure.spec.ts`）で固定した。
     - 2b-3: 現場の読み込み・送信・記録の削除・前回の作業のコピー。
 - フェーズ 3: 外枠の `WorkerApp` と `WorkerReportScreen` に分け、§5.3 の部品に JSX を移す。375px 幅とデスクトップ幅で確かめる。
 
@@ -186,6 +188,7 @@
 | `useApprovalNotices` / `useForemanApprovals` | お知らせ。残業と作業手当の承認（同じ形の 2 系統を 1 つにまとめる） | 460-561 |
 | `useTaskDragReorder` | ドラッグの状態とハンドラ | 673-840 |
 | `useReportPdfExport` | `exportPdf`, `isExporting` | 624-648 |
+| `useDayDeparture` | その日の会社出発時間と入力欄。復元・保存後の反映・読み直し（設計の後にできた機能。2b-2 で追加） | — |
 | `useDailyReportSubmit` | `submit`, `isSaving`, `saveMessage` | 1216-1526 |
 | `useUnsavedGuard` | `confirmDiscard`（567, 1623, 1940, 1992 の同じ確認を 1 つに） | — |
 

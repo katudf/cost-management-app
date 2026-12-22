@@ -1,6 +1,5 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import {
-    fetchWorkerDailyBreakSettingsResult,
     fetchProjectTasksResult,
     fetchTaskRecordsResult,
     fetchSubcontractorRecordsResult,
@@ -25,16 +24,15 @@ import LoginScreen from './components/auth/LoginScreen';
 import ResetPasswordScreen from './components/auth/ResetPasswordScreen';
 import { useToast } from './components/Toast';
 import { useConfirm } from './components/ConfirmProvider';
-import { calculateNinku, getSeasonConfig, formatTimeDisplay, getStandardBreakDurations, resolveSavedBreakDurations, toMinutes, isEarlyRuleActive, getDepartureTarget, getDepartureStandard, calculateDepartureHours } from './utils/workTimeUtils';
-import { fetchDeparturesForWorker } from './hooks/useWorkerDepartures';
+import { calculateNinku, getSeasonConfig, formatTimeDisplay, toMinutes, isEarlyRuleActive, getDepartureTarget, getDepartureStandard, calculateDepartureHours } from './utils/workTimeUtils';
 import { PROJECT_STATUS, SESSION_KIND } from './utils/constants';
 import { writeStorage, removeStorage } from './utils/safeStorage';
 import OwnPasswordChange from './components/tabs/settings/OwnPasswordChange';
 import WorkerNoAccessScreen from './components/auth/WorkerNoAccessScreen';
 import { fetchDayOvertimeApproval } from './lib/overtimeApprovals';
-import { fetchWithCache, writeCache, removeCache, getDraftQueue, upsertDraft, removeDraft, clearDraftQueue, removeWorkerDrafts } from './utils/offlineCache';
+import { fetchWithCache, writeCache, removeCache, getDraftQueue } from './utils/offlineCache';
 import { newClientUuid, isNetworkSaveError, describeSaveError, isConflictError, buildExpectedVersions, buildProgressPayload } from './utils/dailyReportSave';
-import { draftKeyOf, isSameDraftTarget, upsertIntoQueue, selectNotifiableDrafts, selectWorkerDrafts, isWorkerDraft } from './utils/draftQueueUtils';
+import { draftKeyOf, isSameDraftTarget, selectNotifiableDrafts, selectWorkerDrafts, isWorkerDraft } from './utils/draftQueueUtils';
 import { summarizeForemanProgress } from './utils/projectUtils';
 import ForemanProgressCard from './components/worker/ForemanProgressCard';
 import { useWorkerSession } from './hooks/useWorkerSession';
@@ -44,6 +42,10 @@ import { useSubcontractorDirectory } from './hooks/useSubcontractorDirectory';
 import { useApprovalNotices } from './hooks/useApprovalNotices';
 import { useForemanApprovals } from './hooks/useForemanApprovals';
 import { useReportPdfExport } from './hooks/useReportPdfExport';
+import { useDraftAutosave, useDraftQueue } from './hooks/useDraftQueue';
+import { useRestoreCoordinator } from './hooks/useRestoreCoordinator';
+import { useDailyBreakSettings } from './hooks/useDailyBreakSettings';
+import { useDayDeparture } from './hooks/useDayDeparture';
 import { useDailyReportForm } from './hooks/useDailyReportForm';
 import { useTaskDragReorder } from './hooks/useTaskDragReorder';
 import ProgressStepInput from './components/worker/ProgressStepInput';
@@ -58,7 +60,6 @@ import { formatNinkuRatio, NINKU_SOURCE_NOTE } from './utils/ninkuDisplay';
 import { mapRecordsToTasks, matchCopiedTaskIds, buildNewTask, nextTaskOrder } from './utils/dailyReportTasks';
 import { sumOtherProjectsHours, calculateTasksWithHours, formatBreakSummary, firstStartOfTasks, round2 } from './utils/dailyReportCalc';
 import { validateDailyReport, buildRecordOps, buildSubcontractorOps, buildInsertedIdMap, hasVanishedCachedRecord } from './utils/dailyReportSubmit';
-import { buildPendingRestore, consumePendingRestore } from './utils/draftRestore';
 import { taskRecordsCacheKey, allTaskRecordsCacheKey, planDailyRecordCacheRefresh } from './utils/workerAppSelectors';
 import { getSubmitStatus, submitTargetKey, latestUpdatedAt, undeliveredReportsLabel } from './utils/workerSubmitStatus';
 import SubmitStatusBadge from './components/worker/SubmitStatusBadge';
@@ -86,7 +87,7 @@ const WorkerApp = () => {
     // 起動時の読み込み中・現場の読み込み中・作業項目の追加中で共用する（どれか1つでも読み込み中なら true）
     const [isLoading, setIsLoading] = useState(true);
     const [selectedProjectId, setSelectedProjectId] = useState('');
-    const [draftQueue, setDraftQueue] = useState([]);
+    const { draftQueue, setDraftQueue, saveDraft, deleteDraft, deleteWorkerDrafts, deleteAllDrafts } = useDraftQueue();
     const {
         isAuthLoading, isAuthenticated, isPasswordRecovery, signOut, sessionKind, currentWorker, authUserId,
         isPersonalWorker, isStaff, projectStorageKey,
@@ -137,17 +138,6 @@ const WorkerApp = () => {
     const [allProjectRecords, setAllProjectRecords] = useState([]);
     // 下請け会社マスタ（日報の協力業者入力で選ぶ）。空のときは従来どおり会社名を手入力する
     const subcontractorDirectory = useSubcontractorDirectory(loggedInWorker);
-    const [dailyBreakSettings, setDailyBreakSettings] = useState(null);
-    const [isLoadingBreakSettings, setIsLoadingBreakSettings] = useState(true);
-    // 休憩設定を読み込めなかった（標準値で表示している）。そのまま送ると保存済みの休憩を標準値で上書きする
-    const [breakSettingsLoadFailed, setBreakSettingsLoadFailed] = useState(false);
-    const [isBreakSettingsExpanded, setIsBreakSettingsExpanded] = useState(false);
-    // この作業員・日付の出発時間（WorkerDailyDepartures の行）。loaded が false の間・読めなかったときは、送信で出発時間に触れない
-    const [dayDeparture, setDayDeparture] = useState({ key: null, row: null, loaded: false });
-    // 会社出発時間の入力欄（"HH:MM"。空は出発時間なし）
-    const [departureInput, setDepartureInput] = useState('');
-    // 下書きから復元した出発時間。出発時間の読み込みで上書きしないよう、読み込み後に当てる
-    const restoredDepartureRef = useRef(null);
     const isOnline = useOnlineStatus({
         enabled: !isAuthLoading && isAuthenticated,
         onOnline: () => {
@@ -160,8 +150,8 @@ const WorkerApp = () => {
     });
     // 「休み」に付ける目印（承認のお願い・承認の結果。docs/specs/paid-leave.md §14）。ログインしている社員本人の分
     const leaveNotices = useLeaveNotices({ enabled: isOnline && !!authUserId });
-    // 下書き復元の世代番号。読み込み開始後に復元された場合は、その読み込み結果で入力内容を上書きしない。
-    const restoreSeqRef = useRef(0);
+    // 下書きの復元と、現場・日付の切替に伴う読み込みの受け渡し
+    const restore = useRestoreCoordinator();
     // 日報の行の版（id → 読み込んだときの updated_at）。送信で expected_versions として送り、
     // 画面を開いた後に管理者などが直していたら DB が競合（PT409）で止める（docs/specs/daily-report-db-hardening.md §4.5）。
     // 送信の直前にサーバーから取り直した値では比べる意味が無いので、読み込み・保存の時点の値を覚えておく。
@@ -173,11 +163,6 @@ const WorkerApp = () => {
             if (overwrite || !recordVersionsRef.current.has(key)) recordVersionsRef.current.set(key, r.updated_at);
         });
     }, []);
-    // 自動保存の世代。上げると、それまでに予約された自動保存は書き込まずに終わる（削除直後に古い入力で下書きが戻るのを防ぐ）
-    const autosaveEpochRef = useRef(0);
-    // 復元で現場・日付が切り替わった場合、切替後の読み込みで復元内容を上書きしないための目印。
-    const pendingRestoreRef = useRef(null);
-
     const [selectedDate, setSelectedDate] = useState(() => toDateStr(new Date()));
     // いま表示している作業員・現場・日付。送信の await の後で、送信を始めた対象と同じかを確かめるために使う
     const currentTargetRef = useRef({ workerId: null, projectId: '', date: '' });
@@ -198,86 +183,15 @@ const WorkerApp = () => {
         recordsKey: workerDailyRecordsKey, setRecordsKey: setWorkerDailyRecordsKey,
     } = useWorkerDayRecords({ worker: loggedInWorker, date: selectedDate, rememberRecordVersions });
 
-    // 休憩設定は現場をまたいで共有するため、作業員・日付単位で取得する。
-    useEffect(() => {
-        let active = true;
-        setIsBreakSettingsExpanded(false);
-        if (!loggedInWorker || !selectedDate) {
-            setDailyBreakSettings(null);
-            setIsLoadingBreakSettings(false);
-            return () => { active = false; };
-        }
-        // 下書き復元で日付が切り替わった直後は、復元した休憩設定を保持する
-        const breakRestore = consumePendingRestore(pendingRestoreRef.current, 'break', { date: selectedDate });
-        pendingRestoreRef.current = breakRestore.next;
-        if (breakRestore.applied) {
-            setIsLoadingBreakSettings(false);
-            return () => { active = false; };
-        }
-        setIsLoadingBreakSettings(true);
-        setBreakSettingsLoadFailed(false);
-        setDailyBreakSettings(null);
-        const startSeq = restoreSeqRef.current;
-        fetchWithCache(`worker-break-settings-${loggedInWorker.id}-${selectedDate}`,
-            () => fetchWorkerDailyBreakSettingsResult(loggedInWorker.name, selectedDate)
-        ).then(({ data }) => {
-            if (!active) return;
-            if (restoreSeqRef.current !== startSeq) return;
-            const saved = resolveSavedBreakDurations(data?.break_durations, selectedDate);
-            setDailyBreakSettings({ workerName: loggedInWorker.name, date: selectedDate, durations: saved });
-        }).catch(error => {
-            console.error('Daily break settings load error:', error);
-            if (active) {
-                setBreakSettingsLoadFailed(true);
-                setDailyBreakSettings({ workerName: loggedInWorker.name, date: selectedDate, durations: getStandardBreakDurations(selectedDate) });
-                showToast('休憩設定を読み込めませんでした。通信状態を確認してください。', 'error');
-            }
-        }).finally(() => { if (active) setIsLoadingBreakSettings(false); });
-        return () => { active = false; };
-    }, [loggedInWorker, selectedDate]);
-
-    // 会社出発時間（遠方の現場の早出）は作業員・日付単位。休憩設定と同じく、日付を切り替えたら読み直す
-    useEffect(() => {
-        if (!loggedInWorker || !selectedDate) {
-            setDayDeparture({ key: null, row: null, loaded: false });
-            return undefined;
-        }
-        const key = `${loggedInWorker.id}|${selectedDate}`;
-        let active = true;
-        setDayDeparture({ key, row: null, loaded: false });
-        fetchWithCache(`worker-departure-${loggedInWorker.id}-${selectedDate}`,
-            () => fetchDeparturesForWorker(loggedInWorker.name, selectedDate, selectedDate)
-                .then(rows => ({ data: rows[0] ?? null, error: null }))
-                .catch(error => ({ data: null, error }))
-        ).then(({ data, error }) => {
-            if (!active) return;
-            if (error) throw error;
-            setDayDeparture({ key, row: data ?? null, loaded: true });
-        }).catch(error => {
-            console.error('Departure load error:', error);
-            if (active) {
-                setDayDeparture({ key, row: null, loaded: false });
-                showToast('会社出発時間を読み込めませんでした。通信状態を確認してから、日付を選び直してください。', 'error');
-            }
-        });
-        return () => { active = false; };
-    }, [loggedInWorker, selectedDate]);
-
-    // 入力欄は、読み込んだ出発時間がこの現場（現場①）のものなら、その時刻にする
-    useEffect(() => {
-        const restored = restoredDepartureRef.current;
-        if (restored && restored.date === selectedDate && String(restored.projectId) === String(selectedProjectId)) {
-            // 復元先の作業員・日付の出発時間を読み終えてから入れる（切り替え直後は前の日付の状態が残っている）
-            if (!dayDeparture.loaded || dayDeparture.key !== `${loggedInWorker?.id}|${restored.date}`) return;
-            restoredDepartureRef.current = null;
-            setDepartureInput(restored.value || '');
-            return;
-        }
-        const row = dayDeparture.row;
-        setDepartureInput(row && String(row.project_id) === String(selectedProjectId)
-            ? formatTimeDisplay(row.departure_time)
-            : '');
-    }, [dayDeparture, selectedProjectId, selectedDate, loggedInWorker]);
+    // その日の休憩設定（現場をまたいで共有する）
+    const {
+        breakSettings, defaultBreakDurations, effectiveBreakDurations, isLoadingBreakSettings, breakSettingsLoadFailed,
+        isBreakSettingsExpanded, setIsBreakSettingsExpanded, changeBreakDuration, restoreBreakSettings, applySavedBreakSettings,
+    } = useDailyBreakSettings({ worker: loggedInWorker, date: selectedDate, restore });
+    // 会社出発時間（遠方の現場の早出）
+    const {
+        dayDeparture, departureInput, setDepartureInput, restoreDeparture, applySavedDeparture, reloadDeparture,
+    } = useDayDeparture({ worker: loggedInWorker, date: selectedDate, projectId: selectedProjectId });
 
     // 旧来の有給用の現場は、その日に入力済みのとき（チップから過去分を開いたとき）だけ選べる。
     // 端末保存から復元した場合などで、入力の無い日に選ばれたままなら選択を外す
@@ -297,13 +211,11 @@ const WorkerApp = () => {
 
         // 切替後に古い応答が届いても反映しないためのフラグ
         let active = true;
-        const startSeq = restoreSeqRef.current;
+        const wasRestored = restore.trackLoad();
         // 下書き復元で現場・日付が切り替わった直後の読み込みでは、復元した入力内容を上書きしない
-        const pending = pendingRestoreRef.current;
-        const loadRestore = consumePendingRestore(pending, 'load', { projectId: selectedProjectId, date: selectedDate });
-        pendingRestoreRef.current = loadRestore.next;
+        const loadRestore = restore.consume('load', { projectId: selectedProjectId, date: selectedDate });
         const keepRestoredInputs = loadRestore.applied;
-        const keepRestoredReason = loadRestore.applied && pending.hasReason === true;
+        const keepRestoredReason = loadRestore.hasReason;
 
         // 前の現場・日付の入力欄を残さない。読み込みに失敗したとき前の入力（record_id 付き）が残ると、
         // 別の日・別の現場の日報として送られ、その行が書き換わってしまう
@@ -364,7 +276,7 @@ const WorkerApp = () => {
                     ? { key: submitTargetKey(loggedInWorker.id, selectedProjectId, targetDate), at: latestUpdatedAt(rData) ?? '' }
                     : null);
                 // 読み込み中に下書きが復元された場合も、復元内容を優先する
-                if (!keepRestoredInputs && restoreSeqRef.current === startSeq) {
+                if (!keepRestoredInputs && !wasRestored()) {
                     dispatchForm({ type: 'LOADED', tasks: applyTaskOrder(mappedTasks, selectedProjectId), subcontractors: sData || [] });
                 }
                 reportLoaded = true;
@@ -374,10 +286,10 @@ const WorkerApp = () => {
                 try {
                     const approval = await fetchDayOvertimeApproval(selectedProjectId, loggedInWorker.name, selectedDate);
                     if (active) setDayOvertimeApproval({ ...approval, projectId: String(selectedProjectId), date: selectedDate });
-                    if (!keepRestoredReason && active && restoreSeqRef.current === startSeq) dispatchForm({ type: 'OVERTIME_REASON_LOADED', reason: approval.reason });
+                    if (!keepRestoredReason && active && !wasRestored()) dispatchForm({ type: 'OVERTIME_REASON_LOADED', reason: approval.reason });
                 } catch (e) {
                     if (active) setDayOvertimeApproval(null);
-                    if (!keepRestoredReason && active && restoreSeqRef.current === startSeq) dispatchForm({ type: 'OVERTIME_REASON_LOADED', reason: '' });
+                    if (!keepRestoredReason && active && !wasRestored()) dispatchForm({ type: 'OVERTIME_REASON_LOADED', reason: '' });
                 }
                 if (!active) return;
 
@@ -426,7 +338,7 @@ const WorkerApp = () => {
             variant: 'danger',
         }))) return;
         // 切り替え前に予約された自動保存が、切り替え後の作業員の下書きとして書かれないようにする
-        autosaveEpochRef.current += 1;
+        cancelScheduledAutosave();
         // 破棄を選んだので、いまの作業員・現場・日付の自動保存も消す
         if (hasUnsavedChanges) discardCurrentAutosave();
         dispatchForm({ type: 'RESET' });
@@ -445,7 +357,7 @@ const WorkerApp = () => {
             variant: ownDrafts > 0 || hasUnsavedChanges ? 'danger' : 'primary',
         });
         if (!ok) return;
-        if (loggedInWorker) setDraftQueue(removeWorkerDrafts(loggedInWorker.name, loggedInWorker.id).queue);
+        if (loggedInWorker) deleteWorkerDrafts(loggedInWorker);
         setHasUnsavedChanges(false);
         removeStorage(projectStorageKey);
         clearWorker();
@@ -467,8 +379,7 @@ const WorkerApp = () => {
         if (!ok) return;
         setHasUnsavedChanges(false);
         removeStorage(projectStorageKey);
-        clearDraftQueue();
-        setDraftQueue([]);
+        deleteAllDrafts();
         clearWorker();
         await signOut();
     };
@@ -608,39 +519,12 @@ const WorkerApp = () => {
     };
 
     // ========== 自動保存 (オートセーブ) ==========
-    // 現場×日付 単位でキューに保存するため、他の現場/日付の未送信ドラフトは上書きされない
-    useEffect(() => {
-        if (hasUnsavedChanges && selectedProjectId && tasks.length > 0) {
-            const epoch = autosaveEpochRef.current;
-            const timer = setTimeout(() => {
-                if (autosaveEpochRef.current !== epoch) return;
-                const { entry } = upsertDraft({
-                    workerName: loggedInWorker?.name,
-                    workerId: loggedInWorker?.id,
-                    selectedProjectId,
-                    selectedDate,
-                    tasks,
-                    subcontractors,
-                    deletedSubcontractorIds,
-                    breakDurations: dailyBreakSettings?.durations,
-                    overtimeReason,
-                    departureTime: departureInput,
-                    isAutoSaved: true,
-                });
-                // 自動保存の失敗（容量超過など）はここでは通知しない。
-                // 1秒ごとに走るのでトーストが鳴り続けてしまう。
-                // 送信時の失敗は下の catch で必ず通知される。
-                setDraftQueue(prev => upsertIntoQueue(prev, entry));
-            }, 1000);
-            return () => clearTimeout(timer);
-        }
-    }, [tasks, subcontractors, deletedSubcontractorIds, dailyBreakSettings, overtimeReason, departureInput, hasUnsavedChanges, selectedProjectId, selectedDate, loggedInWorker]);
+    const cancelScheduledAutosave = useDraftAutosave({
+        enabled: hasUnsavedChanges, saveDraft, worker: loggedInWorker, selectedProjectId, selectedDate,
+        tasks, subcontractors, deletedSubcontractorIds, breakSettings, overtimeReason, departureInput,
+    });
 
     // ========== 時間自動計算 (各タスク×各スロット) ==========
-    const defaultBreakDurations = getStandardBreakDurations(selectedDate);
-    const effectiveBreakDurations = dailyBreakSettings?.workerName === loggedInWorker?.name && dailyBreakSettings?.date === selectedDate
-        ? dailyBreakSettings.durations
-        : defaultBreakDurations;
     // 早出の新しいルール（docs/specs/early-overtime-travel.md）。適用開始日以降は、現場の条件の内側だけが承認不要の早出
     const earlyRuleActive = isEarlyRuleActive(selectedDate, earlyRuleStartDate);
     const selectedProjectInfo = projects.find(p => String(p.id) === String(selectedProjectId));
@@ -719,13 +603,8 @@ const WorkerApp = () => {
         });
         if (!ok) return;
         // 読み込み中の応答や、現場・日付の切替に伴う再読み込みで復元内容が上書きされないようにする
-        restoreSeqRef.current += 1;
-        const sameDate = draft.selectedDate === selectedDate;
-        const sameProject = String(draft.selectedProjectId) === String(selectedProjectId);
         // 理由を持たない古い下書きでは、切替先の現場の理由を DB から読む（hasReason）
-        pendingRestoreRef.current = buildPendingRestore(draft, selectedProjectId, selectedDate);
-        setIsLoadingBreakSettings(false);
-        setBreakSettingsLoadFailed(false);
+        restore.begin(draft, selectedProjectId, selectedDate);
         setSelectedProjectId(draft.selectedProjectId);
         setSelectedDate(draft.selectedDate);
         dispatchForm({
@@ -736,21 +615,8 @@ const WorkerApp = () => {
             // 古い下書きには理由が無い。その場合は入力欄の理由をそのまま残す
             reason: typeof draft.overtimeReason === 'string' ? draft.overtimeReason : undefined,
         });
-        setDailyBreakSettings({
-            workerName: loggedInWorker.name,
-            date: draft.selectedDate,
-            durations: resolveSavedBreakDurations(draft.breakDurations, draft.selectedDate),
-        });
-        // 出発時間を持つ下書きは、出発時間の読み込みの後に入力欄へ戻す
-        if (typeof draft.departureTime === 'string') {
-            restoredDepartureRef.current = { date: draft.selectedDate, projectId: String(draft.selectedProjectId), value: draft.departureTime };
-            // 同じ現場・日付なら、読み込み済みの出発時間の上にそのまま戻す（切り替えが無いので同期の処理は走らない）
-            if (sameDate && sameProject && dayDeparture.loaded
-                && dayDeparture.key === `${loggedInWorker.id}|${draft.selectedDate}`) {
-                restoredDepartureRef.current = null;
-                setDepartureInput(draft.departureTime);
-            }
-        }
+        restoreBreakSettings(draft.selectedDate, draft.breakDurations);
+        restoreDeparture(draft);
         showToast('下書きを復元しました。内容を確認し「実績を送信」ボタンを押してください。', 'success');
     };
 
@@ -759,16 +625,14 @@ const WorkerApp = () => {
     // 通信エラーで退避した下書き（isAutoSaved でないもの）は送れていない記録なので残す。
     const discardCurrentAutosave = () => {
         // 予約済みの自動保存が、破棄した入力を書き戻さないようにする
-        autosaveEpochRef.current += 1;
+        cancelScheduledAutosave();
         if (!loggedInWorker || !selectedProjectId) return;
         // state の draftQueue は確認ダイアログを開く前のもの。開いている間（入力の 1 秒後）に
         // 自動保存が書かれていることがあるので、localStorage の最新のキューから探す
         const current = getDraftQueue().find(d => d.isAutoSaved
             && isSameDraftTarget(d, selectedProjectId, selectedDate, loggedInWorker.name, loggedInWorker.id));
         if (!current) return;
-        const { queue, saved } = removeDraft(selectedProjectId, selectedDate, loggedInWorker.name, loggedInWorker.id);
-        setDraftQueue(queue);
-        if (!saved) {
+        if (!deleteDraft(selectedProjectId, selectedDate, loggedInWorker.name, loggedInWorker.id)) {
             showToast('下書きの破棄を保存できませんでした。次回起動時に復活する可能性があります。', 'error');
         }
     };
@@ -780,24 +644,13 @@ const WorkerApp = () => {
             confirmText: '破棄する',
         });
         if (!ok) return;
-        const { queue, saved } = removeDraft(draft.selectedProjectId, draft.selectedDate, draft.workerName, draft.workerId);
-        setDraftQueue(queue);
-        if (!saved) {
+        if (!deleteDraft(draft.selectedProjectId, draft.selectedDate, draft.workerName, draft.workerId)) {
             showToast('下書きの破棄を保存できませんでした。次回起動時に復活する可能性があります。', 'error');
         }
     };
 
     const updateDailyBreakDuration = (index, duration) => {
-        setDailyBreakSettings(current => {
-            const currentDurations = current?.workerName === loggedInWorker.name && current?.date === selectedDate
-                ? current.durations
-                : getStandardBreakDurations(selectedDate);
-            return {
-                workerName: loggedInWorker.name,
-                date: selectedDate,
-                durations: currentDurations.map((value, i) => i === index ? duration : value),
-            };
-        });
+        changeBreakDuration(index, duration);
         setHasUnsavedChanges(true);
     };
 
@@ -831,7 +684,7 @@ const WorkerApp = () => {
             // 削除した現場が現在選択中なら入力欄をリセットする。
             // 予約済みの自動保存は削除前の入力（削除済みの record_id）を持つので、世代を上げて書き込ませない
             if (isSelectedProject) {
-                autosaveEpochRef.current += 1;
+                cancelScheduledAutosave();
                 dispatchForm({ type: 'PROJECT_DAY_CLEARED', now: Date.now() });
             }
 
@@ -840,7 +693,7 @@ const WorkerApp = () => {
             setSentStamp(current => (current?.key === deletedKey ? null : current));
 
             // この現場・日付の下書きは削除済みの record_id を持つため、残すと復元・送信で記録がよみがえる
-            setDraftQueue(removeDraft(project.id, selectedDate, loggedInWorker.name, loggedInWorker.id).queue);
+            deleteDraft(project.id, selectedDate, loggedInWorker.name, loggedInWorker.id);
             // 承認申請も一緒に消えるので、職長の承認待ち一覧を取り直す
             loadPendingApprovals();
             loadPendingAllowanceApprovals();
@@ -850,15 +703,7 @@ const WorkerApp = () => {
             refreshDailyRecordCaches(loggedInWorker.id, selectedDate, [String(project.id)], null);
 
             // その現場への会社出発時間も DB で一緒に消えたので、読み直す（古い版のまま送ると競合で止まる）
-            try {
-                const [latestDeparture] = await fetchDeparturesForWorker(loggedInWorker.name, selectedDate, selectedDate);
-                writeCache(`worker-departure-${loggedInWorker.id}-${selectedDate}`, latestDeparture ?? null);
-                setDayDeparture({ key: `${loggedInWorker.id}|${selectedDate}`, row: latestDeparture ?? null, loaded: true });
-            } catch (e) {
-                console.error('Departure reload after delete failed:', e);
-                setDayDeparture({ key: `${loggedInWorker.id}|${selectedDate}`, row: null, loaded: false });
-                showToast('会社出発時間を読み込めませんでした。日付を選び直してください。', 'error');
-            }
+            await reloadDeparture();
 
             // workerDailyAllRecords を再取得
             const latestDailyRecords = await fetchWorkerDailyRecords(loggedInWorker.name, selectedDate);
@@ -1003,10 +848,7 @@ const WorkerApp = () => {
 
             // 保存後の出発時間（DB が求めた移動時間を含む）。次の送信の版にもなる
             if (savedDeparture !== undefined) {
-                writeCache(`worker-departure-${loggedInWorker.id}-${targetDate}`, savedDeparture);
-                if (isStillSubmitTarget()) {
-                    setDayDeparture({ key: `${loggedInWorker.id}|${targetDate}`, row: savedDeparture, loaded: true });
-                }
+                applySavedDeparture(targetDate, savedDeparture, isStillSubmitTarget());
             }
             // 保存後の版（この日の全現場の行）を覚え、次の送信で使う
             if (versions) rememberRecordVersions(Object.entries(versions).map(([id, updatedAt]) => ({ id, updated_at: updatedAt })));
@@ -1075,11 +917,7 @@ const WorkerApp = () => {
             let breakSaveFailed = false;
             try {
                 if (!breakSaved) throw new Error('休憩設定が保存されませんでした');
-                writeCache(`worker-break-settings-${loggedInWorker.id}-${targetDate}`, { break_durations: effectiveBreakDurations });
-                if (isStillSubmitTarget()) {
-                    setDailyBreakSettings({ workerName: loggedInWorker.name, date: targetDate, durations: effectiveBreakDurations });
-                    setBreakSettingsLoadFailed(false);
-                }
+                applySavedBreakSettings(targetDate, effectiveBreakDurations, isStillSubmitTarget());
             } catch (e) {
                 console.error('Break settings save error:', e);
                 breakSaveFailed = true;
@@ -1110,7 +948,7 @@ const WorkerApp = () => {
             refreshDailyRecordCaches(loggedInWorker.id, targetDate, touchedProjectIds, refreshedDailyRecords);
 
             // 送信は成功しているので、下書きの掃除に失敗しても送信自体はエラーにしない。
-            setDraftQueue(removeDraft(selectedProjectId, selectedDate, loggedInWorker.name, loggedInWorker.id).queue);
+            deleteDraft(selectedProjectId, selectedDate, loggedInWorker.name, loggedInWorker.id);
             if (isStillSubmitTarget()) {
                 // 承認申請や休憩設定の保存に失敗したときは「未送信」のままにして、もう一度送れるようにする
                 // （下書きは自動保存が送信後の内容で作り直す）
@@ -1132,7 +970,7 @@ const WorkerApp = () => {
         } catch (error) {
             console.error('Submit error:', error);
             if (isNetworkSaveError(error, navigator.onLine)) {
-                const { entry, saved } = upsertDraft({
+                const saved = saveDraft({
                     workerName: loggedInWorker.name,
                     workerId: loggedInWorker.id,
                     selectedProjectId,
@@ -1144,7 +982,6 @@ const WorkerApp = () => {
                     overtimeReason,
                     departureTime: departureInput,
                 });
-                setDraftQueue(prev => upsertIntoQueue(prev, entry));
                 if (saved) {
                     showToast('通信エラーが発生したため、未送信の下書きとして保存しました。', 'warning');
                 } else {
