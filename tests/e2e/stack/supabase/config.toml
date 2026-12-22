@@ -1,0 +1,55 @@
+# E2E テスト専用のローカル Supabase（docs/e2e.md）。本番やふだんの開発の設定（supabase/config.toml）とは別物。
+# 使うのは DB・ログイン・API だけ。ほかのサービスは scripts/e2e-stack.mjs で外している
+project_id = "cost-app-e2e"
+
+[api]
+enabled = true
+port = 55421
+schemas = ["public"]
+extra_search_path = ["public", "extensions"]
+# 本番（supabase/config.toml）と同じ取得上限
+max_rows = 1000
+
+[db]
+port = 55422
+shadow_port = 55420
+major_version = 17
+
+[db.migrations]
+enabled = true
+
+[db.seed]
+enabled = false
+
+[realtime]
+enabled = false
+
+[studio]
+enabled = false
+
+[inbucket]
+enabled = false
+
+[storage]
+enabled = false
+
+[edge_runtime]
+enabled = false
+
+[analytics]
+enabled = false
+
+[auth]
+enabled = true
+site_url = "http://127.0.0.1:5183"
+enable_signup = false
+minimum_password_length = 8
+
+[auth.email]
+# false にするとログインまで止まる。新規登録は上の [auth] enable_signup で止めている
+enable_signup = true
+enable_confirmations = false
+
+[auth.rate_limit]
+sign_in_sign_ups = 1000
+token_refresh = 1000

@@ -49,3 +49,8 @@ blob-report/
 test_orient.xlsx
 test_orient_unzipped/
 
+
+# E2E テスト用のローカル Supabase（scripts/e2e-stack.mjs が作る）
+tests/e2e/stack/supabase/migrations/
+tests/e2e/stack/supabase/.temp/
+tests/e2e/stack/supabase/.branches/

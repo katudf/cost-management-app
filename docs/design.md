@@ -765,7 +765,7 @@ if (project.status === PROJECT_STATUS.IN_PROGRESS) { ... }
 | コマンド | 内容 |
 |---------|------|
 | `npm test` | Vitest によるユニットテスト（`src/**/*.test.{js,jsx,ts}`。大半は `.test.js`） |
-| `npm run test:e2e` | Playwright による E2E テスト |
+| `npm run test:e2e` | Playwright による E2E テスト。手元の PC の Supabase にログインして、日報の送信・承認などを通しで確かめる（[`e2e.md`](e2e.md)） |
 
 ビジネスロジック（工数計算・日付処理・原価集計）は `src/utils/` に置いてテスト可能な形を保つ。
 
