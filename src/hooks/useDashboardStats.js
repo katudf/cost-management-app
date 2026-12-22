@@ -1,5 +1,5 @@
 import { useState, useMemo } from 'react';
-import { calculateProjectsSummary, calcPredictedProfitLoss, calcSubcontractorCost } from '../utils/projectUtils';
+import { calculateProjectsSummary, calcPredictedProfitLoss, calcSubcontractorCost, effectiveProgress, isCompletedWithoutCosts, isUnreportedItem } from '../utils/projectUtils';
 import { calculateNinku, calculateNinkuExact, roundNinku, getSeasonConfig } from '../utils/workTimeUtils';
 
 export function useDashboardStats({ projects, activeProject, hourlyWage }) {
@@ -42,7 +42,11 @@ export function useDashboardStats({ projects, activeProject, hourlyWage }) {
             // 丸める前の値で足し、表示用の値だけ最後に丸める（1件ずつ丸めると合計がずれる）
             const actualNinkuExact = taskRecords.reduce((sum, r) => sum + calculateNinkuExact(Number(r.hours) || 0, r.date), 0);
             const actualNinku = roundNinku(actualNinkuExact);
-            const progress = activeProject.progressData[m.id] || 0;
+            const progress = effectiveProgress(activeProject.status, activeProject.progressData[m.id]);
+            if (isUnreportedItem(activeProject.status, actual)) {
+                // 完了した現場の日報の無い工種。比べる実績が無いので、工数差異・損益・状況は出さない
+                return { ...m, actual, actualNinku, actualNinkuExact, progress, variance: null, predictedProfitLoss: null, status: 'unreported' };
+            }
             const consumptionRate = m.target > 0 ? (actual / m.target) * 100 : 0;
             const variance = progress - consumptionRate;
 
@@ -65,17 +69,23 @@ export function useDashboardStats({ projects, activeProject, hourlyWage }) {
         const totalActualNinku = roundNinku(items.reduce((sum, i) => sum + i.actualNinkuExact, 0) + travelNinkuExact);
         // 目標(target)は見積/計画上の合計時間であり日付を持たないため、季節デフォルト(getSeasonConfig(null))で換算する
         const totalTargetNinku = calculateNinku(totalTarget, null);
-        const totalPredictedProfitLoss = items.reduce((sum, i) => sum + i.predictedProfitLoss, 0);
+        const totalPredictedProfitLoss = items.reduce((sum, i) => sum + (i.predictedProfitLoss ?? 0), 0);
         const subcontractorCost = calcSubcontractorCost(activeProject.subcontractors, activeProject.subcontractContracts);
+
+        // 明細を読み込めていない間と、完了した現場で損益に入れるものが何も無いときは「未集計」（null）にする
+        const isDetailMissing = activeProject._isLoaded === false;
+        const isUnknown = isDetailMissing
+            || isCompletedWithoutCosts(activeProject.status, items, subcontractorCost, travelHours);
 
         return {
             items,
+            isDetailMissing,
             travel,
             totalActual,
             totalTarget,
             totalActualNinku,
             totalTargetNinku,
-            totalPredictedProfitLoss: totalPredictedProfitLoss - subcontractorCost - travelCost,
+            totalPredictedProfitLoss: isUnknown ? null : totalPredictedProfitLoss - subcontractorCost - travelCost,
             subcontractorCost
         };
     }, [activeProject, hourlyWage]);

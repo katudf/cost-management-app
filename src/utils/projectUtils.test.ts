@@ -194,7 +194,7 @@ describe('calculateProjectsSummary', () => {
         expect(calculateProjectsSummary(projects, 3500)[0].overallProgress).toBe(100);
     });
 
-    it('完了済みでも工種があれば実際の進捗を使う', () => {
+    it('完了済みなら、入力した進捗にかかわらず100%とみなす（2026-12-22 決定）', () => {
         const projects = [{
             id: 1,
             status: PROJECT_STATUS.COMPLETED,
@@ -203,7 +203,7 @@ describe('calculateProjectsSummary', () => {
             progressData: { 10: 80 },
             subcontractors: [],
         }];
-        expect(calculateProjectsSummary(projects, 3500)[0].overallProgress).toBe(80);
+        expect(calculateProjectsSummary(projects, 3500)[0].overallProgress).toBe(100);
     });
 
     it('masterData/records/progressData が未定義でも落ちない', () => {

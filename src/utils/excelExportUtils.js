@@ -75,9 +75,9 @@ export const exportToExcel = (activeProject, summaryData) => {
             item.target,
             item.actual,
             item.progress,
-            item.variance.toFixed(1),
-            item.predictedProfitLoss.toLocaleString() + '円',
-            item.status === 'danger' ? '要注意' : item.status === 'warning' ? '警告' : '順調'
+            item.variance == null ? '-' : item.variance.toFixed(1),
+            item.predictedProfitLoss == null ? '-' : item.predictedProfitLoss.toLocaleString() + '円',
+            item.status === 'unreported' ? '日報なし' : item.status === 'danger' ? '要注意' : item.status === 'warning' ? '警告' : '順調'
         ]);
     });
     // 遠方の現場への移動（早出）。目標は無く、実績と労務費だけ（工種には割り振らない）
@@ -99,7 +99,7 @@ export const exportToExcel = (activeProject, summaryData) => {
         summaryData.totalActual,
         "-",
         "-",
-        summaryData.totalPredictedProfitLoss.toLocaleString() + '円',
+        summaryData.totalPredictedProfitLoss == null ? '未集計' : summaryData.totalPredictedProfitLoss.toLocaleString() + '円',
         "-"
     ]);
 

@@ -49,7 +49,7 @@ describe('calculateProjectsSummary', () => {
     id: 1, status: '完了', _isLoaded: true,
     masterData: [{ id: 10, target: 100 }, { id: 11, target: 50 }],
     records: [{ taskId: 10, hours: 40.5 }, { taskId: 10, hours: 30 }, { taskId: 11, hours: 60 }, { taskId: 99, hours: 5 }],
-    progressData: { 10: 100, 11: 80 },
+    progressData: { 10: 100, 11: 80 },  // 完了なので 11 も 100% とみなす
     departures: [{ travel_hours: 1.5 }],
     subcontractors: [{ worker_count: 2, unit_price: 20000 }],
     subcontractContracts: [{ type: '請負', contract_amount: 50000 }],
@@ -66,7 +66,41 @@ describe('calculateProjectsSummary', () => {
     for (const key of ['totalActual', 'totalTarget', 'overallProgress', 'predictedProfitLoss']) {
       expect(b[key], key).toBeCloseTo(a[key], 6);
     }
-    expect(b.predictedProfitLoss).toBeCloseTo((29.5 + (50 - 75)) * 3500 - 90000 - 5250, 6);
+    expect(b.predictedProfitLoss).toBeCloseTo((29.5 + (50 - 60)) * 3500 - 90000 - 5250, 6);
+  });
+
+  it('完了した現場は進捗が 0% のままでも 100% とみなし、目標 − 実績 で損益を出す', () => {
+    const done = { ...detail, progressData: {}, departures: [], subcontractors: [], subcontractContracts: [] };
+    const [a, b] = calculateProjectsSummary([done, { ...done, status: '施工中' }], 1000);
+    expect(a).toMatchObject({ overallProgress: 100, predictedProfitLoss: (29.5 - 10) * 1000 });
+    expect(b).toMatchObject({ overallProgress: 0, predictedProfitLoss: 0 });
+  });
+
+  it('完了した現場に日報も協力業者費も無ければ、進捗が入っていても「未集計」（目標がまるごと黒字に見えないように）', () => {
+    const empty = { ...detail, records: [], departures: [], subcontractors: [], subcontractContracts: [] };
+    const [a, b, c] = calculateProjectsSummary([
+      empty,
+      { ...unloaded, costSummary: { items: [{ target: 100, actual: 0, progress: 100 }], subcontractorCost: 0, travelHours: 0 } },
+      { ...empty, subcontractors: [{ worker_count: 2, unit_price: 20000 }] },
+    ], 1000);
+    expect(a).toMatchObject({ predictedProfitLoss: null, overallProgress: 100 });
+    expect(b).toMatchObject({ predictedProfitLoss: null, overallProgress: 100 });
+    expect(c.predictedProfitLoss).toBe(-40000); // 協力業者費だけがある現場は、その費用だけを出す（目標は黒字に入れない）
+  });
+
+  it('完了した現場では、日報の無い工種の目標を黒字に入れない', () => {
+    const partial = { ...detail, records: [{ taskId: 10, hours: 90 }], departures: [], subcontractors: [], subcontractContracts: [] };
+    const [p] = calculateProjectsSummary([partial], 1000);
+    expect(p).toMatchObject({ predictedProfitLoss: 10 * 1000, overallProgress: 100, totalTarget: 150 });
+  });
+
+  it('移動（早出）の労務費だけがある完了現場は、未集計にせず費用を出す', () => {
+    const [a, b] = calculateProjectsSummary([
+      { ...detail, records: [], subcontractors: [], subcontractContracts: [] },
+      { ...unloaded, costSummary: { items: [], subcontractorCost: 0, travelHours: 1.5 } },
+    ], 1000);
+    expect(a.predictedProfitLoss).toBe(-1500);
+    expect(b.predictedProfitLoss).toBe(-1500);
   });
 
   it('工種も原価も無い現場の集計は「未集計」のまま。完了なら進捗は100%', () => {
