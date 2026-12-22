@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { MessageSquare, Save, Send, CheckCircle2, AlertTriangle } from 'lucide-react';
 import { useToast } from '../../../components/Toast';
 import { useConfirm } from '../../../components/ConfirmProvider';
+import { useUnsavedGuard } from '../../../hooks/useUnsavedGuard';
 import {
     fetchLineWorksEnabled,
     saveLineWorksEnabled,
@@ -81,11 +82,13 @@ const LineWorksSettings = () => {
         }
     };
 
+    const changedWorkers = workers.filter(w => (draftIds[w.id] ?? '').trim() !== (w.lineworks_user_id || ''));
+    const changedStaff = staff.filter(s => (draftStaffIds[s.id] ?? '').trim() !== (s.lineworks_user_id || ''));
+    useUnsavedGuard({ label: 'LINE WORKS ID', isDirty: changedWorkers.length + changedStaff.length > 0, isSaving: savingIds || savingStaffIds });
+
     // 変更のあった作業員だけをまとめて保存する
     const handleSaveIds = async () => {
-        const changed = workers.filter(
-            w => (draftIds[w.id] ?? '').trim() !== (w.lineworks_user_id || '')
-        );
+        const changed = changedWorkers;
         if (changed.length === 0) {
             showToast('変更はありません', 'info');
             return;
@@ -114,9 +117,7 @@ const LineWorksSettings = () => {
 
     // 変更のあった担当者だけをまとめて保存する
     const handleSaveStaffIds = async () => {
-        const changed = staff.filter(
-            s => (draftStaffIds[s.id] ?? '').trim() !== (s.lineworks_user_id || '')
-        );
+        const changed = changedStaff;
         if (changed.length === 0) {
             showToast('変更はありません', 'info');
             return;

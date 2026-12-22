@@ -1,5 +1,6 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useId, useRef } from 'react';
 import { AlertTriangle, HelpCircle, X } from 'lucide-react';
+import Modal from './Modal';
 
 const VARIANTS = {
     danger: {
@@ -14,6 +15,9 @@ const VARIANTS = {
     },
 };
 
+/**
+ * 確認のダイアログ。危険な操作（danger）では、Enter の押しすぎで実行されないよう「キャンセル」を選んだ状態で開く。
+ */
 const ConfirmModal = ({
     isOpen,
     onClose,
@@ -25,99 +29,58 @@ const ConfirmModal = ({
     variant = 'danger',
 }) => {
     const confirmBtnRef = useRef(null);
-    const dialogRef = useRef(null);
-
-    // Escapeキーで閉じる
-    useEffect(() => {
-        if (!isOpen) return;
-        const handleKeyDown = (e) => {
-            if (e.key === 'Escape') {
-                e.preventDefault();
-                onClose?.();
-            }
-        };
-        window.addEventListener('keydown', handleKeyDown);
-        return () => window.removeEventListener('keydown', handleKeyDown);
-    }, [isOpen, onClose]);
-
-    // 開いたら確定ボタンへフォーカス
-    useEffect(() => {
-        if (isOpen) confirmBtnRef.current?.focus();
-    }, [isOpen]);
+    const cancelBtnRef = useRef(null);
+    const titleId = useId();
+    const messageId = useId();
 
     if (!isOpen) return null;
 
     const { Icon, iconWrap, confirmBtn } = VARIANTS[variant] || VARIANTS.danger;
 
-    // Tabキーをモーダル内に閉じ込める（簡易フォーカストラップ）
-    const handleTrapKeyDown = (e) => {
-        if (e.key !== 'Tab') return;
-        const focusable = dialogRef.current?.querySelectorAll(
-            'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])'
-        );
-        if (!focusable || focusable.length === 0) return;
-        const first = focusable[0];
-        const last = focusable[focusable.length - 1];
-        if (e.shiftKey && document.activeElement === first) {
-            e.preventDefault();
-            last.focus();
-        } else if (!e.shiftKey && document.activeElement === last) {
-            e.preventDefault();
-            first.focus();
-        }
-    };
-
     return (
-        <div
-            className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-in fade-in duration-200"
-            onClick={onClose}
+        <Modal
+            onClose={onClose}
+            labelledBy={titleId}
+            describedBy={messageId}
+            initialFocusRef={variant === 'primary' ? confirmBtnRef : cancelBtnRef}
+            className="bg-white rounded-2xl shadow-2xl max-w-md w-full overflow-hidden animate-in zoom-in-95 duration-200"
         >
-            <div
-                ref={dialogRef}
-                role="dialog"
-                aria-modal="true"
-                aria-labelledby="confirm-modal-title"
-                aria-describedby="confirm-modal-message"
-                onClick={(e) => e.stopPropagation()}
-                onKeyDown={handleTrapKeyDown}
-                className="bg-white rounded-2xl shadow-2xl max-w-md w-full overflow-hidden animate-in zoom-in-95 duration-200"
-            >
-                <div className="p-6">
-                    <div className="flex items-center justify-between mb-4">
-                        <div className={`w-12 h-12 rounded-full flex items-center justify-center ${iconWrap}`}>
-                            <Icon size={24} />
-                        </div>
-                        <button
-                            onClick={onClose}
-                            aria-label="閉じる"
-                            title="閉じる"
-                            className="p-2 hover:bg-slate-100 rounded-full transition-colors text-slate-400"
-                        >
-                            <X size={20} />
-                        </button>
+            <div className="p-6">
+                <div className="flex items-center justify-between mb-4">
+                    <div className={`w-12 h-12 rounded-full flex items-center justify-center ${iconWrap}`}>
+                        <Icon size={24} />
                     </div>
-
-                    <h3 id="confirm-modal-title" className="text-xl font-bold text-slate-900 mb-2">{title}</h3>
-                    <p id="confirm-modal-message" className="text-slate-600 leading-relaxed whitespace-pre-line">{message}</p>
-                </div>
-
-                <div className="bg-slate-50 p-6 flex gap-3 justify-end border-t border-slate-100">
                     <button
                         onClick={onClose}
-                        className="px-6 py-2.5 rounded-xl font-bold text-slate-600 hover:bg-slate-200 transition-all border border-slate-200 active:scale-95"
+                        aria-label="閉じる"
+                        title="閉じる"
+                        className="p-2 hover:bg-slate-100 rounded-full transition-colors text-slate-400"
                     >
-                        {cancelText}
-                    </button>
-                    <button
-                        ref={confirmBtnRef}
-                        onClick={onConfirm}
-                        className={`px-6 py-2.5 rounded-xl font-bold text-white shadow-lg transition-all active:scale-95 ${confirmBtn}`}
-                    >
-                        {confirmText}
+                        <X size={20} />
                     </button>
                 </div>
+
+                <h3 id={titleId} className="text-xl font-bold text-slate-900 mb-2">{title}</h3>
+                <p id={messageId} className="text-slate-600 leading-relaxed whitespace-pre-line">{message}</p>
             </div>
-        </div>
+
+            <div className="bg-slate-50 p-6 flex gap-3 justify-end border-t border-slate-100">
+                <button
+                    ref={cancelBtnRef}
+                    onClick={onClose}
+                    className="px-6 py-2.5 rounded-xl font-bold text-slate-600 hover:bg-slate-200 transition-all border border-slate-200 active:scale-95"
+                >
+                    {cancelText}
+                </button>
+                <button
+                    ref={confirmBtnRef}
+                    onClick={onConfirm}
+                    className={`px-6 py-2.5 rounded-xl font-bold text-white shadow-lg transition-all active:scale-95 ${confirmBtn}`}
+                >
+                    {confirmText}
+                </button>
+            </div>
+        </Modal>
     );
 };
 

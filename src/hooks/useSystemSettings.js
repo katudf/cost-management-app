@@ -136,7 +136,13 @@ export function useSystemSettings({ hourlyWage, onHourlyWageSaved }) {
         }
     }, [localWage, hourlyWage, validDays, initialValidDays, onHourlyWageSaved]);
 
-    return { localWage, setLocalWage, validDays, setValidDays, isSaving, isDirty, save };
+    /** 編集中の値を、確定済みの値に戻す */
+    const reset = useCallback(() => {
+        setLocalWage(hourlyWage);
+        setValidDays(initialValidDays);
+    }, [hourlyWage, initialValidDays]);
+
+    return { localWage, setLocalWage, validDays, setValidDays, isSaving, isDirty, save, reset };
 }
 
 /**
@@ -189,6 +195,7 @@ const EMPTY_COMPANY_INFO = {
  */
 export function useCompanyInfoSettings() {
     const [companyInfo, setCompanyInfo] = useState(EMPTY_COMPANY_INFO);
+    const [savedInfo, setSavedInfo] = useState(EMPTY_COMPANY_INFO); // 確定済みの値（未保存の判定用）
     const [isLoaded, setIsLoaded] = useState(false);
     const [loadFailed, setLoadFailed] = useState(false);
     const [isSaving, setIsSaving] = useState(false);
@@ -200,7 +207,7 @@ export function useCompanyInfoSettings() {
                 const data = await fetchSystemSettings(COMPANY_ALL_FIELDS);
                 if (cancelled) return;
                 if (data) {
-                    setCompanyInfo({
+                    const loadedInfo = {
                         company_name: data.company_name || '',
                         company_zip: data.company_zip || '',
                         company_address: data.company_address || '',
@@ -208,7 +215,9 @@ export function useCompanyInfoSettings() {
                         company_fax: data.company_fax || '',
                         stamp_company_url: data.stamp_company_url || '',
                         stamp_representative_url: data.stamp_representative_url || '',
-                    });
+                    };
+                    setCompanyInfo(loadedInfo);
+                    setSavedInfo(loadedInfo);
                 }
                 setIsLoaded(true);
             } catch (e) {
@@ -229,12 +238,15 @@ export function useCompanyInfoSettings() {
         setIsSaving(true);
         try {
             await updateSystemSettings(companyInfo);
+            setSavedInfo(companyInfo);
         } finally {
             setIsSaving(false);
         }
     }, [companyInfo, loadFailed]);
 
-    return { companyInfo, setCompanyInfo, isLoaded, loadFailed, isSaving, save };
+    const isDirty = Object.keys(savedInfo).some(key => companyInfo[key] !== savedInfo[key]);
+
+    return { companyInfo, setCompanyInfo, isLoaded, loadFailed, isSaving, isDirty, save };
 }
 
 /**

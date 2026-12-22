@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { BellRing, Save, RefreshCw, AlertTriangle } from 'lucide-react';
 import { useToast } from '../../../components/Toast';
+import { useUnsavedGuard } from '../../../hooks/useUnsavedGuard';
 import {
     APPROVAL_NOTIFY_KEYS,
     fetchApprovalNotifySettings,
@@ -120,6 +121,7 @@ const LineWorksApprovalNotifications = ({ enabled, workers, staff }) => {
     };
 
     const urlsChanged = urls.worker.trim() !== savedUrls.worker || urls.admin.trim() !== savedUrls.admin;
+    useUnsavedGuard({ label: '通知に入れる URL', isDirty: urlsChanged, isSaving: savingUrls });
     const invalidUrl = [urls.worker, urls.admin].some(u => u.trim() && !/^https?:\/\//.test(u.trim()));
 
     const handleSaveUrls = async () => {

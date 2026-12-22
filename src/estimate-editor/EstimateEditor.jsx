@@ -22,6 +22,7 @@ import EstimateDocument, { downloadEstimatePDF } from '../EstimatePDF';
 import { useToast } from '../components/Toast';
 import { useConfirm } from '../components/ConfirmProvider';
 import { useAuth } from '../hooks/useAuth';
+import { useConfirmLeave, useUnsavedGuard } from '../hooks/useUnsavedGuard';
 import {
   fetchEstimateById,
   updateEstimate,
@@ -292,7 +293,6 @@ const EstimateEditor = ({ estimateId: documentId, onBack, onSaved, onStatusChang
   const savedUpdatedAtRef = useRef(null);
   // 前回分を判断した後に提案する、もう1つの退避（前回の画面で帯を出したまま編集した分）があるか
   const leftoverDraftRef = useRef(false);
-  const [showLeaveConfirm, setShowLeaveConfirm] = useState(false);
 
   // 自動退避（localStorage）からの復元プロンプト
   const [pendingDraft, setPendingDraft] = useState(null); // { header, sheets, items, savedAt } | null
@@ -583,21 +583,25 @@ const EstimateEditor = ({ estimateId: documentId, onBack, onSaved, onStatusChang
     if (!isDirty.current) return;
 
     const timer = setTimeout(() => {
+      if (!isDirty.current) return; // 待っている間に保存・破棄された
       saveEstimateDraft(estimateId, { header, sheets, items });
       setLastDraftSavedAt(Date.now());
     }, 1500);
     return () => clearTimeout(timer);
   }, [header, sheets, items, estimateId, isLocked, saving]);
 
-  useEffect(() => {
-    const handleBeforeUnload = (e) => {
-      if (!isDirty.current) return;
-      e.preventDefault();
-      e.returnValue = '';
-    };
-    window.addEventListener('beforeunload', handleBeforeUnload);
-    return () => window.removeEventListener('beforeunload', handleBeforeUnload);
-  }, []);
+  // 一覧へ戻る・ほかのタブへ移る・ブラウザを閉じるときに、保存していない変更があれば確かめる
+  const confirmLeave = useConfirmLeave();
+  useUnsavedGuard({
+    label: '見積',
+    isDirty: () => !isLocked && isDirty.current,
+    isSaving: saving,
+    onDiscard: () => {
+      isDirty.current = false;
+      // 破棄を選んだので、自動退避した入力途中のデータも消す（次に開いたとき復元を聞かない）
+      clearEstimateDraft(estimateId);
+    },
+  });
 
   // ============================================================
   // ヘッダー入力ハンドラ
@@ -2127,7 +2131,7 @@ const EstimateEditor = ({ estimateId: documentId, onBack, onSaved, onStatusChang
       <div className="bg-white border-b border-slate-200 px-4 py-2.5 flex items-center gap-3 shrink-0 flex-wrap">
         <button
           disabled={saving}
-          onClick={() => (!isLocked && isDirty.current) ? setShowLeaveConfirm(true) : onBack()}
+          onClick={async () => { if (await confirmLeave()) onBack(); }}
           aria-label="一覧に戻る"
           title="一覧に戻る"
           className="p-2 rounded-lg hover:bg-slate-100 text-slate-500 transition"
@@ -2521,23 +2525,6 @@ const EstimateEditor = ({ estimateId: documentId, onBack, onSaved, onStatusChang
           </div>
         </div>
       )}
-
-      {/* 未保存変更の離脱確認モーダル */}
-      <ConfirmModal
-        isOpen={showLeaveConfirm}
-        onClose={() => setShowLeaveConfirm(false)}
-        onConfirm={() => {
-          setShowLeaveConfirm(false);
-          isDirty.current = false;
-          // 破棄を選んだので、自動退避した入力途中のデータも消す（次に開いたとき復元を聞かない）
-          clearEstimateDraft(estimateId);
-          onBack();
-        }}
-        title="変更を破棄しますか？"
-        message="保存されていない変更があります。一覧に戻ると変更内容が失われます。"
-        confirmText="破棄して戻る"
-        cancelText="編集を続ける"
-      />
 
       {/* 帯の［復元する］を編集の後に押したときの確認 */}
       <ConfirmModal

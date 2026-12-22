@@ -3,6 +3,7 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 import { AuthProvider } from './hooks/useAuth';
 import { ToastProvider } from './components/Toast';
 import { ConfirmProvider } from './components/ConfirmProvider';
+import { UnsavedGuardProvider } from './hooks/useUnsavedGuard';
 import { lazyWithReload } from './utils/chunkLoad';
 
 // 4つの画面は別々のチャンクにし、開いた画面の分だけを読み込む（docs/roadmap.md P1-1）
@@ -21,11 +22,13 @@ const AppLoading = () => (
 const Shell = ({ toastPosition = 'bottom-right', children }) => (
     <ToastProvider position={toastPosition}>
         <ConfirmProvider>
-            <ErrorBoundary>
-                <AuthProvider>
-                    <Suspense fallback={<AppLoading />}>{children}</Suspense>
-                </AuthProvider>
-            </ErrorBoundary>
+            <UnsavedGuardProvider>
+                <ErrorBoundary>
+                    <AuthProvider>
+                        <Suspense fallback={<AppLoading />}>{children}</Suspense>
+                    </AuthProvider>
+                </ErrorBoundary>
+            </UnsavedGuardProvider>
         </ConfirmProvider>
     </ToastProvider>
 );
