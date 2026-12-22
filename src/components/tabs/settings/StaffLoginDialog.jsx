@@ -1,6 +1,7 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import { KeyRound, X, Loader2, Eye, EyeOff, AlertTriangle, User } from 'lucide-react';
 import { useToast } from '../../Toast';
+import Modal from '../../Modal';
 import { STAFF_ROLE } from '../../../utils/constants';
 import { isValidLoginId, normalizeLoginId, LOGIN_PASSWORD_MIN_LENGTH } from '../../../utils/loginId';
 
@@ -33,15 +34,6 @@ const StaffLoginDialog = ({ mode, staff, onClose, onSubmit, initialLoginId = '' 
     const [passwordConfirm, setPasswordConfirm] = useState('');
     const [showPassword, setShowPassword] = useState(false);
     const [isSubmitting, setIsSubmitting] = useState(false);
-
-    useEffect(() => {
-        if (!config) return undefined;
-        const handleKeyDown = (e) => {
-            if (e.key === 'Escape' && !isSubmitting) onClose();
-        };
-        window.addEventListener('keydown', handleKeyDown);
-        return () => window.removeEventListener('keydown', handleKeyDown);
-    }, [config, isSubmitting, onClose]);
 
     if (!config || !staff) return null;
 
@@ -92,18 +84,13 @@ const StaffLoginDialog = ({ mode, staff, onClose, onSubmit, initialLoginId = '' 
     const isSharedAccount = SHARED_ROLES.includes(staff.role);
 
     return (
-        <div
-            className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm"
-            onClick={() => { if (!isSubmitting) onClose(); }}
+        <Modal
+            labelledBy="staff-login-dialog-title"
+            onClose={isSubmitting ? undefined : onClose}
+            overlayClassName="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm"
+            className="bg-white rounded-2xl shadow-2xl max-w-md w-full overflow-hidden"
         >
-            <form
-                role="dialog"
-                aria-modal="true"
-                aria-labelledby="staff-login-dialog-title"
-                onClick={(e) => e.stopPropagation()}
-                onSubmit={handleSubmit}
-                className="bg-white rounded-2xl shadow-2xl max-w-md w-full overflow-hidden"
-            >
+            <form onSubmit={handleSubmit}>
                 <div className="p-6 space-y-4">
                     <div className="flex items-center justify-between">
                         <h3 id="staff-login-dialog-title" className="text-lg font-bold text-slate-900 flex items-center gap-2">
@@ -229,7 +216,7 @@ const StaffLoginDialog = ({ mode, staff, onClose, onSubmit, initialLoginId = '' 
                     </button>
                 </div>
             </form>
-        </div>
+        </Modal>
     );
 };
 

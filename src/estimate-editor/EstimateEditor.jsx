@@ -18,6 +18,7 @@ import EstimatePdfFrame from '../components/EstimatePdfFrame';
 import { estimatePdfFileName } from '../utils/estimatePdfDelivery';
 import { BlobProvider } from '@react-pdf/renderer';
 import ConfirmModal from '../components/ConfirmModal';
+import SaveStatus from '../components/SaveStatus';
 import EstimateDocument, { downloadEstimatePDF } from '../EstimatePDF';
 import { useToast } from '../components/Toast';
 import { useConfirm } from '../components/ConfirmProvider';
@@ -280,6 +281,12 @@ const EstimateEditor = ({ estimateId: documentId, onBack, onSaved, onStatusChang
 
   // 未保存変更の追跡
   const isDirty = useRef(false);
+  const [hasUnsaved, setHasUnsaved] = useState(false); // 画面の表示用。判定には、描画を待たない isDirty を使う
+  const [savedAt, setSavedAt] = useState(null);
+  const setDirty = (value) => {
+    isDirty.current = value;
+    setHasUnsaved(value);
+  };
   const isInitialized = useRef(false);
   // 初期化直後、dirty追跡effectが1回だけ「読み込み結果の反映」を検知してしまう
   // （setHeader/setSheets/setItems による初期値セットが header/sheets/items の変化として
@@ -570,7 +577,7 @@ const EstimateEditor = ({ estimateId: documentId, onBack, onSaved, onStatusChang
     // サーバーで確定した鑑の値（ステータス・承認の記録等）を反映しただけなら未保存の変更ではない。
     // 同じ描画で利用者が鑑・シート・明細を変えていれば、鑑かシート・明細の参照が変わるので未保存になる
     if (header === serverHeaderRef.current && sheets === prev.sheets && items === prev.items) return;
-    isDirty.current = true;
+    setDirty(true);
   }, [header, sheets, items, isLocked]);
 
   // 入力内容を localStorage へ自動退避（debounce 1.5秒）。
@@ -597,7 +604,7 @@ const EstimateEditor = ({ estimateId: documentId, onBack, onSaved, onStatusChang
     isDirty: () => !isLocked && isDirty.current,
     isSaving: saving,
     onDiscard: () => {
-      isDirty.current = false;
+      setDirty(false);
       // 破棄を選んだので、自動退避した入力途中のデータも消す（次に開いたとき復元を聞かない）
       clearEstimateDraft(estimateId);
     },
@@ -2022,7 +2029,8 @@ const EstimateEditor = ({ estimateId: documentId, onBack, onSaved, onStatusChang
       setSheets(savedSheets);
       setItems(savedItems);
       setOriginalStatus(saved.status);
-      isDirty.current = false;
+      setDirty(false);
+      setSavedAt(new Date());
       skipNextDirtyCheck.current = true;
       clearEstimateDraft(estimateId);
       clearEstimateDraft(saved.id);
@@ -2068,7 +2076,7 @@ const EstimateEditor = ({ estimateId: documentId, onBack, onSaved, onStatusChang
       setSheets(pendingDraft.sheets);
       // 旧スキーマの退避データには _uid が無い場合があるため補完する
       setItems((pendingDraft.items || []).map(it => it._uid ? it : { ...it, _uid: newUid() }));
-      isDirty.current = true;
+      setDirty(true);
       history.clear();
     }
     finishPendingDraft();
@@ -2112,7 +2120,7 @@ const EstimateEditor = ({ estimateId: documentId, onBack, onSaved, onStatusChang
         items: (snapshot.items || []).map(it => it._uid ? it : { ...it, _uid: newUid() }),
       }));
       notifyWithUndo(entry, '直前の保存内容に戻しました');
-      isDirty.current = true;
+      setDirty(true);
     }
     setShowRestoreLastSaved(false);
   };
@@ -2152,6 +2160,7 @@ const EstimateEditor = ({ estimateId: documentId, onBack, onSaved, onStatusChang
             <Lock size={12} /> 編集ロック中
           </span>
         )}
+        {!isLocked && <SaveStatus isSaving={saving} isDirty={hasUnsaved} savedAt={savedAt} />}
         {!isLocked && formatDraftAge(lastDraftSavedAt) && (
           <span
             className="flex items-center gap-1 text-xs text-slate-400"

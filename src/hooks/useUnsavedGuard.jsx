@@ -73,5 +73,20 @@ export const useUnsavedGuard = ({ label, isDirty, isSaving = false, onDiscard })
     useEffect(() => register?.(guardRef), [register]);
 };
 
+/**
+ * 入力のあるダイアログを閉じてよいかを確かめる関数。書きかけでなければ、何も聞かずに true。
+ * `const requestClose = async () => { if (await confirmDiscard(isDirty)) onClose(); };`
+ */
+export const useDiscardConfirm = () => {
+    const { confirm } = useConfirm();
+    return useCallback(async (isDirty) => !isDirty || confirm({
+        title: '入力を破棄しますか？',
+        message: '保存していない入力があります。閉じると失われます。',
+        confirmText: '破棄して閉じる',
+        cancelText: '入力を続ける',
+        variant: 'danger',
+    }), [confirm]);
+};
+
 /** 画面を移動してよいかを確かめる関数。保存していない入力が無ければ、何も聞かずに true */
 export const useConfirmLeave = () => useContext(UnsavedGuardContext)?.confirmLeave ?? ALLOW;

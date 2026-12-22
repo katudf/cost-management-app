@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { MessageSquare, Save, Send, CheckCircle2, AlertTriangle } from 'lucide-react';
+import { MessageSquare, Save, Send, AlertTriangle } from 'lucide-react';
+import SaveStatus from '../../SaveStatus';
 import { useToast } from '../../../components/Toast';
 import { useConfirm } from '../../../components/ConfirmProvider';
 import { useUnsavedGuard } from '../../../hooks/useUnsavedGuard';
@@ -24,7 +25,8 @@ const LineWorksSettings = () => {
     const [draftIds, setDraftIds] = useState({});
     const [loaded, setLoaded] = useState(false);
     const [savingIds, setSavingIds] = useState(false);
-    const [saveSuccess, setSaveSuccess] = useState(false);
+    const [savedAt, setSavedAt] = useState(null);
+    const [staffSavedAt, setStaffSavedAt] = useState(null);
     const [message, setMessage] = useState('');
     const [sending, setSending] = useState(false);
     // 担当者（事務・管理者）の LINE WORKS ID。見積の通知の宛先
@@ -104,8 +106,7 @@ const LineWorksSettings = () => {
                     ? { ...w, lineworks_user_id: (draftIds[w.id] ?? '').trim() || null }
                     : w
             )));
-            setSaveSuccess(true);
-            setTimeout(() => setSaveSuccess(false), 3000);
+            setSavedAt(new Date());
             showToast(`${changed.length}件の LINE WORKS ID を保存しました`, 'success');
         } catch (e) {
             console.error('LINE WORKS ID保存エラー:', e);
@@ -133,6 +134,7 @@ const LineWorksSettings = () => {
                     ? { ...s, lineworks_user_id: (draftStaffIds[s.id] ?? '').trim() || null }
                     : s
             )));
+            setStaffSavedAt(new Date());
             showToast(`${changed.length}件の担当者の LINE WORKS ID を保存しました`, 'success');
         } catch (e) {
             console.error('担当者の LINE WORKS ID 保存エラー:', e);
@@ -260,11 +262,7 @@ const LineWorksSettings = () => {
                                 <Save size={18} />
                                 {savingIds ? '保存中...' : 'LINE WORKS ID を保存'}
                             </button>
-                            {saveSuccess && (
-                                <span className="text-green-600 font-bold text-sm flex items-center gap-1">
-                                    <CheckCircle2 size={18} /> 保存完了
-                                </span>
-                            )}
+                            <SaveStatus isSaving={savingIds} isDirty={changedWorkers.length > 0} savedAt={savedAt} />
                         </div>
                     </>
                 )}
@@ -308,7 +306,7 @@ const LineWorksSettings = () => {
                             })}
                         </div>
 
-                        <div className="pt-6 mt-6 border-t border-slate-100">
+                        <div className="flex items-center gap-4 pt-6 mt-6 border-t border-slate-100">
                             <button
                                 onClick={handleSaveStaffIds}
                                 disabled={savingStaffIds}
@@ -317,6 +315,7 @@ const LineWorksSettings = () => {
                                 <Save size={18} />
                                 {savingStaffIds ? '保存中...' : '担当者の ID を保存'}
                             </button>
+                            <SaveStatus isSaving={savingStaffIds} isDirty={changedStaff.length > 0} savedAt={staffSavedAt} />
                         </div>
                     </>
                 )}

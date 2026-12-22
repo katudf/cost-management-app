@@ -55,7 +55,7 @@ test('設定の保存していない入力は、中のタブを変えるとき�
 
   await days.fill('45');
   await page.getByRole('button', { name: '設定を反映する' }).click();
-  await expect(page.getByText('保存完了')).toBeVisible();
+  await expect(page.getByTestId('save-status').last()).toHaveAttribute('data-status', 'saved');
   await tab(page, '日報').click(); // 保存したあとは聞かない
   await expect(days).toHaveCount(0);
   expect(await rows(db.from('system_settings').select('est_default_valid_days').eq('id', 1).single())).toEqual({ est_default_valid_days: 45 });

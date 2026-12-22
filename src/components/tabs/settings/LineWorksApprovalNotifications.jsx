@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { BellRing, Save, RefreshCw, AlertTriangle } from 'lucide-react';
+import SaveStatus from '../../SaveStatus';
 import { useToast } from '../../../components/Toast';
 import { useUnsavedGuard } from '../../../hooks/useUnsavedGuard';
 import {
@@ -70,6 +71,7 @@ const LineWorksApprovalNotifications = ({ enabled, workers, staff }) => {
     const [urls, setUrls] = useState({ worker: '', admin: '' });
     const [savedUrls, setSavedUrls] = useState({ worker: '', admin: '' });
     const [savingUrls, setSavingUrls] = useState(false);
+    const [savedAt, setSavedAt] = useState(null);
     const [problems, setProblems] = useState([]);
     const [loadingProblems, setLoadingProblems] = useState(false);
 
@@ -138,6 +140,7 @@ const LineWorksApprovalNotifications = ({ enabled, workers, staff }) => {
             });
             setUrls(next);
             setSavedUrls(next);
+            setSavedAt(new Date());
             showToast('通知に入れる URL を保存しました', 'success');
         } catch (e) {
             console.error('通知 URL の保存エラー:', e);
@@ -226,7 +229,7 @@ const LineWorksApprovalNotifications = ({ enabled, workers, staff }) => {
                         />
                     </label>
                 </div>
-                <div className="pt-4">
+                <div className="flex items-center gap-4 pt-4">
                     <button
                         onClick={handleSaveUrls}
                         disabled={savingUrls || !urlsChanged}
@@ -235,6 +238,7 @@ const LineWorksApprovalNotifications = ({ enabled, workers, staff }) => {
                         <Save size={16} />
                         {savingUrls ? '保存中...' : 'URL を保存'}
                     </button>
+                    <SaveStatus isSaving={savingUrls} isDirty={urlsChanged} savedAt={savedAt} />
                 </div>
             </div>
 

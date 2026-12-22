@@ -1,13 +1,16 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useRef } from 'react';
 import {
     Loader2, LogOut, Package, Search, Plus, Map as MapIcon, Home, X,
     Trash2, ImageIcon, Minus, Upload, MapPin, ArrowDownUp,
 } from 'lucide-react';
 import { useToast } from './components/Toast';
+import Modal from './components/Modal';
 import { useAuth } from './hooks/useAuth';
 import LoginScreen from './components/auth/LoginScreen';
 import ResetPasswordScreen from './components/auth/ResetPasswordScreen';
 import { useInventory } from './hooks/useInventory';
+import { useDiscardConfirm } from './hooks/useUnsavedGuard';
+import { isFormChanged } from './utils/unsavedGuard';
 import { INVENTORY_CATEGORY_LIST, INVENTORY_CATEGORY_COLOR, SESSION_KIND } from './utils/constants';
 import WorkerNoAccessScreen from './components/auth/WorkerNoAccessScreen';
 // ローカルタイムゾーンでの 'YYYY-MM-DD' 生成は dateUtils が持ち主
@@ -104,15 +107,19 @@ const InventoryApp = () => {
     const warehouseName = (id) => warehouses.find(w => w.id === id)?.name || '';
 
     // ===== フォーム操作 =====
+    // 開いたときの値。書きかけのまま閉じるときに確かめるために使う
+    const initialFormRef = useRef(null);
     const openNewForm = () => {
-        setForm({ ...emptyForm(), warehouse_id: warehouses[0]?.id ?? '' });
+        const initial = { ...emptyForm(), warehouse_id: warehouses[0]?.id ?? '' };
+        initialFormRef.current = initial;
+        setForm(initial);
         setImageFiles({});
         setImagePreviews({});
         setEditingId('new');
     };
 
     const openEditForm = (item) => {
-        setForm({
+        const initial = {
             name: item.name || '',
             detail: item.detail || '',
             warehouse_id: item.warehouse_id ?? '',
@@ -124,7 +131,9 @@ const InventoryApp = () => {
             image_url_1: item.image_url_1 || null,
             image_url_2: item.image_url_2 || null,
             image_url_3: item.image_url_3 || null,
-        });
+        };
+        initialFormRef.current = initial;
+        setForm(initial);
         setImageFiles({});
         setImagePreviews({});
         setEditingId(item.id);
@@ -135,6 +144,13 @@ const InventoryApp = () => {
         Object.values(imagePreviews).forEach(url => URL.revokeObjectURL(url));
         setImagePreviews({});
         setImageFiles({});
+    };
+
+    const confirmDiscard = useDiscardConfirm();
+    const requestClose = async () => {
+        if (isSaving) return;
+        const changed = Object.keys(imageFiles).length > 0 || isFormChanged(initialFormRef.current ?? form, form);
+        if (await confirmDiscard(changed)) closeForm();
     };
 
     const handleImageSelect = (key, file) => {
@@ -446,157 +462,158 @@ const InventoryApp = () => {
 
             {/* 登録・編集フォーム */}
             {editingId !== null && (
-                <div className="fixed inset-0 z-40 bg-slate-900/60 backdrop-blur-sm flex items-end sm:items-center justify-center"
-                    onClick={closeForm}>
-                    <div onClick={e => e.stopPropagation()}
-                        className="bg-white w-full sm:max-w-lg sm:rounded-2xl rounded-t-2xl max-h-[92vh] overflow-y-auto shadow-2xl">
-                        <div className="sticky top-0 bg-white border-b border-slate-100 px-4 py-3 flex items-center justify-between z-10">
-                            <h2 className="font-black text-slate-800">
-                                {editingId === 'new' ? '在庫を追加' : '在庫を編集'}
-                            </h2>
-                            <button onClick={closeForm} aria-label="閉じる" title="閉じる"
-                                className="p-2 rounded-full hover:bg-slate-100 text-slate-400">
-                                <X size={20} />
-                            </button>
-                        </div>
-
-                        <div className="p-4 space-y-4">
-                            {/* 品名 */}
-                            <div>
-                                <label className="block text-xs font-bold text-slate-500 mb-1">品名 <span className="text-red-500">*</span></label>
-                                <input type="text" list="inv-name-list" value={form.name}
-                                    onChange={e => setForm(p => ({ ...p, name: e.target.value }))}
-                                    className="w-full p-2.5 rounded-lg border border-slate-200 focus:ring-2 focus:ring-emerald-400 outline-none text-sm" />
-                                <datalist id="inv-name-list">
-                                    {nameSuggestions.map(n => <option key={n} value={n} />)}
-                                </datalist>
-                            </div>
-                            {/* 詳細 */}
-                            <div>
-                                <label className="block text-xs font-bold text-slate-500 mb-1">詳細（色番・型番など）</label>
-                                <input type="text" list="inv-detail-list" value={form.detail}
-                                    onChange={e => setForm(p => ({ ...p, detail: e.target.value }))}
-                                    className="w-full p-2.5 rounded-lg border border-slate-200 focus:ring-2 focus:ring-emerald-400 outline-none text-sm" />
-                                <datalist id="inv-detail-list">
-                                    {detailSuggestions.map(d => <option key={d} value={d} />)}
-                                </datalist>
-                            </div>
-                            {/* 倉庫・保管場所・位置 */}
-                            <div className="grid grid-cols-3 gap-2">
-                                <div>
-                                    <label className="block text-xs font-bold text-slate-500 mb-1">倉庫</label>
-                                    <select value={form.warehouse_id}
-                                        onChange={e => setForm(p => ({ ...p, warehouse_id: e.target.value }))}
-                                        className="w-full p-2.5 rounded-lg border border-slate-200 text-sm bg-white">
-                                        <option value="">未設定</option>
-                                        {warehouses.map(w => (
-                                            <option key={w.id} value={w.id}>{w.name}</option>
-                                        ))}
-                                    </select>
-                                </div>
-                                <div>
-                                    <label className="block text-xs font-bold text-slate-500 mb-1">保管場所（棚）</label>
-                                    <input type="text" list="inv-shelf-list" value={form.shelf_code}
-                                        onChange={e => setForm(p => ({ ...p, shelf_code: e.target.value }))}
-                                        placeholder="A1"
-                                        className="w-full p-2.5 rounded-lg border border-slate-200 focus:ring-2 focus:ring-emerald-400 outline-none text-sm" />
-                                    <datalist id="inv-shelf-list">
-                                        {shelfSuggestions.map(s => <option key={s} value={s} />)}
-                                    </datalist>
-                                </div>
-                                <div>
-                                    <label className="block text-xs font-bold text-slate-500 mb-1">位置</label>
-                                    <input type="number" min="0" value={form.slot_number}
-                                        onChange={e => setForm(p => ({ ...p, slot_number: e.target.value }))}
-                                        className="w-full p-2.5 rounded-lg border border-slate-200 focus:ring-2 focus:ring-emerald-400 outline-none text-sm" />
-                                </div>
-                            </div>
-                            {/* 個数・種類・日付 */}
-                            <div className="grid grid-cols-3 gap-2">
-                                <div>
-                                    <label className="block text-xs font-bold text-slate-500 mb-1">個数</label>
-                                    <input type="number" min="0" value={form.quantity}
-                                        onChange={e => setForm(p => ({ ...p, quantity: e.target.value }))}
-                                        className="w-full p-2.5 rounded-lg border border-slate-200 focus:ring-2 focus:ring-emerald-400 outline-none text-sm" />
-                                </div>
-                                <div>
-                                    <label className="block text-xs font-bold text-slate-500 mb-1">種類</label>
-                                    <select value={form.category}
-                                        onChange={e => setForm(p => ({ ...p, category: e.target.value }))}
-                                        className="w-full p-2.5 rounded-lg border border-slate-200 text-sm bg-white">
-                                        <option value="">未設定</option>
-                                        {INVENTORY_CATEGORY_LIST.map(c => (
-                                            <option key={c} value={c}>{c}</option>
-                                        ))}
-                                    </select>
-                                </div>
-                                <div>
-                                    <label className="block text-xs font-bold text-slate-500 mb-1">日付</label>
-                                    <input type="date" value={form.recorded_date}
-                                        onChange={e => setForm(p => ({ ...p, recorded_date: e.target.value }))}
-                                        className="w-full p-2.5 rounded-lg border border-slate-200 text-sm" />
-                                </div>
-                            </div>
-                            {/* 画像 */}
-                            <div>
-                                <label className="block text-xs font-bold text-slate-500 mb-1">画像（最大3枚）</label>
-                                <div className="grid grid-cols-3 gap-2">
-                                    {IMAGE_KEYS.map((key, idx) => {
-                                        const preview = imagePreviews[key] || form[key];
-                                        return (
-                                            <div key={key} className="relative aspect-square rounded-lg border-2 border-dashed border-slate-200 overflow-hidden bg-slate-50">
-                                                {preview ? (
-                                                    <>
-                                                        <img src={preview} alt={`画像${idx + 1}`} className="w-full h-full object-cover" />
-                                                        <button onClick={() => handleImageClear(key)}
-                                                            aria-label={`画像${idx + 1}を削除`} title={`画像${idx + 1}を削除`}
-                                                            className="absolute top-1 right-1 w-6 h-6 rounded-full bg-slate-900/60 text-white flex items-center justify-center">
-                                                            <X size={14} />
-                                                        </button>
-                                                    </>
-                                                ) : (
-                                                    <label className="w-full h-full flex flex-col items-center justify-center cursor-pointer text-slate-300 hover:text-emerald-500 transition">
-                                                        <ImageIcon size={22} />
-                                                        <span className="text-[10px] font-bold mt-1">画像{idx + 1}</span>
-                                                        <input type="file" accept="image/*" className="hidden"
-                                                            aria-label={`画像${idx + 1}を選択`}
-                                                            onChange={e => { handleImageSelect(key, e.target.files?.[0]); e.target.value = ''; }} />
-                                                    </label>
-                                                )}
-                                            </div>
-                                        );
-                                    })}
-                                </div>
-                            </div>
-                            {/* 登録者表示（編集時） */}
-                            {editingId !== 'new' && (() => {
-                                const item = items.find(i => i.id === editingId);
-                                return item?.recorded_by ? (
-                                    <p className="text-xs text-slate-400">登録者: {item.recorded_by}</p>
-                                ) : null;
-                            })()}
-                        </div>
-
-                        <div className="sticky bottom-0 bg-slate-50 border-t border-slate-100 p-4 flex gap-3">
-                            {editingId !== 'new' && (
-                                <button onClick={handleDelete}
-                                    aria-label="この在庫を削除" title="この在庫を削除"
-                                    className="p-3 rounded-xl border border-red-200 text-red-600 bg-white hover:bg-red-50 transition active:scale-95">
-                                    <Trash2 size={20} />
-                                </button>
-                            )}
-                            <button onClick={closeForm}
-                                className="flex-1 py-3 rounded-xl font-bold text-slate-600 bg-white border border-slate-200 hover:bg-slate-100 transition active:scale-95">
-                                キャンセル
-                            </button>
-                            <button onClick={handleSave} disabled={isSaving}
-                                className="flex-1 py-3 rounded-xl font-bold text-white bg-emerald-600 hover:bg-emerald-700 shadow-lg shadow-emerald-200 transition active:scale-95 disabled:opacity-50 flex items-center justify-center gap-2">
-                                {isSaving && <Loader2 size={16} className="animate-spin" />}
-                                保存する
-                            </button>
-                        </div>
+                <Modal
+                    label={editingId === 'new' ? '在庫を追加' : '在庫を編集'}
+                    onClose={requestClose}
+                    overlayClassName="fixed inset-0 z-40 bg-slate-900/60 backdrop-blur-sm flex items-end sm:items-center justify-center"
+                    className="bg-white w-full sm:max-w-lg sm:rounded-2xl rounded-t-2xl max-h-[92vh] overflow-y-auto shadow-2xl"
+                >
+                    <div className="sticky top-0 bg-white border-b border-slate-100 px-4 py-3 flex items-center justify-between z-10">
+                        <h2 className="font-black text-slate-800">
+                            {editingId === 'new' ? '在庫を追加' : '在庫を編集'}
+                        </h2>
+                        <button onClick={requestClose} aria-label="閉じる" title="閉じる"
+                            className="p-2 rounded-full hover:bg-slate-100 text-slate-400">
+                            <X size={20} />
+                        </button>
                     </div>
-                </div>
+
+                    <div className="p-4 space-y-4">
+                        {/* 品名 */}
+                        <div>
+                            <label className="block text-xs font-bold text-slate-500 mb-1">品名 <span className="text-red-500">*</span></label>
+                            <input type="text" list="inv-name-list" value={form.name}
+                                onChange={e => setForm(p => ({ ...p, name: e.target.value }))}
+                                className="w-full p-2.5 rounded-lg border border-slate-200 focus:ring-2 focus:ring-emerald-400 outline-none text-sm" />
+                            <datalist id="inv-name-list">
+                                {nameSuggestions.map(n => <option key={n} value={n} />)}
+                            </datalist>
+                        </div>
+                        {/* 詳細 */}
+                        <div>
+                            <label className="block text-xs font-bold text-slate-500 mb-1">詳細（色番・型番など）</label>
+                            <input type="text" list="inv-detail-list" value={form.detail}
+                                onChange={e => setForm(p => ({ ...p, detail: e.target.value }))}
+                                className="w-full p-2.5 rounded-lg border border-slate-200 focus:ring-2 focus:ring-emerald-400 outline-none text-sm" />
+                            <datalist id="inv-detail-list">
+                                {detailSuggestions.map(d => <option key={d} value={d} />)}
+                            </datalist>
+                        </div>
+                        {/* 倉庫・保管場所・位置 */}
+                        <div className="grid grid-cols-3 gap-2">
+                            <div>
+                                <label className="block text-xs font-bold text-slate-500 mb-1">倉庫</label>
+                                <select value={form.warehouse_id}
+                                    onChange={e => setForm(p => ({ ...p, warehouse_id: e.target.value }))}
+                                    className="w-full p-2.5 rounded-lg border border-slate-200 text-sm bg-white">
+                                    <option value="">未設定</option>
+                                    {warehouses.map(w => (
+                                        <option key={w.id} value={w.id}>{w.name}</option>
+                                    ))}
+                                </select>
+                            </div>
+                            <div>
+                                <label className="block text-xs font-bold text-slate-500 mb-1">保管場所（棚）</label>
+                                <input type="text" list="inv-shelf-list" value={form.shelf_code}
+                                    onChange={e => setForm(p => ({ ...p, shelf_code: e.target.value }))}
+                                    placeholder="A1"
+                                    className="w-full p-2.5 rounded-lg border border-slate-200 focus:ring-2 focus:ring-emerald-400 outline-none text-sm" />
+                                <datalist id="inv-shelf-list">
+                                    {shelfSuggestions.map(s => <option key={s} value={s} />)}
+                                </datalist>
+                            </div>
+                            <div>
+                                <label className="block text-xs font-bold text-slate-500 mb-1">位置</label>
+                                <input type="number" min="0" value={form.slot_number}
+                                    onChange={e => setForm(p => ({ ...p, slot_number: e.target.value }))}
+                                    className="w-full p-2.5 rounded-lg border border-slate-200 focus:ring-2 focus:ring-emerald-400 outline-none text-sm" />
+                            </div>
+                        </div>
+                        {/* 個数・種類・日付 */}
+                        <div className="grid grid-cols-3 gap-2">
+                            <div>
+                                <label className="block text-xs font-bold text-slate-500 mb-1">個数</label>
+                                <input type="number" min="0" value={form.quantity}
+                                    onChange={e => setForm(p => ({ ...p, quantity: e.target.value }))}
+                                    className="w-full p-2.5 rounded-lg border border-slate-200 focus:ring-2 focus:ring-emerald-400 outline-none text-sm" />
+                            </div>
+                            <div>
+                                <label className="block text-xs font-bold text-slate-500 mb-1">種類</label>
+                                <select value={form.category}
+                                    onChange={e => setForm(p => ({ ...p, category: e.target.value }))}
+                                    className="w-full p-2.5 rounded-lg border border-slate-200 text-sm bg-white">
+                                    <option value="">未設定</option>
+                                    {INVENTORY_CATEGORY_LIST.map(c => (
+                                        <option key={c} value={c}>{c}</option>
+                                    ))}
+                                </select>
+                            </div>
+                            <div>
+                                <label className="block text-xs font-bold text-slate-500 mb-1">日付</label>
+                                <input type="date" value={form.recorded_date}
+                                    onChange={e => setForm(p => ({ ...p, recorded_date: e.target.value }))}
+                                    className="w-full p-2.5 rounded-lg border border-slate-200 text-sm" />
+                            </div>
+                        </div>
+                        {/* 画像 */}
+                        <div>
+                            <label className="block text-xs font-bold text-slate-500 mb-1">画像（最大3枚）</label>
+                            <div className="grid grid-cols-3 gap-2">
+                                {IMAGE_KEYS.map((key, idx) => {
+                                    const preview = imagePreviews[key] || form[key];
+                                    return (
+                                        <div key={key} className="relative aspect-square rounded-lg border-2 border-dashed border-slate-200 overflow-hidden bg-slate-50">
+                                            {preview ? (
+                                                <>
+                                                    <img src={preview} alt={`画像${idx + 1}`} className="w-full h-full object-cover" />
+                                                    <button onClick={() => handleImageClear(key)}
+                                                        aria-label={`画像${idx + 1}を削除`} title={`画像${idx + 1}を削除`}
+                                                        className="absolute top-1 right-1 w-6 h-6 rounded-full bg-slate-900/60 text-white flex items-center justify-center">
+                                                        <X size={14} />
+                                                    </button>
+                                                </>
+                                            ) : (
+                                                <label className="w-full h-full flex flex-col items-center justify-center cursor-pointer text-slate-300 hover:text-emerald-500 transition">
+                                                    <ImageIcon size={22} />
+                                                    <span className="text-[10px] font-bold mt-1">画像{idx + 1}</span>
+                                                    <input type="file" accept="image/*" className="hidden"
+                                                        aria-label={`画像${idx + 1}を選択`}
+                                                        onChange={e => { handleImageSelect(key, e.target.files?.[0]); e.target.value = ''; }} />
+                                                </label>
+                                            )}
+                                        </div>
+                                    );
+                                })}
+                            </div>
+                        </div>
+                        {/* 登録者表示（編集時） */}
+                        {editingId !== 'new' && (() => {
+                            const item = items.find(i => i.id === editingId);
+                            return item?.recorded_by ? (
+                                <p className="text-xs text-slate-400">登録者: {item.recorded_by}</p>
+                            ) : null;
+                        })()}
+                    </div>
+
+                    <div className="sticky bottom-0 bg-slate-50 border-t border-slate-100 p-4 flex gap-3">
+                        {editingId !== 'new' && (
+                            <button onClick={handleDelete}
+                                aria-label="この在庫を削除" title="この在庫を削除"
+                                className="p-3 rounded-xl border border-red-200 text-red-600 bg-white hover:bg-red-50 transition active:scale-95">
+                                <Trash2 size={20} />
+                            </button>
+                        )}
+                        <button onClick={requestClose}
+                            className="flex-1 py-3 rounded-xl font-bold text-slate-600 bg-white border border-slate-200 hover:bg-slate-100 transition active:scale-95">
+                            キャンセル
+                        </button>
+                        <button onClick={handleSave} disabled={isSaving}
+                            className="flex-1 py-3 rounded-xl font-bold text-white bg-emerald-600 hover:bg-emerald-700 shadow-lg shadow-emerald-200 transition active:scale-95 disabled:opacity-50 flex items-center justify-center gap-2">
+                            {isSaving && <Loader2 size={16} className="animate-spin" />}
+                            保存する
+                        </button>
+                    </div>
+                </Modal>
             )}
         </div>
     );

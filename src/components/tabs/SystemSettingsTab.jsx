@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { Settings, Save, CheckCircle2, Award, Activity, UserCheck, Building2, MessageSquare, Share2, KeyRound, Network } from 'lucide-react';
+import SaveStatus from '../SaveStatus';
 import { useSystemSettings } from '../../hooks/useSystemSettings';
 import { useConfirmLeave, useUnsavedGuard } from '../../hooks/useUnsavedGuard';
 import { useToast } from '../../components/Toast';
@@ -45,7 +46,7 @@ const SystemSettingsTab = ({
     } = useSystemSettings({ hourlyWage, onHourlyWageSaved: setHourlyWage });
     useUnsavedGuard({ label: '基本設定', isDirty, isSaving, onDiscard: resetSystemSettings });
     const confirmLeave = useConfirmLeave();
-    const [showSuccess, setShowSuccess] = useState(false);
+    const [savedAt, setSavedAt] = useState(null);
     const [apiUsage, setApiUsage] = useState(null);
     const [activeSubTab, setActiveSubTab] = useState(() => (SUB_TAB_KEYS.includes(initialSubTab) ? initialSubTab : 'general')); // 'general', 'calendar', 'certs', 'customers', 'company', 'lineworks', 'scheduleShare', 'passwordLogs'
 
@@ -63,8 +64,7 @@ const SystemSettingsTab = ({
         setIsLoading(true);
         try {
             await saveSystemSettings();
-            setShowSuccess(true);
-            setTimeout(() => setShowSuccess(false), 3000);
+            setSavedAt(new Date());
         } catch (error) {
             console.error('設定の保存に失敗しました:', error);
             showToast('設定の保存に失敗しました: ' + error.message, 'error');
@@ -285,11 +285,7 @@ const SystemSettingsTab = ({
                                 {isSaving ? '保存中...' : '設定を反映する'}
                             </button>
 
-                            {showSuccess && (
-                                <span className="text-green-600 font-bold text-sm flex items-center gap-1 animate-bounce">
-                                    <CheckCircle2 size={18} /> 保存完了
-                                </span>
-                            )}
+                            <SaveStatus isSaving={isSaving} isDirty={isDirty} savedAt={savedAt} />
                         </div>
                     </div>
                 </div>

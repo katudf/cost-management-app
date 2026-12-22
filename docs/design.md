@@ -380,11 +380,12 @@ App.jsx  ─ ErrorBoundary → AuthProvider → 各アプリ
 | コンポーネント | 役割 |
 |---------------|------|
 | `Toast.jsx` | トースト通知（Context + Hook: `useToast()`）。位置は `App.jsx` が画面ごとに `ToastProvider` の `position` で決める（作業員・在庫は上部、管理は右下）。エラーは自動で消さない、`role="alert"`／`status` で読み上げる、閉じるボタンは 44px |
-| `Modal.jsx` | ダイアログの土台。開いたときと閉じたときのフォーカス、Tab をダイアログの中だけで回すこと、Esc（重なっているときはいちばん上だけ）、背景のクリックをそろえる。いま使っているのは `ConfirmModal.jsx` と `PromptModal.jsx`。ほかのダイアログは順に置き換える（ロードマップ P2-5） |
+| `Modal.jsx` | ダイアログの土台。開いたときと閉じたときのフォーカス、Tab をダイアログの中だけで回すこと、Esc（重なっているときはいちばん上だけ）、背景のクリックをそろえる。新しいダイアログは必ずこれで作る（見た目は `overlayClassName` と `className` で決める）。保存中など閉じさせないときは `onClose` を渡さない。使っていないのは、見積エディタの全画面表示（PDFプレビュー・明細シート）と `PriceAdjustDialog.jsx`（独自に同じ動きを持つ）、メニューや小さなポップアップ |
+| `SaveStatus.jsx` | 保存ボタンの横の「保存中…」「保存していない変更があります」「保存しました HH:MM」。設定の各画面・法定福利費と安全費の設定・見積エディタで使う。欄を離れたときに保存する画面（工事基本設定など）には付けていない。作業員の日報は「送信」なので `SubmitStatusBadge.jsx` を使う |
 | `ConfirmProvider.jsx` | 確認・入力ダイアログの Provider（Hook: `useConfirm()` → `{ confirm, prompt }`） |
 | `ConfirmModal.jsx` | 確認ダイアログの表示部（通常は `useConfirm()` 経由で利用）。危険な操作（`danger`）では「キャンセル」を選んだ状態で開き、`primary` では確定ボタンを選んだ状態で開く |
 | `PromptModal.jsx` | 文字列入力ダイアログの表示部（`window.prompt` の代替） |
-| `hooks/useUnsavedGuard.jsx` | 保存していない入力の確認。入力のある画面は `useUnsavedGuard({ label, isDirty, isSaving, onDiscard })` で登録し、移動する側は `useConfirmLeave()` で確かめてから移る。ブラウザを閉じるときの警告もここで出す。登録しているのは、見積エディタ・法定福利費と安全費の設定・設定タブの基本設定／早出の適用開始日／自社情報／LINE WORKS。作業員画面は自動保存と下書きがあるので使わない |
+| `hooks/useUnsavedGuard.jsx` | 保存していない入力の確認。入力のある画面は `useUnsavedGuard({ label, isDirty, isSaving, onDiscard })` で登録し、移動する側は `useConfirmLeave()` で確かめてから移る。ブラウザを閉じるときの警告もここで出す。登録しているのは、見積エディタ・法定福利費と安全費の設定・設定タブの基本設定／早出の適用開始日／自社情報／LINE WORKS。作業員画面は自動保存と下書きがあるので使わない。入力のあるダイアログ（従業員・仕入先台帳・塗料製品・塗装仕様・在庫・日報の出力の出発時間・見積の差し戻しと失注の理由）は、同じファイルの `useDiscardConfirm()` で、書きかけのまま閉じてよいか確かめる |
 | `IconButton.jsx` | `aria-label` / `title` を強制するアイコンボタン（現在使っているのは `HelpPanel.jsx` だけ。ほかのアイコンボタンは `<button>` に直接 `aria-label` / `title` を付けている） |
 | `ErrorBoundary.jsx` | 未捕捉エラーの捕捉（白画面防止） |
 | `ProjectExcelImportModal.jsx` | 現場管理タブの Excel 取り込み（現場と見積の下書きを作る）の確認モーダル |
