@@ -17,7 +17,7 @@ import {
     deleteProjectDayRecords,
     saveDailyReport,
 } from './hooks/useDailyReport';
-import { Loader2, LogOut, HardHat, CheckCircle2, AlertCircle, BellRing, Save, Trash2, PlusCircle, Clock, X, Wifi, WifiOff, FileText, Download, CalendarDays, CopyPlus, GripVertical, ChevronDown, KeyRound, UserCog, CalendarCheck } from 'lucide-react';
+import { Loader2, CheckCircle2, AlertCircle, BellRing, Save, Trash2, PlusCircle, Clock, X, CopyPlus, GripVertical, ChevronDown, UserCog } from 'lucide-react';
 import WorkerAssignmentView from './components/worker/WorkerAssignmentView';
 import QuarterTimeSelect from './components/worker/QuarterTimeSelect';
 import TimePresetButtons from './components/worker/TimePresetButtons';
@@ -64,6 +64,7 @@ import { selectableWorkersOf, assignmentWorkersOf, chooseStaffWorker, freshWorke
 import { getSubmitStatus, submitTargetKey, latestUpdatedAt, undeliveredReportsLabel } from './utils/workerSubmitStatus';
 import SubmitStatusBadge from './components/worker/SubmitStatusBadge';
 import OfflineBanner from './components/worker/OfflineBanner';
+import WorkerHeader from './components/worker/WorkerHeader';
 import { useLeaveNotices } from './hooks/usePaidLeave';
 
 // 現場一覧の先頭に出す社内業務用の共通現場
@@ -1066,7 +1067,7 @@ const WorkerApp = () => {
             }
 
             const ok = await confirm({
-                title: '前日の作業をコピー',
+                title: '前回の作業をコピー',
                 message: `${sourceDate} の入力内容を現在の入力欄にコピーします。${hasUnsavedChanges ? '未送信の入力内容は上書きされます。' : ''}コピー元にある作業項目は、この日の送信済みの時間も送信時に置き換わります。よろしいですか？`,
                 confirmText: 'コピーする',
                 variant: hasUnsavedChanges ? 'danger' : 'primary',
@@ -1088,7 +1089,7 @@ const WorkerApp = () => {
             showToast(`${sourceDate} の作業を${matchedTaskIds.size}件コピーしました。内容を確認して送信してください。`, 'success');
         } catch (e) {
             console.error('Copy previous day error:', e);
-            showToast('前日の作業のコピーに失敗しました。', 'error');
+            showToast('前回の作業のコピーに失敗しました。', 'error');
         } finally {
             setIsCopyingPreviousDay(false);
         }
@@ -1817,109 +1818,26 @@ const WorkerApp = () => {
         <div className="min-h-screen bg-slate-100 font-sans text-slate-900 pb-24"
             style={submitFooterHeight > 0 ? { paddingBottom: submitFooterHeight } : undefined}>
             {/* 青いヘッダーと作業日の切替を1つの固定ブロックにする。
-                ヘッダーのボタンが折り返して高さが変わっても、日付の行がずれたり隠れたりしない */}
-            <div className="sticky top-0 z-40 shadow-md">
-            {/* スマホ幅ではボタンをアイコンだけにして1行に収める（文字は sm 以上で表示。名前は aria-label / title で伝える） */}
-            <header className="bg-blue-600 text-white px-3 py-2 sm:p-4 flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2 min-w-0">
-                    <HardHat size={20} className="shrink-0 hidden sm:block" />
-                    <span className="font-bold text-base sm:text-lg leading-none truncate">{loggedInWorker.name}</span>
-                </div>
-                <div className="flex items-center gap-1 sm:gap-2 shrink-0">
-                    <button
-                        onClick={handleCopyPreviousDay}
-                        disabled={isCopyingPreviousDay || isSaving}
-                        aria-label="前日の作業をコピー"
-                        title="直前に入力実績がある日の作業をコピー"
-                        className="flex items-center justify-center gap-1 bg-blue-700 hover:bg-blue-800 disabled:opacity-60 w-10 h-10 sm:w-auto sm:h-auto sm:px-3 sm:py-1.5 rounded-lg text-sm font-bold transition shrink-0"
-                    >
-                        {isCopyingPreviousDay ? <Loader2 size={18} className="animate-spin" /> : <CopyPlus size={18} />}
-                        <span className="hidden sm:inline">前日の作業をコピー</span>
-                    </button>
-                    <button
-                        onClick={() => setShowAssignmentChart(true)}
-                        aria-label="配置表を表示"
-                        title="配置表を表示"
-                        className="flex items-center justify-center gap-1 bg-blue-700 hover:bg-blue-800 disabled:opacity-60 w-10 h-10 sm:w-auto sm:h-auto sm:px-3 sm:py-1.5 rounded-lg text-sm font-bold transition shrink-0"
-                    >
-                        <CalendarDays size={18} />
-                        <span className="hidden sm:inline">配置表</span>
-                    </button>
-                    <button
-                        onClick={handleExportReportPDF}
-                        disabled={isExportingPDF}
-                        aria-label="日報出力"
-                        title="日報出力"
-                        className="flex items-center justify-center gap-1 bg-blue-700 hover:bg-blue-800 disabled:opacity-60 w-10 h-10 sm:w-auto sm:h-auto sm:px-3 sm:py-1.5 rounded-lg text-sm font-bold transition shrink-0"
-                    >
-                        {isExportingPDF ? <Loader2 size={18} className="animate-spin" /> : <FileText size={18} />}
-                        <span className="hidden sm:inline">日報出力</span>
-                    </button>
-                    <button
-                        onClick={handleDownloadReportPDF}
-                        disabled={isDownloadingPDF}
-                        aria-label="日報PDF保存"
-                        title="日報PDF保存"
-                        className="flex items-center justify-center gap-1 bg-blue-700 hover:bg-blue-800 disabled:opacity-60 w-10 h-10 sm:w-auto sm:h-auto sm:px-3 sm:py-1.5 rounded-lg text-sm font-bold transition shrink-0"
-                    >
-                        {isDownloadingPDF ? <Loader2 size={18} className="animate-spin" /> : <Download size={18} />}
-                        <span className="hidden sm:inline">PDF保存</span>
-                    </button>
-                    <div
-                        className={`flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-bold shrink-0 ${isOnline ? 'bg-blue-700' : 'bg-orange-500'}`}
-                        title={isOnline ? 'オンライン' : 'オフライン'}
-                    >
-                        {isOnline ? <Wifi size={14} aria-label="オンライン" /> : <WifiOff size={14} aria-label="オフライン" />}
-                        {!isOnline && <span className="hidden sm:inline">オフライン</span>}
-                    </div>
-                    {notifiableDraftQueue.length > 0 && (
-                        <div
-                            className="flex items-center gap-1 bg-orange-500 px-2 py-1 rounded-lg text-xs font-bold shrink-0"
-                            title={undeliveredReportsLabel(notifiableDraftQueue.length)}
-                            aria-label={undeliveredReportsLabel(notifiableDraftQueue.length)}
-                        >
-                            <AlertCircle size={14} aria-hidden="true" /> {notifiableDraftQueue.length}
-                        </div>
-                    )}
-                    {isOnline && (() => {
-                        // 代理入力中は代理先の休みを開くので、自分あての目印は出さない
-                        const notice = !isProxyMode && leaveNotices.total > 0 ? leaveNotices : null;
-                        const label = notice ? `休み（有給・振休）: ${notice.label}` : '休み（有給・振休）';
-                        return (
-                            <button
-                                onClick={() => {
-                                    if (!isProxyMode) leaveNotices.markSeen();
-                                    setLeaveDialog({ date: null });
-                                }}
-                                aria-label={label}
-                                title={label}
-                                className="relative flex items-center justify-center gap-1 bg-blue-700 hover:bg-blue-800 w-10 h-10 sm:w-auto sm:h-auto sm:px-3 sm:py-1.5 rounded-lg text-sm font-bold transition shrink-0"
-                            >
-                                <CalendarCheck size={18} />
-                                <span className="hidden sm:inline">休み</span>
-                                {notice && (
-                                    <span aria-hidden="true"
-                                        className="absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] px-1 flex items-center justify-center rounded-full bg-red-500 text-white text-[10px] font-bold leading-none ring-2 ring-blue-600">
-                                        {notice.total}
-                                    </span>
-                                )}
-                            </button>
-                        );
-                    })()}
-                    {isPersonalWorker && (
-                        <button
-                            onClick={() => setShowPasswordChange(true)}
-                            aria-label="パスワード変更"
-                            title="パスワード変更"
-                            className="flex items-center justify-center gap-1 bg-blue-700 hover:bg-blue-800 w-10 h-10 sm:w-auto sm:h-auto sm:px-3 sm:py-1.5 rounded-lg text-sm font-bold transition shrink-0"
-                        >
-                            <KeyRound size={18} />
-                            <span className="hidden sm:inline">パスワード</span>
-                        </button>
-                    )}
-                    <button onClick={handleLogout} aria-label="ログアウト" title="ログアウト" className="flex items-center justify-center gap-1 bg-blue-700 hover:bg-blue-800 disabled:opacity-60 w-10 h-10 sm:w-auto sm:h-auto sm:px-3 sm:py-1.5 rounded-lg text-sm font-bold transition shrink-0"><LogOut size={18} /><span className="hidden sm:inline">ログアウト</span></button>
-                </div>
-            </header>
+                ヘッダーのボタンが折り返して高さが変わっても、日付の行がずれたり隠れたりしない。
+                メニューが送信欄（z-40）の下に隠れないよう、それより上に重ねる（ダイアログの z-50 よりは下） */}
+            <div className="sticky top-0 z-[45] shadow-md">
+            <WorkerHeader
+                workerName={loggedInWorker.name}
+                undeliveredCount={notifiableDraftQueue.length}
+                // 代理入力中は代理先の休みを開くので、自分あての目印は出さない
+                leaveNotice={!isProxyMode && leaveNotices.total > 0 ? leaveNotices : null}
+                onOpenLeave={isOnline ? () => {
+                    if (!isProxyMode) leaveNotices.markSeen();
+                    setLeaveDialog({ date: null });
+                } : null}
+                onOpenAssignmentChart={() => setShowAssignmentChart(true)}
+                onExportReport={handleExportReportPDF}
+                isExportingReport={isExportingPDF}
+                onDownloadPdf={handleDownloadReportPDF}
+                isDownloadingPdf={isDownloadingPDF}
+                onChangePassword={isPersonalWorker ? () => setShowPasswordChange(true) : null}
+                onLogout={handleLogout}
+            />
             {/* 電波が無いときの帯（ヘッダーと一緒に画面上部に固定する） */}
             {!isOnline && <OfflineBanner />}
             {/* 担当者: 入力する作業員の切り替え（本人以外なら代理入力の帯として目立たせる） */}
@@ -2241,6 +2159,17 @@ const WorkerApp = () => {
                         {projects.filter(p => LEGACY_LEAVE_PROJECT_NAMES.includes(p.name) && String(p.id) === String(selectedProjectId)).map(p => (<option key={p.id} value={p.id}>{p.name}（過去の入力）</option>))}
                         {projects.filter(p => p.name !== COMPANY_TASK_PROJECT_NAME && !LEGACY_LEAVE_PROJECT_NAMES.includes(p.name) && p.status === PROJECT_STATUS.IN_PROGRESS).map(p => (<option key={p.id} value={p.id}>{p.name || '無題の現場'}</option>))}
                     </select>
+                    {selectedProjectId && !isLoading && tasks.length > 0 && (
+                        <button
+                            type="button"
+                            onClick={handleCopyPreviousDay}
+                            disabled={isCopyingPreviousDay || isSaving}
+                            className="mt-2 w-full min-h-[44px] flex items-center justify-center gap-2 bg-white border-2 border-blue-200 text-blue-700 rounded-xl text-sm font-bold hover:bg-blue-50 active:bg-blue-100 disabled:opacity-60 transition"
+                        >
+                            {isCopyingPreviousDay ? <Loader2 size={18} className="animate-spin" aria-hidden="true" /> : <CopyPlus size={18} aria-hidden="true" />}
+                            この現場の前回の作業をコピー
+                        </button>
+                    )}
                     {/* この現場の消化人工 / 目標人工（全員に表示） */}
                     {selectedProjectId && selectedProjectNinkuLabel && (
                         <div className="mt-2 bg-white border border-slate-200 rounded-xl px-4 py-2.5 flex items-center justify-between shadow-sm" title={NINKU_SOURCE_NOTE}>
