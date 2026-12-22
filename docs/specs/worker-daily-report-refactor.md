@@ -69,7 +69,7 @@
 | **0.5** | `fix/worker-daily-report-integrity` | データを壊す不具合の最小限の修正（§4） | **あり（不具合修正のみ）** |
 | 1 | `refactor/worker-p1-pure` | 純粋関数を切り出してテストで固定する（§5.1） | なし |
 | 2a | `refactor/worker-app-2a` | 結合の弱いフックを切り出す。**✅ 2026-12-22 実施** | なし |
-| 2b | `refactor/worker-app-2b1`〜 | reducer と、結合の強いフックを切り出す。3 回に分ける（下の「フェーズ 2b の区切り」）。**2b-1・2b-2 ✅ 2026-12-22 実施** | なし |
+| 2b | `refactor/worker-app-2b1`〜 | reducer と、結合の強いフックを切り出す。3 回に分ける（下の「フェーズ 2b の区切り」）。**✅ 2026-12-22 実施** | なし |
 | 3 | `refactor/worker-p3-components` | JSX をコンポーネントに分ける。見た目のクラスは変えない | なし |
 | 4 | `feat/worker-ui-*`（候補ごとに分けてよい） | UI の改善（§6）と、残りの不具合の修正 | あり |
 
@@ -98,7 +98,12 @@
     - **2b-2（✅ 2026-12-22）**: 休憩設定（`useDailyBreakSettings`）、会社出発時間（`useDayDeparture`）、下書きの一覧と自動保存（`useDraftQueue`・`useDraftAutosave`。1 つのファイル）、復元の受け渡し（`useRestoreCoordinator`）を切り出した。
       - `pendingRestoreRef`・`restoreSeqRef`・`autosaveEpochRef` はフックの中に閉じ、画面からは `restore.begin` / `restore.consume` / `restore.trackLoad` と `cancelScheduledAutosave` で使う（§5.4 ①〜③）。effect の並び（休憩 → 会社出発 → 現場の読み込み）と依存は変えていない。
       - 分ける前に、会社出発時間の保存・削除・復元、休憩設定を読めなかったときの確認、下書きの破棄とログアウトを E2E（`tests/e2e/worker-departure.spec.ts`）で固定した。
-    - 2b-3: 現場の読み込み・送信・記録の削除・前回の作業のコピー。
+    - **2b-3（✅ 2026-12-22）**: 現場の読み込み（`useProjectReport`）、送信（`useDailyReportSubmit`）、前回の作業のコピー・作業項目の追加・記録の削除（`useReportActions`）、日報の行の版（`useRecordVersions`）を切り出した。`WorkerApp.jsx` は約 1400 行になり、残りは値の計算と JSX が中心。
+      - 職長用の集計（`useForemanProjectData` の予定だった分）は、現場の読み込みと続けて取るので `useProjectReport` に含めた。
+      - 送信に渡す値は多いが、まとめ直すと動きの確認が難しくなるので、名前を変えずにそのまま渡している。整理はフェーズ 3 で部品に分けるときに行う。
+      - 共通現場の名前（`COMPANY_TASK_PROJECT_NAME`・`LEGACY_LEAVE_PROJECT_NAMES`）は `constants.js` に移した。`scheduleDisplay.js`・`useAssignmentState.js`・`useDashboardStats.js` の同じ配列は、管理側なのでそのまま（§5.1）。
+      - `useUnsavedGuard` は管理側と共通の部品なので、ロードマップの P2-5 で作る。
+      - 分ける前に、管理者が先に直したときの競合、入力の誤りと時間の重複、承認済みの残業の変更、コピーでの置き換え、読み込みの失敗、送信中の操作、共通現場の作業項目の自動作成を E2E（`tests/e2e/worker-submit.spec.ts`）で固定した。
 - フェーズ 3: 外枠の `WorkerApp` と `WorkerReportScreen` に分け、§5.3 の部品に JSX を移す。375px 幅とデスクトップ幅で確かめる。
 
 ---

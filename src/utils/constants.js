@@ -289,3 +289,8 @@ export const SCHEDULE_TYPES = [
     { title: '社員旅行', color: '#65A30D', icon: '🚌' },
 ];
 
+// === 全社共通の現場 ===
+/** 現場一覧の先頭に出す、社内業務用の共通現場 */
+export const COMPANY_TASK_PROJECT_NAME = '【会社】社内業務・雑務';
+/** 旧来の有給用の共通現場（日報に時間を入れて有給を記録していた）。今は「この日の休み」で配置表に入れるため、作業員画面の現場一覧には出さない */
+export const LEGACY_LEAVE_PROJECT_NAMES = ['【会社】有給', '有給', '【有給】'];
