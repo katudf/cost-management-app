@@ -66,6 +66,7 @@ import { getSubmitStatus, submitTargetKey, latestUpdatedAt, undeliveredReportsLa
 import SubmitStatusBadge from './components/worker/SubmitStatusBadge';
 import OfflineBanner from './components/worker/OfflineBanner';
 import WorkerHeader from './components/worker/WorkerHeader';
+import NextAssignmentCard from './components/worker/NextAssignmentCard';
 import { useLeaveNotices } from './hooks/usePaidLeave';
 
 // 現場一覧の先頭に出す社内業務用の共通現場
@@ -1964,6 +1965,16 @@ const WorkerApp = () => {
                             })}
                         </div>
                     </div>
+                )}
+
+                {/* 明日の現場。代理入力中と、配置表に出さない人には出さない */}
+                {!isProxyMode && loggedInWorker.show_in_assignment !== false && (
+                    <NextAssignmentCard
+                        worker={loggedInWorker}
+                        workers={assignmentWorkers}
+                        refreshKey={leaveRefreshKey}
+                        onOpenChart={() => setShowAssignmentChart(true)}
+                    />
                 )}
 
                 <div className="mb-6">
