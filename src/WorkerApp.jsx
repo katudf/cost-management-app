@@ -1,17 +1,4 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
-import {
-    fetchProjectTasksResult,
-    fetchTaskRecordsResult,
-    fetchSubcontractorRecordsResult,
-    fetchAllProjectRecordsResult,
-    fetchLatestRecordDateBefore,
-    fetchTaskRecords,
-    fetchWorkerDailyRecords,
-    insertProjectTask,
-    insertDefaultProjectTask,
-    deleteProjectDayRecords,
-    saveDailyReport,
-} from './hooks/useDailyReport';
 import { Loader2, CheckCircle2, AlertCircle, BellRing, Save, Trash2, PlusCircle, Clock, X, CopyPlus, GripVertical, ChevronDown, UserCog } from 'lucide-react';
 import WorkerAssignmentView from './components/worker/WorkerAssignmentView';
 import QuarterTimeSelect from './components/worker/QuarterTimeSelect';
@@ -25,13 +12,12 @@ import ResetPasswordScreen from './components/auth/ResetPasswordScreen';
 import { useToast } from './components/Toast';
 import { useConfirm } from './components/ConfirmProvider';
 import { calculateNinku, getSeasonConfig, formatTimeDisplay, toMinutes, isEarlyRuleActive, getDepartureTarget, getDepartureStandard, calculateDepartureHours } from './utils/workTimeUtils';
-import { PROJECT_STATUS, SESSION_KIND } from './utils/constants';
+import { COMPANY_TASK_PROJECT_NAME, LEGACY_LEAVE_PROJECT_NAMES, PROJECT_STATUS, SESSION_KIND } from './utils/constants';
 import { writeStorage, removeStorage } from './utils/safeStorage';
 import OwnPasswordChange from './components/tabs/settings/OwnPasswordChange';
 import WorkerNoAccessScreen from './components/auth/WorkerNoAccessScreen';
-import { fetchDayOvertimeApproval } from './lib/overtimeApprovals';
-import { fetchWithCache, writeCache, removeCache, getDraftQueue } from './utils/offlineCache';
-import { newClientUuid, isNetworkSaveError, describeSaveError, isConflictError, buildExpectedVersions, buildProgressPayload } from './utils/dailyReportSave';
+import { getDraftQueue } from './utils/offlineCache';
+import { newClientUuid } from './utils/dailyReportSave';
 import { draftKeyOf, isSameDraftTarget, selectNotifiableDrafts, selectWorkerDrafts, isWorkerDraft } from './utils/draftQueueUtils';
 import { summarizeForemanProgress } from './utils/projectUtils';
 import ForemanProgressCard from './components/worker/ForemanProgressCard';
@@ -46,6 +32,10 @@ import { useDraftAutosave, useDraftQueue } from './hooks/useDraftQueue';
 import { useRestoreCoordinator } from './hooks/useRestoreCoordinator';
 import { useDailyBreakSettings } from './hooks/useDailyBreakSettings';
 import { useDayDeparture } from './hooks/useDayDeparture';
+import { useRecordVersions } from './hooks/useRecordVersions';
+import { useProjectReport } from './hooks/useProjectReport';
+import { useReportActions } from './hooks/useReportActions';
+import { useDailyReportSubmit } from './hooks/useDailyReportSubmit';
 import { useDailyReportForm } from './hooks/useDailyReportForm';
 import { useTaskDragReorder } from './hooks/useTaskDragReorder';
 import ProgressStepInput from './components/worker/ProgressStepInput';
@@ -57,33 +47,17 @@ import { applyTaskOrder } from './utils/taskOrderUtils';
 import { useProjectNinku } from './hooks/useProjectNinku';
 import { resolveOvertimeApprover } from './utils/siteManagers';
 import { formatNinkuRatio, NINKU_SOURCE_NOTE } from './utils/ninkuDisplay';
-import { mapRecordsToTasks, matchCopiedTaskIds, buildNewTask, nextTaskOrder } from './utils/dailyReportTasks';
-import { sumOtherProjectsHours, calculateTasksWithHours, formatBreakSummary, firstStartOfTasks, round2 } from './utils/dailyReportCalc';
-import { validateDailyReport, buildRecordOps, buildSubcontractorOps, buildInsertedIdMap, hasVanishedCachedRecord } from './utils/dailyReportSubmit';
-import { taskRecordsCacheKey, allTaskRecordsCacheKey, planDailyRecordCacheRefresh } from './utils/workerAppSelectors';
-import { getSubmitStatus, submitTargetKey, latestUpdatedAt, undeliveredReportsLabel } from './utils/workerSubmitStatus';
+import { sumOtherProjectsHours, calculateTasksWithHours, firstStartOfTasks } from './utils/dailyReportCalc';
+import { getSubmitStatus, submitTargetKey, undeliveredReportsLabel } from './utils/workerSubmitStatus';
 import SubmitStatusBadge from './components/worker/SubmitStatusBadge';
 import OfflineBanner from './components/worker/OfflineBanner';
 import WorkerHeader from './components/worker/WorkerHeader';
 import NextAssignmentCard from './components/worker/NextAssignmentCard';
 import { useLeaveNotices } from './hooks/usePaidLeave';
 
-// 現場一覧の先頭に出す社内業務用の共通現場
-const COMPANY_TASK_PROJECT_NAME = '【会社】社内業務・雑務';
-// 旧来の有給用の共通現場（日報に時間を入れて有給を記録していた）。今は「この日の休み」欄で配置表に入れるため、現場一覧には出さない
-const LEGACY_LEAVE_PROJECT_NAMES = ['【会社】有給', '有給', '【有給】'];
-
-// 保存・削除が成功した後に、その日の日報キャッシュを最新の内容（空も含む）で書き直す。
-// latestDailyRecords が null（取り直せなかった）なら、古い内容を残さないよう消す（一覧は planDailyRecordCacheRefresh が作る）
-const refreshDailyRecordCaches = (workerId, date, projectIds, latestDailyRecords) => {
-    const { writes, removes } = planDailyRecordCacheRefresh(workerId, date, projectIds, latestDailyRecords);
-    writes.forEach(({ key, data }) => writeCache(key, data));
-    removes.forEach(key => removeCache(key));
-};
-
 const WorkerApp = () => {
     const { showToast } = useToast();
-    const { confirm, prompt } = useConfirm();
+    const { confirm } = useConfirm();
     // 起動時の読み込み中・現場の読み込み中・作業項目の追加中で共用する（どれか1つでも読み込み中なら true）
     const [isLoading, setIsLoading] = useState(true);
     const [selectedProjectId, setSelectedProjectId] = useState('');
@@ -115,7 +89,6 @@ const WorkerApp = () => {
         showToast('送信中です。送信が終わるまでお待ちください。', 'warning');
         return true;
     };
-    const [isCopyingPreviousDay, setIsCopyingPreviousDay] = useState(false);
     const [saveMessage, setSaveMessage] = useState('');
     // 送信済みの記録（どの作業員・現場・日付を、いつ送ったか）。送信ボタンの上の「送信済み HH:MM」に使う
     const [sentStamp, setSentStamp] = useState(null);
@@ -135,7 +108,6 @@ const WorkerApp = () => {
         onError: handleNinkuLoadError
     });
 
-    const [allProjectRecords, setAllProjectRecords] = useState([]);
     // 下請け会社マスタ（日報の協力業者入力で選ぶ）。空のときは従来どおり会社名を手入力する
     const subcontractorDirectory = useSubcontractorDirectory(loggedInWorker);
     const isOnline = useOnlineStatus({
@@ -152,17 +124,7 @@ const WorkerApp = () => {
     const leaveNotices = useLeaveNotices({ enabled: isOnline && !!authUserId });
     // 下書きの復元と、現場・日付の切替に伴う読み込みの受け渡し
     const restore = useRestoreCoordinator();
-    // 日報の行の版（id → 読み込んだときの updated_at）。送信で expected_versions として送り、
-    // 画面を開いた後に管理者などが直していたら DB が競合（PT409）で止める（docs/specs/daily-report-db-hardening.md §4.5）。
-    // 送信の直前にサーバーから取り直した値では比べる意味が無いので、読み込み・保存の時点の値を覚えておく。
-    const recordVersionsRef = useRef(new Map());
-    const rememberRecordVersions = useCallback((rows, { overwrite = true } = {}) => {
-        (rows || []).forEach(r => {
-            if (!r?.id || !r.updated_at) return;
-            const key = String(r.id);
-            if (overwrite || !recordVersionsRef.current.has(key)) recordVersionsRef.current.set(key, r.updated_at);
-        });
-    }, []);
+    const { recordVersionsRef, rememberRecordVersions } = useRecordVersions();
     const [selectedDate, setSelectedDate] = useState(() => toDateStr(new Date()));
     // いま表示している作業員・現場・日付。送信の await の後で、送信を始めた対象と同じかを確かめるために使う
     const currentTargetRef = useRef({ workerId: null, projectId: '', date: '' });
@@ -172,10 +134,6 @@ const WorkerApp = () => {
 
     // 配置表（全画面・閲覧専用）の表示状態
     const [showAssignmentChart, setShowAssignmentChart] = useState(false);
-
-    // 表示中の現場・日付の残業申請の状態（送信で承認済みの残業が承認待ちに戻ったかの判定用）。
-    // 切替直後や送信後の取り直しで別の現場・日付の状態と取り違えないよう、projectId / date を一緒に持つ
-    const [dayOvertimeApproval, setDayOvertimeApproval] = useState(null);
 
     // その日の全現場の実績
     const {
@@ -205,117 +163,11 @@ const WorkerApp = () => {
         removeStorage(projectStorageKey);
     }, [projects, selectedProjectId, workerDailyAllRecords, workerDailyRecordsKey, loggedInWorker, selectedDate, projectStorageKey]);
 
-    // Load tasks when project is selected
-    useEffect(() => {
-        if (!selectedProjectId || !loggedInWorker) { dispatchForm({ type: 'TASKS_CLEARED' }); return; }
-
-        // 切替後に古い応答が届いても反映しないためのフラグ
-        let active = true;
-        const wasRestored = restore.trackLoad();
-        // 下書き復元で現場・日付が切り替わった直後の読み込みでは、復元した入力内容を上書きしない
-        const loadRestore = restore.consume('load', { projectId: selectedProjectId, date: selectedDate });
-        const keepRestoredInputs = loadRestore.applied;
-        const keepRestoredReason = loadRestore.hasReason;
-
-        // 前の現場・日付の入力欄を残さない。読み込みに失敗したとき前の入力（record_id 付き）が残ると、
-        // 別の日・別の現場の日報として送られ、その行が書き換わってしまう
-        if (!keepRestoredInputs) dispatchForm({ type: 'LOAD_STARTED' });
-        // 作業項目・自分の記録を読み終えたか（読み込みの失敗を知らせる文言を分けるため）
-        let reportLoaded = false;
-
-        const loadProjectDetails = async () => {
-            setIsLoading(true);
-            setSaveMessage('');
-            try {
-                const targetDate = selectedDate;
-                const tasksCacheKey = `project-tasks-directory-${selectedProjectId}`;
-                let { data: tData, fromCache: tFromCache } = await fetchWithCache(tasksCacheKey,
-                    () => fetchProjectTasksResult(selectedProjectId)
-                );
-                // 以前のキャッシュ（キー 'project-tasks-…'）は見積金額を含むので、端末から消す
-                removeCache(`project-tasks-${selectedProjectId}`);
-
-                // 有給・社内業務などの特別な共通現場で作業項目が未登録の場合は自動生成する（オンライン時のみ）
-                const project = projects.find(p => p.id === Number(selectedProjectId));
-                const COMMON_PROJECT_NAMES = [COMPANY_TASK_PROJECT_NAME, ...LEGACY_LEAVE_PROJECT_NAMES];
-                if (!tFromCache && project && COMMON_PROJECT_NAMES.includes(project.name) && (!tData || tData.length === 0)) {
-                    let defaultTaskName = '社内業務・雑務';
-                    if (project.name.includes('有給')) {
-                        defaultTaskName = '有給休暇';
-                    }
-                    const insertedData = await insertDefaultProjectTask({
-                        projectId: selectedProjectId,
-                        name: defaultTaskName,
-                        workerId: loggedInWorker.id,
-                        workerName: loggedInWorker.name,
-                    });
-                    if (insertedData) {
-                        tData = insertedData;
-                    }
-                }
-
-                if (!active) return;
-
-                const { data: rData, fromCache: rFromCache } = await fetchWithCache(taskRecordsCacheKey(selectedProjectId, loggedInWorker.id, targetDate),
-                    () => fetchTaskRecordsResult(selectedProjectId, loggedInWorker.name, targetDate)
-                );
-                const { data: sData } = await fetchWithCache(`subcontractor-records-${selectedProjectId}-${targetDate}`,
-                    () => fetchSubcontractorRecordsResult(selectedProjectId, targetDate)
-                );
-
-                // 読み込んだ行の版を覚える（キャッシュから読んだ行は古い版になり、送信で競合として止まる）
-                if (active) rememberRecordVersions(rData);
-
-                // 作業項目ごとに自分の記録を時間枠にする（記録の無い作業項目は空の枠1つ）
-                const mappedTasks = mapRecordsToTasks(tData, rData, { fromCache: rFromCache, now: Date.now() });
-
-                if (!active) return;
-                // 送信状態の「送信済み HH:MM」。この現場・日付に記録があれば、いちばん新しい更新時刻を出す
-                // （時刻が分からなければ「送信済み」だけ出す）
-                setSentStamp((rData || []).length > 0
-                    ? { key: submitTargetKey(loggedInWorker.id, selectedProjectId, targetDate), at: latestUpdatedAt(rData) ?? '' }
-                    : null);
-                // 読み込み中に下書きが復元された場合も、復元内容を優先する
-                if (!keepRestoredInputs && !wasRestored()) {
-                    dispatchForm({ type: 'LOADED', tasks: applyTaskOrder(mappedTasks, selectedProjectId), subcontractors: sData || [] });
-                }
-                reportLoaded = true;
-
-                // 既存の残業申請（理由と承認状態）を読み込む（その現場・その日・この作業員）
-                // 下書きを復元した直後は、下書きの理由を優先する
-                try {
-                    const approval = await fetchDayOvertimeApproval(selectedProjectId, loggedInWorker.name, selectedDate);
-                    if (active) setDayOvertimeApproval({ ...approval, projectId: String(selectedProjectId), date: selectedDate });
-                    if (!keepRestoredReason && active && !wasRestored()) dispatchForm({ type: 'OVERTIME_REASON_LOADED', reason: approval.reason });
-                } catch (e) {
-                    if (active) setDayOvertimeApproval(null);
-                    if (!keepRestoredReason && active && !wasRestored()) dispatchForm({ type: 'OVERTIME_REASON_LOADED', reason: '' });
-                }
-                if (!active) return;
-
-                if (project && project.foreman_worker_id === loggedInWorker.id) {
-                    const { data: allRecords } = await fetchWithCache(allTaskRecordsCacheKey(selectedProjectId),
-                        () => fetchAllProjectRecordsResult(selectedProjectId)
-                    );
-                    if (!active) return;
-                    setAllProjectRecords(allRecords || []);
-                } else {
-                    setAllProjectRecords([]);
-                }
-            } catch (error) {
-                console.error('Error loading project details:', error);
-                if (active) {
-                    showToast(reportLoaded
-                        ? '職長用の集計を読み込めませんでした。日報の入力と送信はできます。'
-                        : 'この現場の日報を読み込めませんでした。電波の良いところで、日付か現場を選び直してください。', reportLoaded ? 'warning' : 'error');
-                }
-            } finally {
-                if (active) setIsLoading(false);
-            }
-        };
-        loadProjectDetails();
-        return () => { active = false; };
-    }, [selectedProjectId, loggedInWorker, selectedDate]);
+    // 選んだ現場・日付の日報を読み込み、入力フォームに入れる
+    const { allProjectRecords, dayOvertimeApproval, setDayOvertimeApproval } = useProjectReport({
+        worker: loggedInWorker, selectedProjectId, selectedDate, projects, restore, dispatchForm, rememberRecordVersions,
+        setIsLoading, setSaveMessage, setSentStamp,
+    });
 
     // 本人がまだ確認していない「承認されました」のお知らせ
     const { approvalNotices, isAcknowledging, loadApprovalNotices, handleAcknowledgeNotices } =
@@ -431,92 +283,10 @@ const WorkerApp = () => {
     const removeTimeSlot = (taskId, slotId, recordId) =>
         dispatchForm({ type: 'SLOT_REMOVED', taskId, slotId, recordId, emptySlotId: `new-${Date.now()}` });
 
-    // 直前に入力実績がある日のこの現場のデータを、現在の日付にコピーする
-    const handleCopyPreviousDay = async () => {
-        if (blockWhileSaving()) return;
-        if (!selectedProjectId || !loggedInWorker) {
-            showToast('先に現場を選択してください。', 'error');
-            return;
-        }
-        setIsCopyingPreviousDay(true);
-        try {
-            // 現在の日付より前で、この作業員・この現場に実績がある最新の日付を1件取得
-            const sourceDate = await fetchLatestRecordDateBefore(selectedProjectId, loggedInWorker.name, selectedDate);
-            if (!sourceDate) {
-                showToast('この現場で、これより前の入力データが見つかりませんでした。', 'warning');
-                return;
-            }
-
-            // その日のこの作業員・この現場の全レコードを取得
-            const srcRecords = await fetchTaskRecords(selectedProjectId, loggedInWorker.name, sourceDate);
-            if (srcRecords.length === 0) {
-                showToast('コピー元のデータが見つかりませんでした。', 'warning');
-                return;
-            }
-
-            const ok = await confirm({
-                title: '前回の作業をコピー',
-                message: `${sourceDate} の入力内容を現在の入力欄にコピーします。${hasUnsavedChanges ? '未送信の入力内容は上書きされます。' : ''}コピー元にある作業項目は、この日の送信済みの時間も送信時に置き換わります。よろしいですか？`,
-                confirmText: 'コピーする',
-                variant: hasUnsavedChanges ? 'danger' : 'primary',
-            });
-            if (!ok) return;
-
-            // 現在表示中の作業項目のうち、コピー元に実績があるものだけを対象にする
-            const matchedTaskIds = matchCopiedTaskIds(tasks, srcRecords);
-            if (matchedTaskIds.size === 0) {
-                showToast(`${sourceDate} の実績はありましたが、現在の作業項目と一致するものがありませんでした。`, 'warning');
-                return;
-            }
-
-            dispatchForm({ type: 'PREVIOUS_DAY_COPIED', records: srcRecords, matchedTaskIds, now: Date.now() });
-            showToast(`${sourceDate} の作業を${matchedTaskIds.size}件コピーしました。内容を確認して送信してください。`, 'success');
-        } catch (e) {
-            console.error('Copy previous day error:', e);
-            showToast('前回の作業のコピーに失敗しました。', 'error');
-        } finally {
-            setIsCopyingPreviousDay(false);
-        }
-    };
-
     // 仮 id に UUID を使い、保存時にそのまま DB の id にする（応答が届かず再送しても二重登録にならない）
     const addSubcontractor = () => dispatchForm({ type: 'SUBCONTRACTOR_ADDED', id: 'temp-' + newClientUuid() });
     const updateSubcontractor = (id, field, value) => dispatchForm({ type: 'SUBCONTRACTOR_CHANGED', id, field, value });
     const removeSubcontractor = (id) => dispatchForm({ type: 'SUBCONTRACTOR_REMOVED', id });
-
-    const handleAddNewTask = async () => {
-        if (blockWhileSaving()) return;
-        if (!selectedProjectId) return;
-        
-        const project = projects.find(p => p.id === Number(selectedProjectId));
-        const isForeman = project && project.foreman_worker_id === loggedInWorker.id;
-        const hasNoForeman = project && !project.foreman_worker_id;
-        if (!isForeman && !hasNoForeman) {
-            showToast("新しい作業項目の追加は職長のみ可能です。追加が必要な場合は職長に依頼してください。", 'error');
-            return;
-        }
-
-        const taskName = await prompt({
-            title: '作業項目の追加',
-            message: '追加する作業項目の名称を入力してください。',
-            placeholder: '例：屋根：高圧洗浄',
-            confirmText: '追加する',
-        });
-        if (!taskName || taskName.trim() === '') return;
-        setIsLoading(true);
-        try {
-            const newTaskOrder = nextTaskOrder(tasks);
-            const ins = await insertProjectTask({
-                projectId: selectedProjectId,
-                name: taskName.trim(),
-                order: newTaskOrder,
-                workerId: loggedInWorker.id,
-                workerName: loggedInWorker.name,
-            });
-            dispatchForm({ type: 'TASK_ADDED', task: buildNewTask(ins, `new-${Date.now()}`) });
-        } catch (e) { console.error(e); showToast(describeSaveError(e, { action: '作業項目を追加', fallback: '作業項目の追加に失敗しました。' }), 'error'); }
-        finally { setIsLoading(false); }
-    };
 
     // ========== 自動保存 (オートセーブ) ==========
     const cancelScheduledAutosave = useDraftAutosave({
@@ -654,350 +424,27 @@ const WorkerApp = () => {
         setHasUnsavedChanges(true);
     };
 
-    // ========== 入力済み現場レコードの削除 ==========
-    const handleDeleteProjectRecords = async (project) => {
-        if (blockWhileSaving()) return;
-        const dateLabel = new Date(selectedDate + 'T00:00:00').toLocaleDateString('ja-JP', { month: 'long', day: 'numeric' });
-        const isSelectedProject = String(selectedProjectId) === String(project.id);
-        // 削除済みの記録を指す下書きを残すと、復元・送信で記録がよみがえる。下書きも一緒に消すので、その旨を伝える
-        const hasDraft = draftQueue.some(d => isSameDraftTarget(d, project.id, selectedDate, loggedInWorker.name, loggedInWorker.id));
-        const draftNote = hasDraft || (isSelectedProject && hasUnsavedChanges)
-            ? '\n未送信の入力内容・下書きも破棄されます。'
-            : '';
-        const ok = await confirm({
-            title: '入力記録の削除',
-            message: `「${project.name}」の ${dateLabel} の入力記録をすべて削除しますか？${draftNote}\nこの操作は取り消せません。`,
-            confirmText: '削除する',
-            variant: 'danger',
-        });
-        if (!ok) return;
-
-        let deleted = false;
-        try {
-            await deleteProjectDayRecords({
-                projectId: project.id,
-                workerName: loggedInWorker.name,
-                date: selectedDate,
-            });
-            deleted = true;
-
-            // 削除した現場が現在選択中なら入力欄をリセットする。
-            // 予約済みの自動保存は削除前の入力（削除済みの record_id）を持つので、世代を上げて書き込ませない
-            if (isSelectedProject) {
-                cancelScheduledAutosave();
-                dispatchForm({ type: 'PROJECT_DAY_CLEARED', now: Date.now() });
-            }
-
-            // 消したので「送信済み」の表示も外す
-            const deletedKey = submitTargetKey(loggedInWorker.id, project.id, selectedDate);
-            setSentStamp(current => (current?.key === deletedKey ? null : current));
-
-            // この現場・日付の下書きは削除済みの record_id を持つため、残すと復元・送信で記録がよみがえる
-            deleteDraft(project.id, selectedDate, loggedInWorker.name, loggedInWorker.id);
-            // 承認申請も一緒に消えるので、職長の承認待ち一覧を取り直す
-            loadPendingApprovals();
-            loadPendingAllowanceApprovals();
-
-            // 消した記録がオフライン用のキャッシュに残らないようにする（空になった現場も空で書き直す）。
-            // 取り直せなかったときに古い内容を残さないよう、先に消しておく
-            refreshDailyRecordCaches(loggedInWorker.id, selectedDate, [String(project.id)], null);
-
-            // その現場への会社出発時間も DB で一緒に消えたので、読み直す（古い版のまま送ると競合で止まる）
-            await reloadDeparture();
-
-            // workerDailyAllRecords を再取得
-            const latestDailyRecords = await fetchWorkerDailyRecords(loggedInWorker.name, selectedDate);
-            setWorkerDailyAllRecords(latestDailyRecords);
-            refreshDailyRecordCaches(loggedInWorker.id, selectedDate, [String(project.id)], latestDailyRecords);
-
-            showToast(`「${project.name}」の入力記録を削除しました。`, 'success');
-        } catch (e) {
-            console.error(e);
-            if (deleted) {
-                // 削除自体は成功している。表示の更新だけが失敗した状態。
-                showToast('削除しましたが、画面の更新に失敗しました。再読み込みしてください。', 'warning');
-            } else {
-                showToast('削除に失敗しました。', 'error');
-            }
-        }
-    };
+    // ========== 前回の作業のコピー・作業項目の追加・入力済み現場の削除 ==========
+    const { isCopyingPreviousDay, handleCopyPreviousDay, handleAddNewTask, handleDeleteProjectRecords } = useReportActions({
+        worker: loggedInWorker, selectedProjectId, selectedDate, projects, tasks, hasUnsavedChanges, draftQueue, dispatchForm,
+        blockWhileSaving, cancelScheduledAutosave, deleteDraft, reloadDeparture, setIsLoading, setSentStamp, setWorkerDailyAllRecords,
+        loadPendingApprovals, loadPendingAllowanceApprovals,
+    });
 
     // ========== 送信 ==========
-    const handleSubmit = async () => {
-        if (!selectedProjectId || tasks.length === 0) return;
-        
-        // 片方未入力・開始と終了が同じ・16時間超・協力業者の人数・会社出発時間のチェック（見つけた順に知らせる）
-        const validationErrors = validateDailyReport({
-            tasks, tasksWithCalculation, subcontractors, showDepartureField, departureInput, thisFirstStart,
-        });
-        validationErrors.forEach(message => showToast(message, 'error'));
-        if (validationErrors.length > 0) return;
-
-        if (timeOverlapWarnings.length > 0) {
-            showToast('時間の重複または不整合の警告が出ています。入力内容を修正してください。', 'error');
-            return;
-        }
-
-        // 休憩設定を読み終えていない・読めなかったまま送ると、保存済みの休憩がこの画面の値（標準）で上書きされ、
-        // 同じ日の他の現場の時間も計算し直される
-        if (isLoadingBreakSettings) {
-            showToast('休憩設定を読み込み中です。少し待ってから送信してください。', 'warning');
-            return;
-        }
-        if (breakSettingsLoadFailed) {
-            const ok = await confirm({
-                title: '休憩設定を読み込めていません',
-                message: 'この日の休憩設定を読み込めなかったため、標準の休憩で表示しています。このまま送信すると、この日の休憩設定と、他の現場の時間も標準の休憩で計算し直されます。送信しますか？',
-                confirmText: '標準の休憩で送信',
-                variant: 'danger',
-            });
-            if (!ok) return;
-        }
-
-        setIsSaving(true);
-        setSaveMessage('');
-        // 送信を始めた作業員・現場・日付。送信中は切り替えられないが、念のため後処理の前に変わっていないか確かめる
-        const submitTarget = { workerId: loggedInWorker.id, projectId: String(selectedProjectId), date: selectedDate };
-        const isStillSubmitTarget = () => {
-            const current = currentTargetRef.current;
-            return current.workerId === submitTarget.workerId
-                && current.projectId === submitTarget.projectId
-                && current.date === submitTarget.date;
-        };
-        try {
-            const targetDate = selectedDate;
-            const project = projects.find(p => p.id === Number(selectedProjectId));
-            const isForeman = project && project.foreman_worker_id === loggedInWorker.id;
-            const dailyRecordsForBreakRecalc = await fetchWorkerDailyRecords(loggedInWorker.name, targetDate);
-
-            // 端末のキャッシュから読んだ行が、サーバーではもう消されていることがある（自分が別の端末で消した・送り直した等）。
-            // そのまま送ると「消えていたら追加し直す」処理で消した日報が復活し、二重に計上されるので送信を止める
-            if (hasVanishedCachedRecord(tasks, dailyRecordsForBreakRecalc)) {
-                showToast('この日の記録が、電波が無い間に別の端末か管理画面で変わっています。日付か現場を選び直して最新の内容を読み込み、入力し直してください。', 'error');
-                return;
-            }
-
-            // --- 1件ずつの逐次 await（N+1）を避け、操作種別ごとにまとめて実行する ---
-            // 空にした既存の枠は削除、時刻のある枠は更新か追加。休憩設定は日単位のため、同じ日に別現場へ保存済みの
-            // 時刻付き実績も今の休憩で計算し直して更新に回す（tasks と tasksWithCalculation は添字がそろっている）
-            const {
-                deleteIds, updateOps, insertPayloads, insertSlotKeys, updateSlotKeys, clearedSlotKeys, otherProjectOvertimeTotals,
-            } = buildRecordOps({
-                tasks,
-                tasksWithCalculation,
-                dailyRecords: dailyRecordsForBreakRecalc,
-                selectedProjectId,
-                projects,
-                targetDate,
-                breakDurations: effectiveBreakDurations,
-                earlyRuleActive,
-            });
-
-            // 協力業者（職長のみ）
-            const { subcontractorUpdates, subInsertPayloads } = isForeman
-                ? buildSubcontractorOps(subcontractors)
-                : { subcontractorUpdates: [], subInsertPayloads: [] };
-
-            // 残業承認の同期対象（この現場は理由つき、休憩再計算で残業が変わる他現場は理由を維持）
-            // 承認が要るのは、終業後の残業と条件外の早出（作業・会社出発）。条件内の早出は承認申請に含めない。
-            // 承認申請の時間は DB が保存済みの日報から求める（ここで求めた値は承認済みが戻るかの判定に使うだけ）
-            const overtimeTotal = round2(tasksWithCalculation.reduce(
-                (sum, tc) => sum + (Number(tc.total_late) || 0), 0
-            ) + departureCalc.earlyUnapprovedHours);
-            const overtimeSyncs = [
-                { project_id: Number(selectedProjectId), total: overtimeTotal, reason: overtimeReason ?? null },
-                ...[...otherProjectOvertimeTotals].map(([projectId, total]) => ({ project_id: Number(projectId), total: round2(total) })),
-            ];
-
-            // 読み込んだときの版。他の人が先に直していたら DB が何も保存せずに競合（PT409）で止める
-            const expectedVersions = buildExpectedVersions(
-                [...deleteIds, ...updateOps.map(op => op.id)], recordVersionsRef.current
-            );
-            const progressPayload = isForeman ? buildProgressPayload(tasks) : [];
-
-            // 日報・進捗・協力業者・承認申請・休憩設定を1トランザクションで保存する（途中で失敗しても何も保存されない）
-            const { insertedIds, remapped, approvalSyncFailed, breakSaved, versions, departure: savedDeparture } = await saveDailyReport({
-                worker_name: loggedInWorker.name,
-                worker_id: loggedInWorker.id,
-                project_id: Number(selectedProjectId),
-                date: targetDate,
-                delete_ids: deleteIds,
-                updates: updateOps,
-                inserts: insertPayloads,
-                expected_versions: expectedVersions,
-                progress: progressPayload,
-                break_durations: effectiveBreakDurations,
-                // 会社出発時間。欄を出していないとき（現場①でない・遠方でない・読み込めていない）や、
-                // 読み込んだ値から変えていないときは送らず、保存済みの値に触れない（事務の修正と競合させない）
-                ...(showDepartureField && isDepartureChanged ? {
-                    departure: {
-                        project_id: Number(selectedProjectId),
-                        departure_time: departureInput || null,
-                        expected_updated_at: dayDeparture.row?.updated_at ?? null,
-                    },
-                } : {}),
-                deleted_subcontractor_ids: isForeman ? deletedSubcontractorIds : [],
-                subcontractor_updates: subcontractorUpdates,
-                subcontractor_inserts: subInsertPayloads,
-                overtime: overtimeSyncs,
-                // 時間を入力していない作業項目は日報が保存されないので、作業手当の申請にも含めない
-                allowance_task_names: tasksWithCalculation
-                    .filter(tc => tc.work_allowance && tc.has_any_input)
-                    .map(tc => tc.name),
-            });
-
-            // 保存後の出発時間（DB が求めた移動時間を含む）。次の送信の版にもなる
-            if (savedDeparture !== undefined) {
-                applySavedDeparture(targetDate, savedDeparture, isStillSubmitTarget());
-            }
-            // 保存後の版（この日の全現場の行）を覚え、次の送信で使う
-            if (versions) rememberRecordVersions(Object.entries(versions).map(([id, updatedAt]) => ({ id, updated_at: updatedAt })));
-            const sentProgress = new Map(progressPayload.map(p => [p.id, p.progress_percentage]));
-
-            // 返り順は inserts と一致するため id を書き戻す（state は直接書き換えず、新しいオブジェクトで更新する）
-            // 元の行が消えていて追加し直した分も、新しい id に差し替える
-            const insertedIdByKey = buildInsertedIdMap(insertedIds, insertSlotKeys, remapped, updateSlotKeys);
-            if (remapped.length > 0) {
-                showToast('管理者側で削除されていた日報があったため、送信内容で登録し直しました。', 'warning');
-            }
-            if (approvalSyncFailed) {
-                showToast('日報は保存しましたが、残業・作業手当の承認申請を更新できませんでした。もう一度送信してください。', 'warning');
-            } else if (
-                dayOvertimeApproval?.projectId === String(selectedProjectId)
-                && dayOvertimeApproval?.date === targetDate
-                && dayOvertimeApproval.status === 'approved'
-                && overtimeTotal > 0
-                && round2(dayOvertimeApproval.approved_hours ?? 0) !== overtimeTotal
-            ) {
-                // DB 関数 _sync_overtime_approval と同じ判定: 承認済みの時間外が変わると承認待ちに戻る
-                showToast('承認済みの時間外が変わったため、もう一度職長の承認待ちになりました。', 'warning');
-            }
-            // 承認状態とお知らせを取り直す（承認待ちに戻ったお知らせは消える）
-            const savedProjectId = String(selectedProjectId);
-            fetchDayOvertimeApproval(savedProjectId, loggedInWorker.name, targetDate)
-                .then(approval => setDayOvertimeApproval(current =>
-                    // 取り直しの間に別の現場・日付を読み込んでいたら、その状態を上書きしない
-                    current && (current.projectId !== savedProjectId || current.date !== targetDate)
-                        ? current
-                        : { ...approval, projectId: savedProjectId, date: targetDate }
-                ))
-                .catch(e => {
-                    console.error('Refresh overtime approval failed:', e);
-                    showToast('日報は保存しましたが、残業の承認状態を読み込めませんでした。画面を読み込み直してください。', 'warning');
-                });
-            loadApprovalNotices();
-            const savedTaskIds = new Set(tasks.map(t => t.id));
-            // 送信中に現場・日付・作業員が変わっていたら、送った内容の id を今の入力欄に書き戻さない
-            // （同じ作業項目 id の別の日の入力欄に、送った日の record_id が入ってしまうため）
-            if (isStillSubmitTarget()) {
-                // 送った進捗を DB の値にし、新しい id を書き戻す。キャッシュから読んだ行の印は外す
-                dispatchForm({ type: 'SUBMIT_SUCCEEDED', result: { savedTaskIds, insertedIdByKey, clearedSlotKeys, sentProgress } });
-            }
-
-            // 協力業者は DB 側で id が振られるため取り直す（仮 id のままだと次の送信で二重に追加される）
-            if (isForeman) {
-                // 読み込み時と同じキャッシュキーで取り直し、オフライン用のキャッシュも新しい内容にする
-                // （以前はキャッシュを更新しておらず、オフラインで開き直すと送信前の内容が出ていた）
-                try {
-                    const { data: freshSubs, fromCache } = await fetchWithCache(`subcontractor-records-${selectedProjectId}-${targetDate}`,
-                        () => fetchSubcontractorRecordsResult(selectedProjectId, targetDate)
-                    );
-                    if (fromCache) throw new Error('offline');
-                    if (isStillSubmitTarget()) {
-                        dispatchForm({ type: 'SUBCONTRACTORS_REFRESHED', subcontractors: freshSubs || [] });
-                    }
-                } catch (e) {
-                    console.error('Refresh subcontractors failed:', e);
-                    showToast('日報は保存しましたが、協力業者の一覧を取り直せませんでした。画面を開き直してから再度送信してください。', 'warning');
-                }
-            }
-
-            // 休憩設定は save_daily_report が日報と同じトランザクションで保存した。ここでは端末のキャッシュと画面の状態だけを更新する。
-            // （保存されなかった＝想定外の応答なら、未送信のままにしてもう一度送ってもらう）
-            let breakSaveFailed = false;
-            try {
-                if (!breakSaved) throw new Error('休憩設定が保存されませんでした');
-                applySavedBreakSettings(targetDate, effectiveBreakDurations, isStillSubmitTarget());
-            } catch (e) {
-                console.error('Break settings save error:', e);
-                breakSaveFailed = true;
-                showToast('日報は保存しましたが、休憩設定の保存に失敗しました。もう一度送信してください。', 'warning');
-            }
-
-            // リフレッシュ（保存は成功済み。失敗しても保存自体は成功扱いにする）
-            let latestDailyRecords = dailyRecordsForBreakRecalc;
-            let refreshedDailyRecords = null;
-            try {
-                latestDailyRecords = await fetchWorkerDailyRecords(loggedInWorker.name, targetDate);
-                refreshedDailyRecords = latestDailyRecords;
-                if (isStillSubmitTarget()) {
-                    setWorkerDailyAllRecords(latestDailyRecords);
-                    setWorkerDailyRecordsKey(`${loggedInWorker.id}|${targetDate}`);
-                }
-            } catch (e) {
-                console.error('Refresh after submit failed:', e);
-                showToast('保存しましたが、一覧の更新に失敗しました。再読み込みしてください。', 'warning');
-            }
-            // オフライン用のキャッシュも保存後の内容にする（古いまま残すと、オフラインで開き直したとき消した行が出て、送信で復活する）。
-            // 休憩の再計算で他の現場の行も変わるので、その日に記録のある現場はすべて書き直す
-            const touchedProjectIds = new Set([
-                String(selectedProjectId),
-                ...dailyRecordsForBreakRecalc.map(r => String(r.project_id)),
-                ...latestDailyRecords.map(r => String(r.project_id)),
-            ]);
-            refreshDailyRecordCaches(loggedInWorker.id, targetDate, touchedProjectIds, refreshedDailyRecords);
-
-            // 送信は成功しているので、下書きの掃除に失敗しても送信自体はエラーにしない。
-            deleteDraft(selectedProjectId, selectedDate, loggedInWorker.name, loggedInWorker.id);
-            if (isStillSubmitTarget()) {
-                // 承認申請や休憩設定の保存に失敗したときは「未送信」のままにして、もう一度送れるようにする
-                // （下書きは自動保存が送信後の内容で作り直す）
-                setHasUnsavedChanges(approvalSyncFailed || breakSaveFailed);
-            }
-            // 日報は会社に届いた。送信ボタンの上に「送信済み HH:MM」を出す（未送信が残るときは「未送信」が優先される）
-            setSentStamp({ key: submitTargetKey(submitTarget.workerId, submitTarget.projectId, targetDate), at: new Date().toISOString() });
-
-            const breakSummary = formatBreakSummary(effectiveBreakDurations);
-            // 描画時の totalDailyHours は送信開始時点の値なので、保存した内容と最新の他現場実績から計算し直す
-            const savedDailyHours = tasksWithCalculation.reduce((sum, tc) => sum + (tc.total_hours || 0), 0)
-                + departureCalc.travelHours
-                + sumOtherProjectsHours(latestDailyRecords, selectedProjectId, targetDate, effectiveBreakDurations)
-                + (departureRowElsewhere ? Number(dayDeparture.row.travel_hours) || 0 : 0);
-            if (isStillSubmitTarget() && !approvalSyncFailed && !breakSaveFailed) {
-                setSaveMessage(`日報を送信しました｜本日合計 ${savedDailyHours.toFixed(1)}h｜休憩 ${breakSummary}`);
-                setTimeout(() => setSaveMessage(''), 5000);
-            }
-        } catch (error) {
-            console.error('Submit error:', error);
-            if (isNetworkSaveError(error, navigator.onLine)) {
-                const saved = saveDraft({
-                    workerName: loggedInWorker.name,
-                    workerId: loggedInWorker.id,
-                    selectedProjectId,
-                    selectedDate,
-                    tasks,
-                    subcontractors,
-                    deletedSubcontractorIds,
-                    breakDurations: effectiveBreakDurations,
-                    overtimeReason,
-                    departureTime: departureInput,
-                });
-                if (saved) {
-                    showToast('通信エラーが発生したため、未送信の下書きとして保存しました。', 'warning');
-                } else {
-                    // 端末に保存すらできていない。画面を閉じると入力が消えるので強く警告する。
-                    showToast('通信エラーが発生し、下書きの保存にも失敗しました。この画面を閉じずに電波の良いところで再送信してください。', 'error');
-                }
-            } else if (isConflictError(error)) {
-                // 他の人が先に直していた。入力は残したまま、最新の内容を読み込み直してもらう
-                showToast(`${describeSaveError(error)}（日付か現場を選び直すと、最新の内容を読み込みます）`, 'error');
-            } else {
-                showToast(describeSaveError(error), 'error');
-            }
-        } finally {
-            setIsSaving(false);
-        }
-    };
+    const handleSubmit = useDailyReportSubmit({
+        worker: loggedInWorker, selectedProjectId, selectedDate, projects, currentTargetRef,
+        // 入力
+        tasks, tasksWithCalculation, subcontractors, deletedSubcontractorIds, overtimeReason, timeOverlapWarnings, dispatchForm,
+        // 休憩・会社出発時間
+        effectiveBreakDurations, isLoadingBreakSettings, breakSettingsLoadFailed, applySavedBreakSettings, earlyRuleActive,
+        dayDeparture, departureInput, departureCalc, thisFirstStart, showDepartureField, isDepartureChanged, departureRowElsewhere, applySavedDeparture,
+        // 版・承認・下書き・その日の実績
+        recordVersionsRef, rememberRecordVersions, dayOvertimeApproval, setDayOvertimeApproval, loadApprovalNotices, saveDraft, deleteDraft,
+        setWorkerDailyAllRecords, setWorkerDailyRecordsKey,
+        // 送信の状態
+        setIsSaving, setSaveMessage, setSentStamp,
+    });
 
     if (isAuthLoading) {
         return <div className="min-h-screen flex items-center justify-center bg-slate-100"><Loader2 className="w-12 h-12 text-blue-500 animate-spin" /></div>;
