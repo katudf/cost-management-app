@@ -7,6 +7,7 @@ import { getStampSignedUrl } from './utils/stampStorage';
 import { DEFAULT_HOURLY_WAGE } from './hooks/useSystemSettings';
 import { floorYen } from './utils/yenRounding';
 import { calcFixedFees, hasActiveFixedFees } from './utils/fixedFees';
+import { subtotalFromTotal } from './utils/grossProfit';
 import { toDateStr } from './utils/dateUtils';  // ローカル日付（toISOString は UTC で朝 9 時前に前日になる）
 
 // ============================================================
@@ -512,6 +513,23 @@ export const copyEstimateItemsToProjectTasks = async (projectId, estimateItems) 
 
   const { error: insertError } = await supabase.from('ProjectTasks').insert(rows);
   if (insertError) throw insertError;
+};
+
+// ============================================================
+// 現場に紐付いた「受注」の見積と、その税抜合計（契約金額の入力に使う）
+// ============================================================
+export const fetchOrderedEstimateSubtotals = async (projectId) => {
+  const { data, error } = await supabase
+    .from('estimates')
+    .select('id, title, total_with_tax, tax_rate')
+    .eq('project_id', projectId)
+    .eq('status', ESTIMATE_STATUS.ORDERED)
+    .is('deleted_at', null)
+    .order('id', { ascending: true });
+  if (error) throw error;
+  return (data || [])
+    .filter((e) => Number(e.total_with_tax) > 0)
+    .map((e) => ({ id: e.id, title: e.title, subtotal: subtotalFromTotal(e.total_with_tax, e.tax_rate ?? 0.1) }));
 };
 
 // ============================================================

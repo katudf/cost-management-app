@@ -451,10 +451,12 @@ const WorkerApp = () => {
             setSaveMessage('');
             try {
                 const targetDate = selectedDate;
-                const tasksCacheKey = `project-tasks-${selectedProjectId}`;
+                const tasksCacheKey = `project-tasks-directory-${selectedProjectId}`;
                 let { data: tData, fromCache: tFromCache } = await fetchWithCache(tasksCacheKey,
                     () => fetchProjectTasksResult(selectedProjectId)
                 );
+                // 以前のキャッシュ（キー 'project-tasks-…'）は見積金額を含むので、端末から消す
+                removeCache(`project-tasks-${selectedProjectId}`);
 
                 // 有給・社内業務などの特別な共通現場で作業項目が未登録の場合は自動生成する（オンライン時のみ）
                 const project = projects.find(p => p.id === Number(selectedProjectId));

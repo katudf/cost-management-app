@@ -68,7 +68,8 @@ export const fetchWorkerReportData = async ({
 }) => {
     const { data: recordsData, error: recordsError } = await supabase
         .from('TaskRecords')
-        .select('*, ProjectTasks(name, projectId)')
+        // 作業員も使うので、工種は金額を含まないビューから読む
+        .select('*, ProjectTasks:project_tasks_directory(name, projectId)')
         .eq('worker_name', workerName)
         .gte('date', days[0])
         .lte('date', days[6]);

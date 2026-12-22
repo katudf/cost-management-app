@@ -1,6 +1,7 @@
 import React from 'react';
 import { Layout, TrendingUp, TrendingDown, Clipboard, Settings } from 'lucide-react';
 import { PROJECT_STATUS } from '../../utils/constants';
+import GrossProfitPanel from './GrossProfitPanel';
 
 const DashboardTab = ({
     activeProject,
@@ -63,6 +64,8 @@ const DashboardTab = ({
                     </div>
                 </div>
             </div>
+
+            <GrossProfitPanel project={activeProject} summaryData={summaryData} />
 
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-4 border-b pb-4">
                 <h2 className="text-lg font-bold flex items-center gap-2 text-slate-800"><Layout className="text-blue-500 w-5 h-5" /> 項目別詳細予測</h2>

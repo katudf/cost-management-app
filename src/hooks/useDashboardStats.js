@@ -34,7 +34,7 @@ export function useDashboardStats({ projects, activeProject, hourlyWage }) {
     }, [projects]);
 
     const summaryData = useMemo(() => {
-        if (!activeProject || !activeProject.masterData) return { items: [], travel: null, totalActual: 0, totalTarget: 0, totalActualNinku: 0, totalTargetNinku: 0, totalPredictedProfitLoss: 0, subcontractorCost: 0 };
+        if (!activeProject || !activeProject.masterData) return { items: [], travel: null, totalActual: 0, totalTarget: 0, totalActualNinku: 0, totalTargetNinku: 0, laborCost: 0, totalPredictedProfitLoss: 0, subcontractorCost: 0 };
         const items = activeProject.masterData.map(m => {
             const taskRecords = activeProject.records.filter(r => r.taskId === m.id);
             const actual = taskRecords.reduce((sum, r) => sum + Number(r.hours), 0);
@@ -85,6 +85,8 @@ export function useDashboardStats({ projects, activeProject, hourlyWage }) {
             totalTarget,
             totalActualNinku,
             totalTargetNinku,
+            // 労務費（移動を含む実績 × 人工単価）。粗利の原価に使う
+            laborCost: totalActual * (Number(hourlyWage) || 0),
             totalPredictedProfitLoss: isUnknown ? null : totalPredictedProfitLoss - subcontractorCost - travelCost,
             subcontractorCost
         };

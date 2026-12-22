@@ -24,6 +24,7 @@ CREATE TABLE public.Projects (
   isPaid bool,               -- 支払完了フラグ
   estimatePdfUrl text,       -- 見積書PDF
   contractPdfUrl text,       -- 契約書PDF
+  contract_amount int8,      -- 契約金額（税抜・円）。NULL は未入力。粗利の計算に使う。管理者・事務だけが読める（projects_directory に足さないこと）
   status text,               -- ステータス（見積/予定/施工中/完了）
   customerId int8,           -- 顧客ID
   bar_color text,            -- 配置図での表示色

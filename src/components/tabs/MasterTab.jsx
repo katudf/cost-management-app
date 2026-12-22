@@ -5,6 +5,7 @@ import { useProjectSuspensions } from '../../hooks/useProjectSuspensions';
 import { useToast } from '../Toast';
 import DashboardTab from './DashboardTab';
 import InputTab from './InputTab';
+import ContractAmountField from './ContractAmountField';
 import CustomerCombobox from '../../estimate-editor/CustomerCombobox';
 import EarlyOvertimeConditions from './EarlyOvertimeConditions';
 import SiteManagerFields from './SiteManagerFields';
@@ -198,6 +199,7 @@ const MasterTab = ({
                                 placeholder="元のシステムの工事CD（例: 4-006000）。仕入先台帳の行がこの現場に紐付きます"
                                 className="w-full bg-white p-2 rounded-lg border-2 border-blue-200 font-bold outline-none focus:border-blue-500 mb-4"
                             />
+                            <ContractAmountField key={activeProject.id} project={activeProject} saveProjectField={handleProjectDateChange} />
                             <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4">
                                 <div>
                                     <label className="text-xs font-bold text-blue-600 block mb-2 uppercase">現場ステータス</label>

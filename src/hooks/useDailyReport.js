@@ -78,9 +78,9 @@ export async function fetchWorkerBreakSettingsForRange(workerName, from, to) {
     return data || [];
 }
 
-/** 指定現場の工種一覧。 */
+/** 指定現場の工種一覧。作業員に見積金額を渡さないよう、金額の列を含まないビューから読む（docs/roadmap.md P2-2）。 */
 export const fetchProjectTasksResult = (projectId) =>
-    supabase.from('ProjectTasks').select('*')
+    supabase.from('project_tasks_directory').select('*')
         .eq('projectId', projectId)
         .order('order', { ascending: true });
 
