@@ -34,6 +34,8 @@ const mapProjectRow = (p) => ({
     startDate: p.startDate || null,
     endDate: p.endDate || null,
     bar_color: p.bar_color || null,
+    // 契約金額（税抜）。null は未入力（0 円と区別する）
+    contract_amount: p.contract_amount ?? null,
     show_on_home: p.show_on_home ?? true,
     ...projectEarlyFields(p),
 });

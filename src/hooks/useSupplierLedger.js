@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { supabase } from '../lib/supabase';
 import { fetchAllPages } from '../lib/fetchAllPages';
+import { SUPPLIER_LEDGER_ENTRY_TYPE } from '../utils/constants';
 
 /**
  * 仕入先台帳（SupplierLedgerEntries）のデータアクセス（docs/specs/supplier-ledger.md）。
@@ -27,6 +28,21 @@ const fetchSupplierLedgerEntries = async () => {
         .order('supplier_name', { ascending: true })
         .order('entry_date', { ascending: true })
         .order('sort_order', { ascending: true })
+        .order('id', { ascending: true }), FETCH_PAGE_SIZE);
+    if (error) throw error;
+    return data || [];
+};
+
+/**
+ * 現場に紐付いた仕入の行の金額だけを取得する（粗利の原価用）
+ * @param {number} projectId
+ */
+export const fetchProjectLedgerCostRows = async (projectId) => {
+    const { data, error } = await fetchAllPages(() => supabase
+        .from('SupplierLedgerEntries')
+        .select('id, entry_type, cost_element, amount_excl_tax, amount_incl_tax, tax_amount')
+        .eq('project_id', projectId)
+        .eq('entry_type', SUPPLIER_LEDGER_ENTRY_TYPE.PURCHASE)
         .order('id', { ascending: true }), FETCH_PAGE_SIZE);
     if (error) throw error;
     return data || [];

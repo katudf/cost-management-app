@@ -224,8 +224,8 @@ $$;
 
 | テーブル | admin | approver / office | worker | viewer |
 |---|---|---|---|---|
-| `Projects` | ✅ | ✅ | R（担当工事の把握用） | R（工程表表示分） |
-| `ProjectTasks` | ✅ | ✅ | R | ― |
+| `Projects` | ✅ | ✅ | 基表は不可。金額・顧客を含まない `projects_directory` を R | R（工程表表示分） |
+| `ProjectTasks` | ✅ | ✅ | 見積金額を含まない `project_tasks_directory` を R（基表の R は `20261226010000` で撤去） | ― |
 | `TaskRecords`（日報） | ✅ | ✅ | ✅（共有アカウントのため全作業員分。`worker_id` は画面内選択で付与） | ― |
 | `SubcontractorRecords` | ✅ | ✅ | ― | ― |
 | `Assignments`（配置表） | ✅ | ✅ | R | R |
@@ -689,7 +689,7 @@ CREATE POLICY "inventory images delete authenticated" ON storage.objects
 
 - 暫定契約の作成は `SubcontractorRecords` の BEFORE トリガー（SECURITY DEFINER）が行う。worker は契約の基表に書けない。
 - 2 つのビューは `workers_directory` と同じ SECURITY DEFINER ビュー方式（`current_staff_role() = 'worker' OR is_office_or_admin()` で絞る）。
-- **マイグレーションC（未実施）**: 旧クライアント（PWA）が消えたのを確認してから、`subcontractor_records_select_worker`（worker の全行 SELECT）を撤去し、職長画面は上記ビューと RPC だけを使う。それまでは、worker は基表の `unit_price` を読める（現行どおり）。
+- **マイグレーションC（2026-12-10 に適用済み）**: `subcontractor_records_select_worker`（worker の全行 SELECT）を撤去した。職長画面は上記ビューだけを使い、worker は基表の `unit_price` を読めない。
 - 匿名の工程表は `get_public_schedule`（トークン付き RPC）のまま。下請け会社の配置行は `Workers` に残るので変更なし。
 
 ## 11. 日報画面からの有給・振休（2026-11 追加）

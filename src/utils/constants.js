@@ -267,7 +267,8 @@ export const SUPPLIER_LEDGER_ENTRY_TYPE = {
 };
 export const SUPPLIER_LEDGER_ENTRY_TYPE_LIST = Object.values(SUPPLIER_LEDGER_ENTRY_TYPE);
 // 要素（原文のまま持つので、ここは入力候補）
-export const SUPPLIER_LEDGER_COST_ELEMENT_LIST = ['材料費', '経費', '外注費', '塗料費用'];
+export const SUPPLIER_LEDGER_OUTSOURCE_ELEMENT = '外注費';
+export const SUPPLIER_LEDGER_COST_ELEMENT_LIST = ['材料費', '経費', SUPPLIER_LEDGER_OUTSOURCE_ELEMENT, '塗料費用'];
 
 // === 配置表 スケジュール種別 ===
 // 有給・振休（半日を含む 6 種別）は作業員も日報画面から入力する（src/utils/leaveUtils.js）。

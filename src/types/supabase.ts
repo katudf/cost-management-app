@@ -139,6 +139,13 @@ export type Database = {
             foreignKeyName: "Assignments_projectTaskId_fkey"
             columns: ["projectTaskId"]
             isOneToOne: false
+            referencedRelation: "project_tasks_directory"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "Assignments_projectTaskId_fkey"
+            columns: ["projectTaskId"]
+            isOneToOne: false
             referencedRelation: "ProjectTasks"
             referencedColumns: ["id"]
           },
@@ -1803,6 +1810,7 @@ export type Database = {
           actual_departure_time: string | null
           assignment_target_ninku: number | null
           bar_color: string | null
+          contract_amount: number | null
           contractPdfUrl: string | null
           created_at: string
           customerId: number | null
@@ -1837,6 +1845,7 @@ export type Database = {
           actual_departure_time?: string | null
           assignment_target_ninku?: number | null
           bar_color?: string | null
+          contract_amount?: number | null
           contractPdfUrl?: string | null
           created_at?: string
           customerId?: number | null
@@ -1870,6 +1879,7 @@ export type Database = {
           actual_departure_time?: string | null
           assignment_target_ninku?: number | null
           bar_color?: string | null
+          contract_amount?: number | null
           contractPdfUrl?: string | null
           created_at?: string
           customerId?: number | null
@@ -2618,6 +2628,13 @@ export type Database = {
             foreignKeyName: "TaskRecords_project_task_id_fkey"
             columns: ["project_task_id"]
             isOneToOne: false
+            referencedRelation: "project_tasks_directory"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "TaskRecords_project_task_id_fkey"
+            columns: ["project_task_id"]
+            isOneToOne: false
             referencedRelation: "ProjectTasks"
             referencedColumns: ["id"]
           },
@@ -2938,6 +2955,61 @@ export type Database = {
       }
     }
     Views: {
+      project_tasks_directory: {
+        Row: {
+          created_at: string | null
+          endDate: string | null
+          id: number | null
+          name: string | null
+          order: number | null
+          progress_percentage: number | null
+          projectId: number | null
+          startDate: string | null
+          status: string | null
+          target_hours: number | null
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string | null
+          endDate?: string | null
+          id?: number | null
+          name?: string | null
+          order?: number | null
+          progress_percentage?: number | null
+          projectId?: number | null
+          startDate?: string | null
+          status?: string | null
+          target_hours?: number | null
+        }
+        Update: {
+          created_at?: string | null
+          endDate?: string | null
+          id?: number | null
+          name?: string | null
+          order?: number | null
+          progress_percentage?: number | null
+          projectId?: number | null
+          startDate?: string | null
+          status?: string | null
+          target_hours?: number | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "ProjectTasks_projectId_fkey"
+            columns: ["projectId"]
+            isOneToOne: false
+            referencedRelation: "Projects"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "ProjectTasks_projectId_fkey"
+            columns: ["projectId"]
+            isOneToOne: false
+            referencedRelation: "projects_directory"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       projects_directory: {
         Row: {
           actual_departure_time: string | null

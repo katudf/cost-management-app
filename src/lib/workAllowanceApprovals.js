@@ -34,7 +34,7 @@ export async function fetchPendingWorkAllowanceApprovals(projectIds) {
     const workerNames = [...new Set(approvals.map(a => a.worker_name))];
     const { data: taskRecords, error: trError } = await supabase
         .from('TaskRecords')
-        .select('project_id, worker_name, date, hours, work_allowance, ProjectTasks(name)')
+        .select('project_id, worker_name, date, hours, work_allowance, ProjectTasks:project_tasks_directory(name)')
         .in('project_id', projectIds.map(Number))
         .in('date', dates)
         .in('worker_name', workerNames)
