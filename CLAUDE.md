@@ -19,6 +19,7 @@ npm run dev       # 開発サーバー（localhost:5173）
 npm run build     # 本番ビルド
 npm run preview   # ビルドプレビュー
 npm test          # ユニットテスト（Vitest）
+npm run e2e:start # E2E用のローカルSupabaseを起動（Docker が要る。docs/e2e.md）
 npm run test:e2e  # E2Eテスト（Playwright）
 ```
 

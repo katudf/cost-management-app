@@ -1,0 +1,45 @@
+# ログイン付きの E2E（docs/e2e.md、docs/roadmap.md P2-7）。
+# CI の中だけで動く Supabase を立てて流す。本番の Supabase には接続せず、Secrets も使わない。
+name: E2E
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: e2e-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      - name: テスト用の Supabase を起動
+        run: npm run e2e:start
+
+      - name: E2E（Playwright）
+        run: npm run test:e2e
+
+      - name: 失敗したときの画面と記録を残す
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-results
+          path: |
+            playwright-report/
+            test-results/
+          retention-days: 7
