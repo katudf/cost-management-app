@@ -266,6 +266,13 @@ export type Database = {
             foreignKeyName: "coating_system_steps_product_id_fkey"
             columns: ["product_id"]
             isOneToOne: false
+            referencedRelation: "paint_item_summaries"
+            referencedColumns: ["product_id"]
+          },
+          {
+            foreignKeyName: "coating_system_steps_product_id_fkey"
+            columns: ["product_id"]
+            isOneToOne: false
             referencedRelation: "paint_products"
             referencedColumns: ["id"]
           },
@@ -358,6 +365,13 @@ export type Database = {
           updated_at?: string
         }
         Relationships: [
+          {
+            foreignKeyName: "coating_systems_primary_product_id_fkey"
+            columns: ["primary_product_id"]
+            isOneToOne: false
+            referencedRelation: "paint_item_summaries"
+            referencedColumns: ["product_id"]
+          },
           {
             foreignKeyName: "coating_systems_primary_product_id_fkey"
             columns: ["primary_product_id"]
@@ -1515,6 +1529,54 @@ export type Database = {
           },
         ]
       }
+      paint_item_aliases: {
+        Row: {
+          color: string | null
+          created_at: string
+          excluded_reason: string | null
+          gloss: string | null
+          id: number
+          item_key: string
+          package_id: number | null
+          sample_name: string
+          skip_price: boolean
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          color?: string | null
+          created_at?: string
+          excluded_reason?: string | null
+          gloss?: string | null
+          id?: number
+          item_key: string
+          package_id?: number | null
+          sample_name: string
+          skip_price?: boolean
+          updated_at?: string
+        }
+        Update: {
+          color?: string | null
+          created_at?: string
+          excluded_reason?: string | null
+          gloss?: string | null
+          id?: number
+          item_key?: string
+          package_id?: number | null
+          sample_name?: string
+          skip_price?: boolean
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "paint_item_aliases_package_id_fkey"
+            columns: ["package_id"]
+            isOneToOne: false
+            referencedRelation: "paint_product_packages"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       paint_manufacturers: {
         Row: {
           created_at: string
@@ -1556,6 +1618,49 @@ export type Database = {
         }
         Relationships: []
       }
+      paint_product_packages: {
+        Row: {
+          created_at: string
+          id: number
+          kind: string
+          product_id: number
+          size_unit: string | null
+          size_value: number | null
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          id?: number
+          kind: string
+          product_id: number
+          size_unit?: string | null
+          size_value?: number | null
+        }
+        Update: {
+          created_at?: string
+          id?: number
+          kind?: string
+          product_id?: number
+          size_unit?: string | null
+          size_value?: number | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "paint_product_packages_product_id_fkey"
+            columns: ["product_id"]
+            isOneToOne: false
+            referencedRelation: "paint_item_summaries"
+            referencedColumns: ["product_id"]
+          },
+          {
+            foreignKeyName: "paint_product_packages_product_id_fkey"
+            columns: ["product_id"]
+            isOneToOne: false
+            referencedRelation: "paint_products"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       paint_product_standards: {
         Row: {
           created_at: string
@@ -1574,6 +1679,13 @@ export type Database = {
           standard_id?: number
         }
         Relationships: [
+          {
+            foreignKeyName: "paint_product_standards_product_id_fkey"
+            columns: ["product_id"]
+            isOneToOne: false
+            referencedRelation: "paint_item_summaries"
+            referencedColumns: ["product_id"]
+          },
           {
             foreignKeyName: "paint_product_standards_product_id_fkey"
             columns: ["product_id"]
@@ -1612,6 +1724,13 @@ export type Database = {
             foreignKeyName: "paint_product_tags_product_id_fkey"
             columns: ["product_id"]
             isOneToOne: false
+            referencedRelation: "paint_item_summaries"
+            referencedColumns: ["product_id"]
+          },
+          {
+            foreignKeyName: "paint_product_tags_product_id_fkey"
+            columns: ["product_id"]
+            isOneToOne: false
             referencedRelation: "paint_products"
             referencedColumns: ["id"]
           },
@@ -1634,6 +1753,7 @@ export type Database = {
           id: number
           manufacturer_id: number
           name: string
+          note: string | null
           pot_life: string | null
           process_role_id: number
           product_code: string | null
@@ -1655,6 +1775,7 @@ export type Database = {
           id?: number
           manufacturer_id: number
           name: string
+          note?: string | null
           pot_life?: string | null
           process_role_id: number
           product_code?: string | null
@@ -1675,6 +1796,7 @@ export type Database = {
           id?: number
           manufacturer_id?: number
           name?: string
+          note?: string | null
           pot_life?: string | null
           process_role_id?: number
           product_code?: string | null
@@ -2164,6 +2286,13 @@ export type Database = {
             foreignKeyName: "PurchaseRecords_paint_product_id_fkey"
             columns: ["paint_product_id"]
             isOneToOne: false
+            referencedRelation: "paint_item_summaries"
+            referencedColumns: ["product_id"]
+          },
+          {
+            foreignKeyName: "PurchaseRecords_paint_product_id_fkey"
+            columns: ["paint_product_id"]
+            isOneToOne: false
             referencedRelation: "paint_products"
             referencedColumns: ["id"]
           },
@@ -2455,6 +2584,13 @@ export type Database = {
           updated_at?: string
         }
         Relationships: [
+          {
+            foreignKeyName: "SupplierLedgerEntries_paint_product_id_fkey"
+            columns: ["paint_product_id"]
+            isOneToOne: false
+            referencedRelation: "paint_item_summaries"
+            referencedColumns: ["product_id"]
+          },
           {
             foreignKeyName: "SupplierLedgerEntries_paint_product_id_fkey"
             columns: ["paint_product_id"]
@@ -2974,6 +3110,116 @@ export type Database = {
       }
     }
     Views: {
+      paint_item_summaries: {
+        Row: {
+          color: string | null
+          excluded_reason: string | null
+          gloss: string | null
+          is_material: boolean | null
+          item_key: string | null
+          kind: string | null
+          last_date: string | null
+          last_unit: string | null
+          last_unit_price: number | null
+          line_count: number | null
+          product_id: number | null
+          product_name: string | null
+          sample_name: string | null
+          size_unit: string | null
+          size_value: number | null
+          skip_price: boolean | null
+          status: string | null
+          supplier_names: string | null
+        }
+        ComputedFields: never
+        Relationships: []
+      }
+      paint_package_prices: {
+        Row: {
+          kind: string | null
+          last_purchase_date: string | null
+          latest_price: number | null
+          latest_price_date: string | null
+          line_count: number | null
+          package_id: number | null
+          product_id: number | null
+          purchased_in_year: boolean | null
+          size_unit: string | null
+          size_value: number | null
+          year_max_price: number | null
+          year_min_price: number | null
+        }
+        ComputedFields: never
+        Relationships: [
+          {
+            foreignKeyName: "paint_item_aliases_package_id_fkey"
+            columns: ["package_id"]
+            isOneToOne: false
+            referencedRelation: "paint_product_packages"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "paint_product_packages_product_id_fkey"
+            columns: ["product_id"]
+            isOneToOne: false
+            referencedRelation: "paint_item_summaries"
+            referencedColumns: ["product_id"]
+          },
+          {
+            foreignKeyName: "paint_product_packages_product_id_fkey"
+            columns: ["product_id"]
+            isOneToOne: false
+            referencedRelation: "paint_products"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      paint_purchase_lines: {
+        Row: {
+          amount_excl_tax: number | null
+          color: string | null
+          entry_date: string | null
+          gloss: string | null
+          id: number | null
+          is_priced: boolean | null
+          item_key: string | null
+          item_name: string | null
+          package_id: number | null
+          product_id: number | null
+          project_name: string | null
+          quantity: number | null
+          skip_price: boolean | null
+          sort_order: number | null
+          spec: string | null
+          supplier_name: string | null
+          unit: string | null
+          unit_price: number | null
+        }
+        ComputedFields: never
+        Relationships: [
+          {
+            foreignKeyName: "paint_item_aliases_package_id_fkey"
+            columns: ["package_id"]
+            isOneToOne: false
+            referencedRelation: "paint_product_packages"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "paint_product_packages_product_id_fkey"
+            columns: ["product_id"]
+            isOneToOne: false
+            referencedRelation: "paint_item_summaries"
+            referencedColumns: ["product_id"]
+          },
+          {
+            foreignKeyName: "paint_product_packages_product_id_fkey"
+            columns: ["product_id"]
+            isOneToOne: false
+            referencedRelation: "paint_products"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       project_tasks_directory: {
         Row: {
           created_at: string | null
@@ -3855,6 +4101,21 @@ export type Database = {
           isSetofReturn: true
         }
       }
+      classify_paint_item: {
+        Args: {
+          p_color?: string
+          p_excluded_reason?: string
+          p_gloss?: string
+          p_item_key: string
+          p_kind?: string
+          p_product_id?: number
+          p_sample_name: string
+          p_size_unit?: string
+          p_size_value?: number
+          p_skip_price?: boolean
+        }
+        Returns: number
+      }
       confirm_subcontract_contract: {
         Args: { p_contract_id: string; p_unit_price: number }
         Returns: number
@@ -4165,6 +4426,10 @@ export type Database = {
       }
       normalize_company_name: { Args: { p_name: string }; Returns: string }
       overwrite_paste: { Args: { paste_data: Json }; Returns: undefined }
+      paint_item_key: {
+        Args: { p_item_name: string; p_spec: string }
+        Returns: string
+      }
       purge_expired_estimates: {
         Args: Record<PropertyKey, never>
         Returns: number

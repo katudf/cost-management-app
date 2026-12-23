@@ -111,7 +111,7 @@ AdminApp
 ├── 協力業者 (SubcontractorsTab)
 │   └── 下請け会社マスタ（SubcontractorMasterSection。現場ごとの契約は InputTab の SubcontractContractsPanel）
 ├── データベース (DatabaseTab)
-│   ├── 塗料データベース (PaintDatabaseTab)
+│   ├── 塗料データベース (PaintDatabaseTab。塗料製品・仕入の品名・塗装仕様・マスタ管理。仕入先台帳とは品名で結び付く。docs/specs/paint-from-ledger.md)
 │   └── 仕入先台帳 (SupplierLedgerTab。元のシステムの仕入明細表・仕入先台帳を写したもの。docs/specs/supplier-ledger.md)
 └── 設定 (SystemSettingsTab)
     ├── 基本設定（人工単価）
@@ -197,6 +197,7 @@ Supabase (PostgreSQL)
 ├── estimate_items         # 見積書明細
 │
 ├── SupplierLedgerEntries  # 仕入先台帳（仕入・支払の行。工事CD＝Projects.project_code の現場にトリガーで紐付く）
+├── paint_products         # 塗料製品。paint_product_packages（容量）→ paint_item_aliases（台帳の品名の辞書）で SupplierLedgerEntries と結び付く
 ├── PurchaseRecords        # 旧仕入帳（画面なし・データだけ残す。project_id で現場に紐付け。NULL は未紐付け、現場を消すと NULL に戻る）
 ├── InventoryItems         # 資材在庫マスタ
 ├── Warehouses             # 倉庫・保管場所

@@ -1,13 +1,15 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { FlaskConical, Layers, Settings2, Loader2, Database } from 'lucide-react';
+import { FlaskConical, Layers, Settings2, Loader2, Database, ListChecks } from 'lucide-react';
 import { useToast } from '../../Toast';
 import { fetchPaintMasters } from '../../../features/paint/supabasePaint';
 import PaintProductsPanel from './PaintProductsPanel';
 import CoatingSystemsPanel from './CoatingSystemsPanel';
 import PaintMastersPanel from './PaintMastersPanel';
+import PaintItemsPanel from './PaintItemsPanel';
 
 const SUB_TABS = [
     { key: 'products', label: '塗料製品', Icon: FlaskConical },
+    { key: 'items', label: '仕入の品名', Icon: ListChecks },
     { key: 'systems', label: '塗装仕様', Icon: Layers },
     { key: 'masters', label: 'マスタ管理', Icon: Settings2 },
 ];
@@ -67,6 +69,7 @@ const PaintDatabaseTab = () => {
             ) : (
                 <>
                     {activeSub === 'products' && <PaintProductsPanel masters={masters} />}
+                    {activeSub === 'items' && <PaintItemsPanel masters={masters} />}
                     {activeSub === 'systems' && <CoatingSystemsPanel masters={masters} />}
                     {activeSub === 'masters' && <PaintMastersPanel masters={masters} onMastersChanged={loadMasters} />}
                 </>

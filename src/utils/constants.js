@@ -270,6 +270,26 @@ export const SUPPLIER_LEDGER_ENTRY_TYPE_LIST = Object.values(SUPPLIER_LEDGER_ENT
 export const SUPPLIER_LEDGER_OUTSOURCE_ELEMENT = '外注費';
 export const SUPPLIER_LEDGER_COST_ELEMENT_LIST = ['材料費', '経費', SUPPLIER_LEDGER_OUTSOURCE_ELEMENT, '塗料費用'];
 
+// === 塗料の仕入（docs/specs/paint-from-ledger.md） ===
+// 容量の種類・単位は DB の paint_product_packages の CHECK 制約と同じ値にすること
+export const PAINT_PACKAGE_KIND = {
+    SET: 'セット',
+    PAINT: '塗料',
+    HARDENER: '硬化剤',
+    POWDER: '粉末',
+};
+export const PAINT_PACKAGE_KIND_LIST = Object.values(PAINT_PACKAGE_KIND);
+export const PAINT_SIZE_UNIT = { KG: 'kg', L: 'L', ML: 'mL' };
+export const PAINT_SIZE_UNIT_LIST = Object.values(PAINT_SIZE_UNIT);
+// 艶と対象外の理由は自由記述。ここは入力候補
+export const PAINT_GLOSS_LIST = ['艶有り', '7分艶', '5分艶', '半艶', '3分艶', '艶消し'];
+export const PAINT_EXCLUDED_REASON_LIST = [
+    '塗料以外', 'シンナー', '運賃・送料', '費用・サービス', '塗板・見本', '道具・見本',
+    '添加剤・調色材', 'シーリング材・接着剤', '剥離剤', '金属補修パテ',
+];
+// 台帳の品名の振り分け状態（DB のビュー paint_item_summaries の status）
+export const PAINT_ITEM_STATUS = { UNCLASSIFIED: 'unclassified', LINKED: 'linked', EXCLUDED: 'excluded' };
+
 // === 配置表 スケジュール種別 ===
 // 有給・振休（半日を含む 6 種別）は作業員も日報画面から入力する（src/utils/leaveUtils.js）。
 // title は DB 関数 save_worker_day_leave / _leave_part と同じ文字列にすること。
