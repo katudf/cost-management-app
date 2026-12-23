@@ -1,4 +1,5 @@
 import { supabase } from '../../lib/supabase';
+import { fetchAllPages } from '../../lib/fetchAllPages';
 
 // =============================
 // マスタ取得（選択肢用）
@@ -147,8 +148,8 @@ export const createPaintProduct = async (product, tagIds = [], standardIds = [])
   return data;
 };
 
-/** 塗料製品の更新（タグ・規格認証は全置換） */
-export const updatePaintProduct = async (id, product, tagIds = [], standardIds = []) => {
+/** 塗料製品の更新（タグは全置換。規格認証は standardIds を渡したときだけ全置換し、省くと今のまま残す） */
+export const updatePaintProduct = async (id, product, tagIds = [], standardIds = null) => {
   const { data, error } = await supabase
     .from('paint_products')
     .update({ ...product, updated_at: new Date().toISOString() })
@@ -157,7 +158,7 @@ export const updatePaintProduct = async (id, product, tagIds = [], standardIds =
     .single();
   if (error) throw error;
   await syncProductTags(id, tagIds);
-  await syncProductStandards(id, standardIds);
+  if (standardIds) await syncProductStandards(id, standardIds);
   return data;
 };
 
@@ -182,6 +183,66 @@ export const createPaintProductsBulk = async (items) => {
     results.push(data);
   }
   return results;
+};
+
+// =============================
+// 仕入先台帳との結び付き（docs/specs/paint-from-ledger.md）
+// 仕入単価は管理者・事務だけが読める。ほかの権限では RLS により 0 件になる
+// =============================
+
+/** 容量ごとの仕入単価（最新と直近 1 年の最安・最高。税抜） */
+export const fetchPaintPackagePrices = async () => {
+  const { data, error } = await fetchAllPages(() => supabase
+    .from('paint_package_prices')
+    .select('*')
+    .order('package_id', { ascending: true }));
+  if (error) throw error;
+  return data;
+};
+
+/** 製品に結び付いた仕入先台帳の行（新しい順） */
+export const fetchPaintPurchaseLines = async (productId) => {
+  const { data, error } = await fetchAllPages(() => supabase
+    .from('paint_purchase_lines')
+    .select('*')
+    .eq('product_id', productId)
+    .order('entry_date', { ascending: false })
+    .order('sort_order', { ascending: false })
+    .order('id', { ascending: false }));
+  if (error) throw error;
+  return data;
+};
+
+/** 仕入先台帳の品名と振り分けの状態（未分類・登録済み・対象外） */
+export const fetchPaintItemSummaries = async () => {
+  const { data, error } = await fetchAllPages(() => supabase
+    .from('paint_item_summaries')
+    .select('*')
+    .order('item_key', { ascending: true }));
+  if (error) throw error;
+  return data;
+};
+
+/**
+ * 品名を製品の容量に結び付ける。excludedReason を渡したときは「対象外」にする
+ * @param {{ item_key: string, sample_name: string }} item paint_item_summaries の行
+ */
+export const classifyPaintItem = async (item, {
+  productId = null, kind = null, sizeValue = null, sizeUnit = null, color = null, gloss = null, skipPrice = false, excludedReason = null,
+}) => {
+  const { error } = await supabase.rpc('classify_paint_item', {
+    p_item_key: item.item_key,
+    p_sample_name: item.sample_name,
+    p_product_id: productId,
+    p_kind: kind,
+    p_size_value: sizeValue,
+    p_size_unit: sizeUnit,
+    p_color: color,
+    p_gloss: gloss,
+    p_skip_price: skipPrice,
+    p_excluded_reason: excludedReason,
+  });
+  if (error) throw error;
 };
 
 // =============================

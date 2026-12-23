@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
-import { Search, Plus, Edit3, Trash2, X, Save, Loader2, FlaskConical, Upload, Download } from 'lucide-react';
+import { Search, Plus, Edit3, Trash2, X, Save, Loader2, FlaskConical, Upload, Download, Receipt } from 'lucide-react';
 import { useToast } from '../../Toast';
 import ConfirmModal from '../../ConfirmModal';
 import Modal from '../../Modal';
@@ -11,12 +11,15 @@ import {
     updatePaintProduct,
     deletePaintProduct,
     createPaintProductsBulk,
+    fetchPaintPackagePrices,
 } from '../../../features/paint/supabasePaint';
 import {
     parsePaintProductsMarkdown,
     resolvePaintProductsAgainstMasters,
     buildPaintProductsTemplateMarkdown,
 } from '../../../features/paint/paintImportFormat';
+import { formatPaintPackage, groupPricesByProduct } from '../../../utils/paintItemUtils';
+import PaintPurchaseHistoryModal from './PaintPurchaseHistoryModal';
 
 const emptyForm = {
     id: null,
@@ -33,6 +36,7 @@ const emptyForm = {
     drying_time: '',
     reference_price: '',
     reference_price_unit: '',
+    note: '',
 };
 
 const numOrNull = (v) => (v === '' || v === null || v === undefined ? null : Number(v));
@@ -46,6 +50,18 @@ const formatRecoat = (p) => {
     const std = p.recoat_interval_standard_days != null ? `${p.recoat_interval_standard_days}日` : '-';
     const max = p.recoat_interval_max_days != null ? `〜${p.recoat_interval_max_days}日` : '';
     return `${std}${max}`;
+};
+
+/** 一覧に出す仕入単価。仕入の行が一番多い容量の最新の単価と、ほかの容量の数 */
+const LatestPrice = ({ entry }) => {
+    if (!entry?.main) return '-';
+    const others = entry.packages.length - 1;
+    return (
+        <>
+            ¥{Number(entry.main.latest_price).toLocaleString()}
+            <span className="block text-[10px] text-slate-400">{formatPaintPackage(entry.main)}{others > 0 && ` ほか${others}種`}</span>
+        </>
+    );
 };
 
 const PaintProductsPanel = ({ masters }) => {
@@ -62,6 +78,11 @@ const PaintProductsPanel = ({ masters }) => {
     const [filterTagByAxis, setFilterTagByAxis] = useState({}); // { [axisId]: tagId }
     const [searchInput, setSearchInput] = useState('');
     const [search, setSearch] = useState('');
+    const [onlyPurchased, setOnlyPurchased] = useState(false);
+
+    // 仕入の実績（管理者・事務だけ。ほかの権限では 0 件が返る）
+    const [prices, setPrices] = useState([]);
+    const [historyProduct, setHistoryProduct] = useState(null);
 
     // 登録/編集モーダル
     const [isModalOpen, setIsModalOpen] = useState(false);
@@ -107,16 +128,27 @@ const PaintProductsPanel = ({ masters }) => {
         loadProducts();
     }, [loadProducts]);
 
+    const loadPrices = useCallback(async () => {
+        try {
+            setPrices(await fetchPaintPackagePrices());
+        } catch (error) {
+            console.error('仕入単価取得エラー:', error);
+            showToast('仕入単価の取得に失敗しました', 'error');
+        }
+    }, [showToast]);
+    useEffect(() => { loadPrices(); }, [loadPrices]);
+    const priceMap = useMemo(() => groupPricesByProduct(prices), [prices]);
+
     // 工程区分 sort_order → メーカー名 → 製品名 の順（同一工程でのメーカー横断比較用）
     const sortedProducts = useMemo(() => {
-        return [...products].sort((a, b) => {
+        return products.filter((p) => !onlyPurchased || priceMap.get(p.id)?.purchasedInYear).sort((a, b) => {
             const roleDiff = (a.process_role?.sort_order ?? 999) - (b.process_role?.sort_order ?? 999);
             if (roleDiff !== 0) return roleDiff;
             const makerDiff = (a.manufacturer?.name || '').localeCompare(b.manufacturer?.name || '', 'ja');
             if (makerDiff !== 0) return makerDiff;
             return (a.name || '').localeCompare(b.name || '', 'ja');
         });
-    }, [products]);
+    }, [products, onlyPurchased, priceMap]);
 
     const tagMap = useMemo(() => {
         const map = new Map();
@@ -147,6 +179,7 @@ const PaintProductsPanel = ({ masters }) => {
             drying_time: product.drying_time ?? '',
             reference_price: product.reference_price ?? '',
             reference_price_unit: product.reference_price_unit ?? '',
+            note: product.note ?? '',
         });
         setFormTagIds(product.tagIds || []);
         setIsModalOpen(true);
@@ -192,6 +225,7 @@ const PaintProductsPanel = ({ masters }) => {
                 drying_time: textOrNull(form.drying_time),
                 reference_price: numOrNull(form.reference_price),
                 reference_price_unit: textOrNull(form.reference_price_unit),
+                note: textOrNull(form.note),
             };
             if (form.id) {
                 await updatePaintProduct(form.id, payload, formTagIds);
@@ -346,6 +380,10 @@ const PaintProductsPanel = ({ masters }) => {
                         {axis.tags.map((t) => <option key={t.id} value={t.id}>{t.value}</option>)}
                     </select>
                 ))}
+                <label className="col-span-2 md:col-span-1 flex items-center gap-2 px-3 py-2 text-sm font-bold text-slate-600 cursor-pointer">
+                    <input type="checkbox" checked={onlyPurchased} onChange={(e) => setOnlyPurchased(e.target.checked)} className="accent-blue-600" />
+                    直近1年に仕入あり
+                </label>
             </div>
 
             {isLoading ? (
@@ -374,6 +412,7 @@ const PaintProductsPanel = ({ masters }) => {
                                     <th className="p-3 font-bold border-b border-slate-200 whitespace-nowrap">可使時間</th>
                                     <th className="p-3 font-bold border-b border-slate-200 whitespace-nowrap">乾燥時間</th>
                                     <th className="p-3 font-bold border-b border-slate-200 whitespace-nowrap text-right">参考単価</th>
+                                    <th className="p-3 font-bold border-b border-slate-200 whitespace-nowrap text-right">仕入単価（最新・税抜）</th>
                                     <th className="p-3 font-bold border-b border-slate-200 text-center whitespace-nowrap">操作</th>
                                 </tr>
                             </thead>
@@ -387,6 +426,7 @@ const PaintProductsPanel = ({ masters }) => {
                                         <td className="p-3 text-sm text-slate-800">
                                             {p.name}
                                             {p.product_code && <span className="block text-[10px] text-slate-400 font-mono">{p.product_code}</span>}
+                                            {p.note && <span className="block text-[11px] text-slate-500">{p.note}</span>}
                                         </td>
                                         <td className="p-3">{renderTagBadges(p.tagIds)}</td>
                                         <td className="p-3 text-sm text-slate-600 text-right whitespace-nowrap">
@@ -399,8 +439,16 @@ const PaintProductsPanel = ({ masters }) => {
                                         <td className="p-3 text-sm text-slate-600 text-right whitespace-nowrap">
                                             {p.reference_price != null ? `¥${Number(p.reference_price).toLocaleString()}${p.reference_price_unit ? `/${p.reference_price_unit}` : ''}` : '-'}
                                         </td>
+                                        <td className="p-3 text-sm text-slate-600 text-right whitespace-nowrap"><LatestPrice entry={priceMap.get(p.id)} /></td>
                                         <td className="p-3 text-center">
                                             <div className="flex items-center justify-center gap-1">
+                                                <button
+                                                    onClick={() => setHistoryProduct(p)}
+                                                    className="bg-white border border-slate-200 text-slate-600 hover:text-slate-800 hover:border-slate-300 p-1.5 rounded-lg transition shadow-sm"
+                                                    aria-label="仕入の実績" title="仕入の実績"
+                                                >
+                                                    <Receipt size={14} />
+                                                </button>
                                                 <button
                                                     onClick={() => openEdit(p)}
                                                     disabled={isSaving}
@@ -437,8 +485,16 @@ const PaintProductsPanel = ({ masters }) => {
                                         </div>
                                         <div className="font-bold text-slate-800">{p.name}</div>
                                         {p.product_code && <div className="text-[10px] text-slate-400 font-mono">{p.product_code}</div>}
+                                        {p.note && <div className="text-[11px] font-bold text-slate-500">{p.note}</div>}
                                     </div>
                                     <div className="flex gap-1 shrink-0">
+                                        <button
+                                            onClick={() => setHistoryProduct(p)}
+                                            className="bg-white border border-slate-200 text-slate-600 p-2 rounded-lg shadow-sm"
+                                            aria-label="仕入の実績" title="仕入の実績"
+                                        >
+                                            <Receipt size={16} />
+                                        </button>
                                         <button
                                             onClick={() => openEdit(p)}
                                             disabled={isSaving}
@@ -465,6 +521,7 @@ const PaintProductsPanel = ({ masters }) => {
                                     <div><dt className="text-[10px] text-slate-400">可使時間</dt><dd className="text-slate-700">{p.pot_life || '-'}</dd></div>
                                     <div><dt className="text-[10px] text-slate-400">乾燥時間</dt><dd className="text-slate-700">{p.drying_time || '-'}</dd></div>
                                     <div><dt className="text-[10px] text-slate-400">参考単価</dt><dd className="text-slate-700">{p.reference_price != null ? `¥${Number(p.reference_price).toLocaleString()}${p.reference_price_unit ? `/${p.reference_price_unit}` : ''}` : '-'}</dd></div>
+                                    <div><dt className="text-[10px] text-slate-400">仕入単価（最新・税抜）</dt><dd className="text-slate-700"><LatestPrice entry={priceMap.get(p.id)} /></dd></div>
                                 </dl>
                             </div>
                         ))}
@@ -652,6 +709,10 @@ const PaintProductsPanel = ({ masters }) => {
                                     <input type="text" value={form.reference_price_unit} onChange={(e) => setForm({ ...form, reference_price_unit: e.target.value })} className={inputClass} placeholder="缶 / kg など" />
                                 </div>
                             </div>
+                            <div className="md:col-span-2">
+                                <label htmlFor="paint-product-note" className={labelClass}>備考</label>
+                                <textarea id="paint-product-note" rows={2} value={form.note} onChange={(e) => setForm({ ...form, note: e.target.value })} className={inputClass} placeholder="例: シャッターで使用（作業員も読めるので、仕入単価は書かない）" />
+                            </div>
                         </div>
 
                         {/* タグ選択（軸ごと） */}
@@ -700,12 +761,22 @@ const PaintProductsPanel = ({ masters }) => {
                 </Modal>
             )}
 
+            {historyProduct && (
+                <PaintPurchaseHistoryModal
+                    product={historyProduct}
+                    packages={priceMap.get(historyProduct.id)?.packages ?? []}
+                    masters={masters}
+                    onClose={() => setHistoryProduct(null)}
+                    onChanged={loadPrices}
+                />
+            )}
+
             <ConfirmModal
                 isOpen={!!confirmDeleteId}
                 onClose={() => setConfirmDeleteId(null)}
                 onConfirm={() => { handleDelete(confirmDeleteId); setConfirmDeleteId(null); }}
                 title="塗料製品を削除"
-                message="この塗料製品を削除してもよろしいですか？（塗装仕様で使用中の場合は構成の見直しが必要です）"
+                message="この塗料製品を削除してもよろしいですか？（塗装仕様で使用中の場合は構成の見直しが必要です。結び付いていた仕入の品名は「未分類」に戻ります）"
             />
         </div>
     );

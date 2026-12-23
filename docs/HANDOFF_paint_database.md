@@ -13,7 +13,7 @@
 社内向け塗料データベース機能。当面は独立機能として作り、将来的に以下と連携する。
 
 - 見積書作成機能（`estimates` / `estimate_items`）: 塗装仕様を選ぶと標準構成・使用量が自動展開される
-- `PurchaseRecords`（仕入帳）: 購入実績の単価をこのDBの塗料製品に紐付ける
+- `SupplierLedgerEntries`（仕入先台帳）: 購入実績の単価をこのDBの塗料製品に紐付ける。設計は [`specs/paint-from-ledger.md`](specs/paint-from-ledger.md)（当初の連携先だった旧仕入帳 `PurchaseRecords` は、画面を外してデータだけ残している）
 - 将来的に `Projects`（工事案件）との使用実績連携も視野（今回のスコープ外）
 
 主な利用シーン：
@@ -41,23 +41,23 @@
 
 | # | 名前 | 出所 | 内容 |
 |---|------|------|------|
-| 1 | `add_paint_database_schema` | Supabase MCP経由のみ（**リポジトリにSQLファイルなし**） | 基本スキーマ（メーカー／工程区分／製品／分類タグ／塗装仕様） |
-| 2 | [`20260818000000_extend_paint_database_for_nippon_pricelist.sql`](../supabase/migrations/20260818000000_extend_paint_database_for_nippon_pricelist.sql) | **リポジトリにSQLファイルあり** | 日本ペイント設計価格表への対応（材工価格・JIS/JASS規格・略号・代表製品・F☆☆☆☆） |
+| 1 | [`20260817054518_add_paint_database_schema.sql`](../supabase/migrations/20260817054518_add_paint_database_schema.sql) | リポジトリにSQLファイルあり | 基本スキーマ（メーカー／工程区分／製品／分類タグ／塗装仕様） |
+| 2 | [`20260818042423_extend_paint_database_for_nippon_pricelist.sql`](../supabase/migrations/20260818042423_extend_paint_database_for_nippon_pricelist.sql) | **リポジトリにSQLファイルあり** | 日本ペイント設計価格表への対応（材工価格・JIS/JASS規格・略号・代表製品・F☆☆☆☆） |
 
 ### テーブル一覧
 
 ```
 paint_manufacturers          塗料メーカーマスタ
-paint_process_roles          工程区分マスタ（下塗/中塗/上塗/防食下地/ジンクリッチ）※初期データ投入済み(5件)
+paint_process_roles          工程区分マスタ（防食下地/下塗/中塗/上塗）※2026-12-23 時点で4件。「ジンクリッチ」は本番にない
 paint_products               塗料製品マスタ（中心テーブル）
 paint_classification_axes    分類軸マスタ（用途系統/樹脂種別/水性溶剤区分/液性）※現在4軸
-paint_classification_tags    分類タグ値マスタ（軸ごとの値）※現在15件
+paint_classification_tags    分類タグ値マスタ（軸ごとの値）※2026-12-23 時点で17件
 paint_product_tags           製品×タグ 多対多中間テーブル
 coating_systems              塗装仕様（組み合わせレシピ）マスタ
 coating_system_steps         塗装仕様の構成行（1系統×1工程=1製品）
 PurchaseRecords（既存）      paint_product_id 列を追加済み（NULL許容、新規分から紐付け）
 
---- 以下は拡張マイグレーション(20260818000000)で追加 ---
+--- 以下は拡張マイグレーション(20260818042423)で追加 ---
 coating_system_variants      塗装仕様の価格分岐（材工価格 円/㎡・工程数・JIS A 6909適合）
 paint_standards              JIS / JASS 規格マスタ（規格番号つき）
 paint_product_standards      製品×規格 多対多中間テーブル
@@ -72,7 +72,7 @@ id                              bigint PK
 manufacturer_id                 bigint FK -> paint_manufacturers.id
 process_role_id                 bigint FK -> paint_process_roles.id
 name                             text（製品名）
-product_code                    text（メーカー品番、PurchaseRecords突合に使える）
+product_code                    text（メーカー品番、仕入の品名との突合に使える）
 standard_usage_rate             numeric（標準使用量）
 usage_rate_unit                 text（例: "g/m²"）
 recoat_interval_standard_days   integer（上塗間隔・標準値、日換算）
@@ -171,12 +171,12 @@ JIS認証は「取得／非該当」の2値ではなく**規格番号（JIS A 69
 - **JIS A 6909 適合は行（価格分岐）単位**：㋓表示は仕様全体ではなく価格表の行ごとに付くため、`coating_system_variants.jis_a6909_compliant` に置いた。一方 **JASS適合は製品単位**で規格番号（JASS18 M-109 等）を持つため `paint_standards` 側で扱う。
 - **略号は仕様に付ける**：SOP / VP / DP / EP-G 等は公共建築工事標準仕様書における「塗り仕様」の略号であり、単一製品の属性ではないため `coating_systems` 側に中間テーブルで紐付けた。
 - **材料間の相互関係は `primary_product_id` で表現**：「この上塗材の下塗りは何か」は、製品を代表製品とする仕様を引き当て、その `coating_system_steps` を見れば分かる。専用の製品間リレーションテーブルは作らず、既存の仕様構造を再利用した（`fetchCoatingSystemsByProduct()`）。
-- **PurchaseRecordsとの連携はA案（新規分から紐付け）**：既存の `item_name` は自由記述で製品マスタと未接続。過去データの一括紐付けは行わず、新規購入記録の入力画面で `paint_product_id` を選択できるようにする方針。
+- **購入実績との連携は仕入先台帳で行う**（2026-12-23 決定）：過去の仕入も含めて一括で紐付け、今後の仕入は品名の辞書で自動で紐付ける。詳しくは [`specs/paint-from-ledger.md`](specs/paint-from-ledger.md)。当初の「`PurchaseRecords` の新規分だけを紐付ける」案は取りやめた。
 
 ## 5. 未確定・将来課題（Claude Codeが実装で迷ったら参照）
 
 - `coating_systems.target_use` は自由記述テキスト。`paint_classification_tags` の「用途系統」軸と意味が重複しうるが、当面はテキストのまま様子見（ユーザー了承済み）。
-- `PurchaseRecords.item_name` は自由記述のため、塗料製品との紐付けUIでは「製品名の部分一致検索で候補を出す」程度の支援に留める（自動マッチングは不要）。
+- 仕入の品名（自由記述）との紐付けは、品名の辞書で行う（[`specs/paint-from-ledger.md`](specs/paint-from-ledger.md)）。初めての品名は候補を出し、人が確かめてから登録する。
 - 在庫管理（`InventoryItems` / `Warehouses`）との連携は明示的にスコープ外（消費管理が現場で正確にできないため）。
 - 案件（`Projects`）との使用実績連携は将来課題。今回は着手しない。
 - **防火材料認定番号（NM-8585 / QM-9816 等）は未対応**。日本ペイント価格表には記載があるが、
@@ -223,9 +223,9 @@ JIS認証は「取得／非該当」の2値ではなく**規格番号（JIS A 69
 - 工程順に既存の `paint_products` から1製品を選択して構成行を追加
 - 住宅塗替え提案のような「系統×樹脂グレードを選ぶと構成が表示される」検索UIもここに含める
 
-### Phase 5: PurchaseRecords連携
-- 購入記録の入力画面に `paint_product_id` の選択欄を追加（製品名の部分一致検索で候補提示）
-- 既存の登録済みレコードは変更不要（NULLのまま）
+### Phase 5: 購入実績との連携
+- 仕入先台帳（`SupplierLedgerEntries`）と紐付ける。設計は [`specs/paint-from-ledger.md`](specs/paint-from-ledger.md)（2026-12-23。本番の DB に適用済み）
+- 当初の「`PurchaseRecords` の入力画面に選択欄を足す」案は、その画面を外したため取りやめた
 
 ### Phase 4.5: 拡張スキーマのUI対応（未着手）
 拡張マイグレーションで追加した項目はまだ画面に出ていない。必要な作業：

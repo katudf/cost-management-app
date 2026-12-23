@@ -244,6 +244,16 @@
         "p_project_ids": [0]
       },
       "why": "現場の原価の集計（協力業者費を含む）"
+    },
+    {
+      "name": "classify_paint_item",
+      "body": {
+        "p_item_key": "x",
+        "p_sample_name": "x",
+        "p_excluded_reason": "x"
+      },
+      "why": "仕入先台帳の品名の塗料への振り分け",
+      "sideEffect": true
     }
   ]
 }
