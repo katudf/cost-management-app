@@ -254,6 +254,15 @@
       },
       "why": "仕入先台帳の品名の塗料への振り分け",
       "sideEffect": true
+    },
+    {
+      "name": "save_paint_usage_rates",
+      "body": {
+        "p_product_id": 0,
+        "p_rates": []
+      },
+      "why": "塗料製品の標準使用量の置き換え",
+      "sideEffect": true
     }
   ]
 }

@@ -37,7 +37,7 @@
 
 以下のテーブルは**Supabase上に作成・RLS設定・初期マスタ投入まで完了済み**です。ここからはフロントエンド実装のみでOKです。
 
-適用済みマイグレーションは2本あります。
+最初の適用は次の2本です（その後の追加は [`specs/paint-from-ledger.md`](specs/paint-from-ledger.md) と [`specs/paint-usage-rates.md`](specs/paint-usage-rates.md)）。
 
 | # | 名前 | 出所 | 内容 |
 |---|------|------|------|
@@ -48,7 +48,7 @@
 
 ```
 paint_manufacturers          塗料メーカーマスタ
-paint_process_roles          工程区分マスタ（防食下地/下塗/中塗/上塗）※2026-12-23 時点で4件。「ジンクリッチ」は本番にない
+paint_process_roles          工程区分マスタ（防食下地/下地調整/下塗/中塗/上塗）※2026-12-24 時点で5件。「ジンクリッチ」は本番にない
 paint_products               塗料製品マスタ（中心テーブル）
 paint_classification_axes    分類軸マスタ（用途系統/樹脂種別/水性溶剤区分/液性）※現在4軸
 paint_classification_tags    分類タグ値マスタ（軸ごとの値）※2026-12-23 時点で17件
@@ -73,8 +73,8 @@ manufacturer_id                 bigint FK -> paint_manufacturers.id
 process_role_id                 bigint FK -> paint_process_roles.id
 name                             text（製品名）
 product_code                    text（メーカー品番、仕入の品名との突合に使える）
-standard_usage_rate             numeric（標準使用量）
-usage_rate_unit                 text（例: "g/m²"）
+standard_usage_rate             numeric（使わない。標準使用量は paint_product_usage_rates。specs/paint-usage-rates.md）
+usage_rate_unit                 text（使わない。同上）
 recoat_interval_standard_days   integer（上塗間隔・標準値、日換算）
 recoat_interval_max_days        integer（上塗間隔・許容上限、日換算）
 dilution_rate                   text（希釈率、自由記述）

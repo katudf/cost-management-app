@@ -197,7 +197,7 @@ Supabase (PostgreSQL)
 ├── estimate_items         # 見積書明細
 │
 ├── SupplierLedgerEntries  # 仕入先台帳（仕入・支払の行。工事CD＝Projects.project_code の現場にトリガーで紐付く）
-├── paint_products         # 塗料製品。paint_product_packages（容量）→ paint_item_aliases（台帳の品名の辞書）で SupplierLedgerEntries と結び付く
+├── paint_products         # 塗料製品。paint_product_packages（容量）→ paint_item_aliases（台帳の品名の辞書）で SupplierLedgerEntries と結び付く。標準使用量は paint_product_usage_rates（条件ごとに 1 行。docs/specs/paint-usage-rates.md）
 ├── PurchaseRecords        # 旧仕入帳（画面なし・データだけ残す。project_id で現場に紐付け。NULL は未紐付け、現場を消すと NULL に戻る）
 ├── InventoryItems         # 資材在庫マスタ
 ├── Warehouses             # 倉庫・保管場所

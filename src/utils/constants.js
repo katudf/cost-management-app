@@ -290,6 +290,20 @@ export const PAINT_EXCLUDED_REASON_LIST = [
 // 台帳の品名の振り分け状態（DB のビュー paint_item_summaries の status）
 export const PAINT_ITEM_STATUS = { UNCLASSIFIED: 'unclassified', LINKED: 'linked', EXCLUDED: 'excluded' };
 
+// === 塗料の標準使用量（docs/specs/paint-usage-rates.md） ===
+// 単位・回数・出典の区分は DB の paint_product_usage_rates の CHECK 制約と同じ値にすること
+export const PAINT_USAGE_UNIT_LIST = ['kg/㎡', 'g/㎡', 'L/㎡', 'mL/㎡'];
+export const PAINT_USAGE_COATS_LIST = ['1回あたり', '合計(1〜2回)', '合計(2回)', '合計(2〜3回)', '合計(3回)'];
+export const PAINT_USAGE_SOURCE_KIND = {
+    OFFICIAL: '公式',
+    OFFICIAL_COPY: '公式資料の写し',
+    CALCULATED: '計算',
+    SIMILAR: '類似品',
+    SECONDARY: '二次',
+    IN_HOUSE: '社内',
+};
+export const PAINT_USAGE_SOURCE_KIND_LIST = Object.values(PAINT_USAGE_SOURCE_KIND);
+
 // === 配置表 スケジュール種別 ===
 // 有給・振休（半日を含む 6 種別）は作業員も日報画面から入力する（src/utils/leaveUtils.js）。
 // title は DB 関数 save_worker_day_leave / _leave_part と同じ文字列にすること。

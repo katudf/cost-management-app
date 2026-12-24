@@ -13,6 +13,7 @@ import {
     deleteCoatingSystem,
     saveCoatingSystemSteps,
 } from '../../../features/paint/supabasePaint';
+import { formatUsageRate } from '../../../utils/paintUsageUtils';
 
 const emptyForm = { id: null, name: '', target_use: '', description: '' };
 
@@ -331,7 +332,7 @@ const CoatingSystemsPanel = ({ masters }) => {
                                                                 {step.product?.product_code && <span className="block text-[10px] text-slate-400 font-mono">{step.product.product_code}</span>}
                                                             </td>
                                                             <td className="py-2 pr-3 text-right whitespace-nowrap">
-                                                                {step.product?.standard_usage_rate != null ? `${step.product.standard_usage_rate} ${step.product.usage_rate_unit || ''}` : '-'}
+                                                                {step.product?.usageRates.length > 0 ? formatUsageRate(step.product.usageRates[0]) : '-'}
                                                             </td>
                                                             <td className="py-2 whitespace-nowrap">{step.product?.dilution_rate || '-'}</td>
                                                         </tr>

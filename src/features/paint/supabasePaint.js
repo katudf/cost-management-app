@@ -1,5 +1,6 @@
 import { supabase } from '../../lib/supabase';
 import { fetchAllPages } from '../../lib/fetchAllPages';
+import { sortUsageRates } from '../../utils/paintUsageUtils';
 
 // =============================
 // マスタ取得（選択肢用）
@@ -57,7 +58,8 @@ export const fetchPaintProducts = async ({ manufacturerId = null, processRoleId 
       *,
       manufacturer:paint_manufacturers(id, name),
       process_role:paint_process_roles(id, name, sort_order),
-      tags:paint_product_tags(tag_id)
+      tags:paint_product_tags(tag_id),
+      usage_rates:paint_product_usage_rates(*)
     `)
     .is('deleted_at', null)
     .order('name', { ascending: true });
@@ -75,6 +77,7 @@ export const fetchPaintProducts = async ({ manufacturerId = null, processRoleId 
   const products = (data || []).map((p) => ({
     ...p,
     tagIds: (p.tags || []).map((t) => t.tag_id),
+    usageRates: sortUsageRates(p.usage_rates),
   }));
 
   if (tagIds.length === 0) return products;
@@ -135,8 +138,14 @@ const syncProductStandards = async (productId, standardIds) => {
   }
 };
 
-/** 塗料製品の新規登録（タグ・規格認証を同時付与） */
-export const createPaintProduct = async (product, tagIds = [], standardIds = []) => {
+/** 製品の標準使用量を全置換する。usageRates は並び順の配列で、先頭が代表 */
+const saveUsageRates = async (productId, usageRates) => {
+  const { error } = await supabase.rpc('save_paint_usage_rates', { p_product_id: productId, p_rates: usageRates });
+  if (error) throw error;
+};
+
+/** 塗料製品の新規登録（タグ・規格認証・標準使用量を同時付与） */
+export const createPaintProduct = async (product, { tagIds = [], standardIds = [], usageRates = [] } = {}) => {
   const { data, error } = await supabase
     .from('paint_products')
     .insert([product])
@@ -145,11 +154,12 @@ export const createPaintProduct = async (product, tagIds = [], standardIds = [])
   if (error) throw error;
   await syncProductTags(data.id, tagIds);
   await syncProductStandards(data.id, standardIds);
+  if (usageRates.length > 0) await saveUsageRates(data.id, usageRates);
   return data;
 };
 
-/** 塗料製品の更新（タグは全置換。規格認証は standardIds を渡したときだけ全置換し、省くと今のまま残す） */
-export const updatePaintProduct = async (id, product, tagIds = [], standardIds = null) => {
+/** 塗料製品の更新（タグは全置換。規格認証と標準使用量は渡したときだけ全置換し、省くと今のまま残す） */
+export const updatePaintProduct = async (id, product, { tagIds = [], standardIds = null, usageRates = null } = {}) => {
   const { data, error } = await supabase
     .from('paint_products')
     .update({ ...product, updated_at: new Date().toISOString() })
@@ -159,6 +169,7 @@ export const updatePaintProduct = async (id, product, tagIds = [], standardIds =
   if (error) throw error;
   await syncProductTags(id, tagIds);
   if (standardIds) await syncProductStandards(id, standardIds);
+  if (usageRates) await saveUsageRates(id, usageRates);
   return data;
 };
 
@@ -173,13 +184,13 @@ export const deletePaintProduct = async (id) => {
 
 /**
  * 塗料製品の一括新規登録（MDインポート用）
- * @param {Array<{product: Object, tagIds: number[]}>} items
+ * @param {Array<{product: Object, tagIds: number[], standardIds: number[], usageRates: Object[]}>} items
  * @returns {Promise<Array>} 作成された製品データ（順序はitemsと対応）
  */
 export const createPaintProductsBulk = async (items) => {
   const results = [];
   for (const item of items) {
-    const data = await createPaintProduct(item.product, item.tagIds, item.standardIds || []);
+    const data = await createPaintProduct(item.product, item);
     results.push(data);
   }
   return results;
@@ -350,9 +361,10 @@ export const fetchCoatingSystems = async () => {
         *,
         process_role:paint_process_roles(id, name, sort_order),
         product:paint_products(
-          id, name, product_code, standard_usage_rate, usage_rate_unit, dilution_rate,
+          id, name, product_code, dilution_rate,
           manufacturer:paint_manufacturers(id, name),
-          tags:paint_product_tags(tag_id)
+          tags:paint_product_tags(tag_id),
+          usage_rates:paint_product_usage_rates(id, sort_order, rate_min, rate_max, unit)
         )
       ),
       variants:coating_system_variants(*),
@@ -367,7 +379,9 @@ export const fetchCoatingSystems = async () => {
 
   return (data || []).map((system) => ({
     ...system,
-    steps: (system.steps || []).sort((a, b) => a.step_order - b.step_order),
+    steps: (system.steps || [])
+      .sort((a, b) => a.step_order - b.step_order)
+      .map((step) => ({ ...step, product: step.product && { ...step.product, usageRates: sortUsageRates(step.product.usage_rates) } })),
   }));
 };
 
