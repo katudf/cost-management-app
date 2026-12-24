@@ -1743,6 +1743,76 @@ export type Database = {
           },
         ]
       }
+      paint_product_usage_rates: {
+        Row: {
+          coats: string | null
+          condition: string | null
+          created_at: string
+          id: number
+          method: string | null
+          note: string | null
+          product_id: number
+          rate_max: number | null
+          rate_min: number
+          sort_order: number
+          source_date: string | null
+          source_kind: string | null
+          source_name: string | null
+          source_url: string | null
+          unit: string
+        }
+        ComputedFields: never
+        Insert: {
+          coats?: string | null
+          condition?: string | null
+          created_at?: string
+          id?: number
+          method?: string | null
+          note?: string | null
+          product_id: number
+          rate_max?: number | null
+          rate_min: number
+          sort_order: number
+          source_date?: string | null
+          source_kind?: string | null
+          source_name?: string | null
+          source_url?: string | null
+          unit: string
+        }
+        Update: {
+          coats?: string | null
+          condition?: string | null
+          created_at?: string
+          id?: number
+          method?: string | null
+          note?: string | null
+          product_id?: number
+          rate_max?: number | null
+          rate_min?: number
+          sort_order?: number
+          source_date?: string | null
+          source_kind?: string | null
+          source_name?: string | null
+          source_url?: string | null
+          unit?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "paint_product_usage_rates_product_id_fkey"
+            columns: ["product_id"]
+            isOneToOne: false
+            referencedRelation: "paint_item_summaries"
+            referencedColumns: ["product_id"]
+          },
+          {
+            foreignKeyName: "paint_product_usage_rates_product_id_fkey"
+            columns: ["product_id"]
+            isOneToOne: false
+            referencedRelation: "paint_products"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       paint_products: {
         Row: {
           created_at: string
@@ -4493,6 +4563,10 @@ export type Database = {
           p_worker_id: number
         }
         Returns: number
+      }
+      save_paint_usage_rates: {
+        Args: { p_product_id: number; p_rates: Json }
+        Returns: undefined
       }
       save_worker_day_leave: {
         Args: {

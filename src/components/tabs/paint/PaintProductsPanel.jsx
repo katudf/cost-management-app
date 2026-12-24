@@ -19,7 +19,10 @@ import {
     buildPaintProductsTemplateMarkdown,
 } from '../../../features/paint/paintImportFormat';
 import { formatPaintPackage, groupPricesByProduct } from '../../../utils/paintItemUtils';
+import { buildUsageRates, toUsageRateForm } from '../../../utils/paintUsageUtils';
 import PaintPurchaseHistoryModal from './PaintPurchaseHistoryModal';
+import PaintUsageModal, { PaintUsageSummary } from './PaintUsageModal';
+import PaintUsageRatesEditor from './PaintUsageRatesEditor';
 
 const emptyForm = {
     id: null,
@@ -27,8 +30,6 @@ const emptyForm = {
     process_role_id: '',
     name: '',
     product_code: '',
-    standard_usage_rate: '',
-    usage_rate_unit: '',
     recoat_interval_standard_days: '',
     recoat_interval_max_days: '',
     dilution_rate: '',
@@ -83,11 +84,13 @@ const PaintProductsPanel = ({ masters }) => {
     // 仕入の実績（管理者・事務だけ。ほかの権限では 0 件が返る）
     const [prices, setPrices] = useState([]);
     const [historyProduct, setHistoryProduct] = useState(null);
+    const [usageProduct, setUsageProduct] = useState(null);
 
     // 登録/編集モーダル
     const [isModalOpen, setIsModalOpen] = useState(false);
     const [form, setForm] = useState(emptyForm);
     const [formTagIds, setFormTagIds] = useState([]);
+    const [formUsageRates, setFormUsageRates] = useState([]);
     const [confirmDeleteId, setConfirmDeleteId] = useState(null);
 
     // MD一括インポート
@@ -159,6 +162,7 @@ const PaintProductsPanel = ({ masters }) => {
     const openCreate = () => {
         setForm(emptyForm);
         setFormTagIds([]);
+        setFormUsageRates([]);
         setImportPreview(null);
         setIsModalOpen(true);
     };
@@ -170,8 +174,6 @@ const PaintProductsPanel = ({ masters }) => {
             process_role_id: product.process_role_id ?? '',
             name: product.name ?? '',
             product_code: product.product_code ?? '',
-            standard_usage_rate: product.standard_usage_rate ?? '',
-            usage_rate_unit: product.usage_rate_unit ?? '',
             recoat_interval_standard_days: product.recoat_interval_standard_days ?? '',
             recoat_interval_max_days: product.recoat_interval_max_days ?? '',
             dilution_rate: product.dilution_rate ?? '',
@@ -182,6 +184,7 @@ const PaintProductsPanel = ({ masters }) => {
             note: product.note ?? '',
         });
         setFormTagIds(product.tagIds || []);
+        setFormUsageRates(product.usageRates.map(toUsageRateForm));
         setIsModalOpen(true);
     };
 
@@ -194,19 +197,24 @@ const PaintProductsPanel = ({ masters }) => {
     // 書きかけのまま閉じるときは確かめる。開いたときの値は、開いた直後の描画で覚える
     const initialFormRef = useRef(null);
     useEffect(() => {
-        initialFormRef.current = isModalOpen ? { ...form, tagIds: formTagIds } : null;
+        initialFormRef.current = isModalOpen ? { ...form, tagIds: formTagIds, usageRates: formUsageRates } : null;
         // eslint-disable-next-line react-hooks/exhaustive-deps -- 開いたときの値だけを覚える
     }, [isModalOpen]);
     const confirmDiscard = useDiscardConfirm();
     const requestClose = async () => {
         if (isSaving) return;
-        const changed = !!initialFormRef.current && isFormChanged(initialFormRef.current, { ...form, tagIds: formTagIds });
+        const changed = !!initialFormRef.current && isFormChanged(initialFormRef.current, { ...form, tagIds: formTagIds, usageRates: formUsageRates });
         if (await confirmDiscard(changed)) setIsModalOpen(false);
     };
 
     const handleSave = async () => {
         if (!form.manufacturer_id || !form.process_role_id || !form.name.trim()) {
             showToast('メーカー・工程区分・製品名は必須です', 'error');
+            return;
+        }
+        const { rates, error: usageError } = buildUsageRates(formUsageRates);
+        if (usageError) {
+            showToast(usageError, 'error');
             return;
         }
         setIsSaving(true);
@@ -216,8 +224,6 @@ const PaintProductsPanel = ({ masters }) => {
                 process_role_id: Number(form.process_role_id),
                 name: form.name.trim(),
                 product_code: textOrNull(form.product_code),
-                standard_usage_rate: numOrNull(form.standard_usage_rate),
-                usage_rate_unit: textOrNull(form.usage_rate_unit),
                 recoat_interval_standard_days: numOrNull(form.recoat_interval_standard_days),
                 recoat_interval_max_days: numOrNull(form.recoat_interval_max_days),
                 dilution_rate: textOrNull(form.dilution_rate),
@@ -228,10 +234,10 @@ const PaintProductsPanel = ({ masters }) => {
                 note: textOrNull(form.note),
             };
             if (form.id) {
-                await updatePaintProduct(form.id, payload, formTagIds);
+                await updatePaintProduct(form.id, payload, { tagIds: formTagIds, usageRates: rates });
                 showToast('塗料製品を更新しました', 'success');
             } else {
-                await createPaintProduct(payload, formTagIds);
+                await createPaintProduct(payload, { tagIds: formTagIds, usageRates: rates });
                 showToast('塗料製品を登録しました', 'success');
             }
             setIsModalOpen(false);
@@ -430,7 +436,7 @@ const PaintProductsPanel = ({ masters }) => {
                                         </td>
                                         <td className="p-3">{renderTagBadges(p.tagIds)}</td>
                                         <td className="p-3 text-sm text-slate-600 text-right whitespace-nowrap">
-                                            {p.standard_usage_rate != null ? `${p.standard_usage_rate} ${p.usage_rate_unit || ''}` : '-'}
+                                            <PaintUsageSummary product={p} onOpen={setUsageProduct} />
                                         </td>
                                         <td className="p-3 text-sm text-slate-600 whitespace-nowrap">{formatRecoat(p)}</td>
                                         <td className="p-3 text-sm text-slate-600">{p.dilution_rate || '-'}</td>
@@ -515,7 +521,7 @@ const PaintProductsPanel = ({ masters }) => {
                                 </div>
                                 <div className="mb-2">{renderTagBadges(p.tagIds)}</div>
                                 <dl className="grid grid-cols-2 gap-x-3 gap-y-1 text-sm font-bold">
-                                    <div><dt className="text-[10px] text-slate-400">標準使用量</dt><dd className="text-slate-700">{p.standard_usage_rate != null ? `${p.standard_usage_rate} ${p.usage_rate_unit || ''}` : '-'}</dd></div>
+                                    <div><dt className="text-[10px] text-slate-400">標準使用量</dt><dd className="text-slate-700"><PaintUsageSummary product={p} onOpen={setUsageProduct} /></dd></div>
                                     <div><dt className="text-[10px] text-slate-400">上塗間隔</dt><dd className="text-slate-700">{formatRecoat(p)}</dd></div>
                                     <div><dt className="text-[10px] text-slate-400">希釈率</dt><dd className="text-slate-700">{p.dilution_rate || '-'}</dd></div>
                                     <div><dt className="text-[10px] text-slate-400">可使時間</dt><dd className="text-slate-700">{p.pot_life || '-'}</dd></div>
@@ -669,16 +675,6 @@ const PaintProductsPanel = ({ masters }) => {
                             </div>
                             <div className="grid grid-cols-2 gap-2">
                                 <div>
-                                    <label className={labelClass}>標準使用量</label>
-                                    <input type="number" min="0" step="any" value={form.standard_usage_rate} onChange={(e) => setForm({ ...form, standard_usage_rate: e.target.value })} className={inputClass} />
-                                </div>
-                                <div>
-                                    <label className={labelClass}>使用量単位</label>
-                                    <input type="text" value={form.usage_rate_unit} onChange={(e) => setForm({ ...form, usage_rate_unit: e.target.value })} className={inputClass} placeholder="g/m²" />
-                                </div>
-                            </div>
-                            <div className="grid grid-cols-2 gap-2">
-                                <div>
                                     <label className={labelClass}>上塗間隔・標準（日）</label>
                                     <input type="number" min="0" value={form.recoat_interval_standard_days} onChange={(e) => setForm({ ...form, recoat_interval_standard_days: e.target.value })} className={inputClass} />
                                 </div>
@@ -714,6 +710,8 @@ const PaintProductsPanel = ({ masters }) => {
                                 <textarea id="paint-product-note" rows={2} value={form.note} onChange={(e) => setForm({ ...form, note: e.target.value })} className={inputClass} placeholder="例: シャッターで使用（作業員も読めるので、仕入単価は書かない）" />
                             </div>
                         </div>
+
+                        <PaintUsageRatesEditor rates={formUsageRates} onChange={setFormUsageRates} />
 
                         {/* タグ選択（軸ごと） */}
                         <div className="border-t border-slate-100 pt-4 space-y-3">
@@ -760,6 +758,8 @@ const PaintProductsPanel = ({ masters }) => {
                     </div>
                 </Modal>
             )}
+
+            {usageProduct && <PaintUsageModal product={usageProduct} onClose={() => setUsageProduct(null)} />}
 
             {historyProduct && (
                 <PaintPurchaseHistoryModal

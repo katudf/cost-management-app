@@ -112,6 +112,7 @@ src/
 | `cost_settings` | 人工単価（id=1 固定行。管理者・事務だけが読める） |
 | `SupplierLedgerEntries` | 仕入先台帳（仕入・支払。工事CDで現場に紐付く） |
 | `paint_products` / `paint_product_packages` / `paint_item_aliases` | 塗料製品・容量・台帳の品名の辞書（品名で仕入先台帳と結び付く） |
+| `paint_product_usage_rates` | 塗料製品の標準使用量（回数・塗り方・下地の条件ごとに1行。先頭が代表） |
 | `PurchaseRecords` | 旧仕入帳（画面なし。データだけ残す） |
 | `InventoryItems` / `Warehouses` | 資材在庫・保管場所 |
 | `workers_directory` | 作業員名簿ビュー（在庫アプリ等の参照用） |

@@ -1,4 +1,6 @@
 // 塗料製品 一括登録用 Markdown フォーマットの定義・パース・テンプレート生成
+import { PAINT_USAGE_UNIT_LIST } from '../../utils/constants';
+import { normalizeUsageUnit } from '../../utils/paintUsageUtils';
 
 const FIELD_LABELS = {
   manufacturer: 'メーカー',
@@ -216,6 +218,16 @@ export const resolvePaintProductsAgainstMasters = (items, masters) => {
       standardIds.push(st.id);
     });
 
+    const usageRates = [];
+    // 数値でないものは、上の数値の確認で知らせている
+    if (item.standard_usage_rate && !Number.isNaN(Number(item.standard_usage_rate))) {
+      const unit = normalizeUsageUnit(item.usage_rate_unit);
+      const rate = Number(item.standard_usage_rate);
+      if (!unit) fail(`${FIELD_LABELS.usage_rate_unit}は ${PAINT_USAGE_UNIT_LIST.join(' / ')} のいずれかにしてください`);
+      else if (!(rate > 0)) fail(`${FIELD_LABELS.standard_usage_rate}は 0 より大きい数値にしてください`);
+      else usageRates.push({ rate_min: rate, rate_max: null, unit });
+    }
+
     if (!ok) return;
 
     const numOrNull = (v) => (v === undefined || v === '' ? null : Number(v));
@@ -228,8 +240,6 @@ export const resolvePaintProductsAgainstMasters = (items, masters) => {
         process_role_id: processRole.id,
         name: item.name.trim(),
         product_code: textOrNull(item.product_code),
-        standard_usage_rate: numOrNull(item.standard_usage_rate),
-        usage_rate_unit: textOrNull(item.usage_rate_unit),
         recoat_interval_standard_days: numOrNull(item.recoat_interval_standard_days),
         recoat_interval_max_days: numOrNull(item.recoat_interval_max_days),
         dilution_rate: textOrNull(item.dilution_rate),
@@ -241,6 +251,7 @@ export const resolvePaintProductsAgainstMasters = (items, masters) => {
       },
       tagIds,
       standardIds,
+      usageRates,
     });
   });
 
@@ -285,6 +296,7 @@ export const buildPaintProductsTemplateMarkdown = (masters) => {
 - ${FIELD_LABELS.tags} は「、」または「,」区切りで複数指定できます。指定可能なタグ:
 ${axisLines || '  （分類軸が未登録です）'}
 - 数値項目（標準使用量・上塗間隔・参考単価）は数値のみを入力してください（単位は別項目）
+- ${FIELD_LABELS.usage_rate_unit} は次のいずれか: ${PAINT_USAGE_UNIT_LIST.join(' / ')}。範囲や条件ごとの値は、登録したあとに製品の編集で足します
 - ${FIELD_LABELS.standards} は「、」または「,」区切りで複数指定できます。JIS・JASSの認証はタグではなくこの項目で指定します。
   指定可能な規格: ${standardList}
   ※ 認証がない製品はこの行を省略してください（旧フォーマットの「JIS非該当」タグは読み飛ばされます）
@@ -298,7 +310,7 @@ ${axisLines || '  （分類軸が未登録です）'}
 - ${FIELD_LABELS.process_role}: ${exampleRole}
 - ${FIELD_LABELS.product_code}: EX-100
 - ${FIELD_LABELS.standard_usage_rate}: 0.15
-- ${FIELD_LABELS.usage_rate_unit}: kg/m2
+- ${FIELD_LABELS.usage_rate_unit}: kg/㎡
 - ${FIELD_LABELS.recoat_interval_standard_days}: 1
 - ${FIELD_LABELS.recoat_interval_max_days}: 10
 - ${FIELD_LABELS.dilution_rate}: シンナーA 0〜5%
