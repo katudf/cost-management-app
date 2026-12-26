@@ -12,7 +12,7 @@ import CostDialog from './CostDialog';
 import CostResult from './CostResult';
 import { yen, yenPer } from './costFormat';
 import {
-  COST_STATUS, areaOf, calcRowCost, canHaveCost, findSameSystem, isCostEmpty, isCostTarget, laborBudget, refreshPrices, stepWarnings, summarizeCosts,
+  COST_STATUS, areaOf, calcSharedRowCost, canHaveCost, findSameSystem, isCostEmpty, isCostTarget, laborBudget, refreshPrices, stepWarnings, summarizeCosts,
 } from './estimateCost';
 
 const rowLabel = (row) => [row.name, row.spec].filter(Boolean).join(' ') || '（名称なし）';
@@ -61,12 +61,17 @@ const CostPanel = ({ sheets, rows, selectedUid = null, issueDate, disabled, onAp
 
   const row = rows.find((r) => r._uid === activeUid) ?? null;
   const isEditable = !!row && canHaveCost(row);
-  const result = isEditable ? calcRowCost(row) : null;
   // 仕様を選んだあとに製品や回数を変えていれば、そのことが分かるようにする
   const system = master.systems.find((s) => s.id === row?.cost?.coating_system_id);
   const systemLabel = !row?.cost?.coating_system_name ? `${row?.cost?.steps?.length ?? 0}工程`
     : `${row.cost.coating_system_name}${system && !findSameSystem(row.cost.steps, [system]) ? '（この行だけ変更あり）' : ''}`;
   const total = useMemo(() => summarizeCosts(sheets, rows), [sheets, rows]);
+  const result = isEditable ? calcSharedRowCost(row, total) : null;
+  // 入力画面でも、ほかの行と分け合ったあとの金額を出す
+  const resultOf = (cost) => {
+    const edited = { ...row, cost };
+    return calcSharedRowCost(edited, summarizeCosts(sheets, rows.map((r) => (r._uid === row._uid ? edited : r))));
+  };
   const targets = useMemo(() => rows.filter(isCostTarget), [rows]);
   const today = toDateStr(new Date());
   const warnings = isEditable ? [...new Set((row.cost?.steps ?? []).flatMap((s) => stepWarnings(s, today).map((w) => `${s.product_name}: ${w}`)))] : [];
@@ -83,9 +88,15 @@ const CostPanel = ({ sheets, rows, selectedUid = null, issueDate, disabled, onAp
         showToast('変わる単価はありません（手で入れた単価と、同じ容量の仕入がない製品は変えません）', 'info');
         return;
       }
+      // 同じ塗料を行をまたいで合わせて数えた費用を見せる（行を選んでいれば、その行の分）
+      const costOf = (list) => {
+        const sum = summarizeCosts(sheets, list);
+        return uids ? list.filter((r) => uids.has(r._uid)).reduce((n, r) => n + calcSharedRowCost(r, sum).cost, 0) : sum.cost;
+      };
+      const [before, after] = [costOf(rows), costOf(preview.items)];
       const ok = await confirm({
         title: '最新の単価に更新しますか？',
-        message: `${preview.changedSteps}件の単価が変わり、費用は ${yen(preview.costBefore)} から ${yen(preview.costAfter)} になります。\n手で入れた単価は変えません。`,
+        message: `${preview.changedSteps}件の単価が変わり、費用は ${yen(before)} から ${yen(after)} になります。\n手で入れた単価は変えません。`,
         confirmText: '更新する',
         variant: 'primary',
       });
@@ -149,6 +160,22 @@ const CostPanel = ({ sheets, rows, selectedUid = null, issueDate, disabled, onAp
       <div className="space-y-2" data-testid="cost-total">
         <p className="flex justify-between text-xs font-bold text-slate-700"><span>見積全体</span><span>{total.targetRows}行中{total.countedRows}行を集計</span></p>
         {total.countedRows > 0 && <CostResult result={total} laborRate={laborRate} issueDate={issueDate} />}
+        {total.materials.length > 0 && (
+          <div className="rounded-lg border border-slate-200 p-2 text-[11px]">
+            <p className="font-bold text-slate-700">搬入する塗料</p>
+            <ul className="mt-1 space-y-1" data-testid="cost-materials">
+              {total.materials.map((m) => (
+                <li key={m.key} className="flex items-start justify-between gap-2 text-slate-600">
+                  <span className="min-w-0 break-words">{m.product_name}{m.size != null && ` ${m.size}${m.measure}`}</span>
+                  <span className="shrink-0 text-right">
+                    <strong className="text-slate-800">{m.carry == null ? `${m.value.toFixed(1)}${m.measure}` : `${m.carry}${m.counter}`}</strong> {yen(m.cost)}
+                  </span>
+                </li>
+              ))}
+            </ul>
+            <p className="mt-1 text-slate-500">色の違いは見ていません。色を分けるときは、色ごとに缶数を足してください。</p>
+          </div>
+        )}
         {total.incompleteRows > 0 && <p className="text-[11px] font-bold text-amber-700">足りないものがあり、計算できない行が{total.incompleteRows}行あります。</p>}
         {total.outsideRows > 0 && <p className="text-[11px] text-slate-500">見積の合計に入っていないシートの{total.outsideRows}行は、数えていません。</p>}
         {oldPriceRows > 0 && <p className="text-[11px] text-amber-700">1年より前の仕入単価を使っている行が{oldPriceRows}行あります。</p>}
@@ -172,7 +199,7 @@ const CostPanel = ({ sheets, rows, selectedUid = null, issueDate, disabled, onAp
         {isListOpen && (
           <ul className="divide-y divide-slate-100 rounded-lg border border-slate-200">
             {targets.map((r) => {
-              const c = calcRowCost(r);
+              const c = calcSharedRowCost(r, total);
               const labor = laborBudget(c.remaining, laborRate, issueDate);
               const status = c.status === COST_STATUS.UNSET ? '未設定' : c.status === COST_STATUS.INCOMPLETE ? '計算できない'
                 : c.cost > 0 && c.remaining < 0 ? '費用が超過' : labor ? `${roundNinku(labor.ninku).toFixed(1)}人工` : yen(c.remaining);
@@ -194,6 +221,7 @@ const CostPanel = ({ sheets, rows, selectedUid = null, issueDate, disabled, onAp
       {isEditing && isEditable && createPortal(
         <CostDialog
           row={row}
+          resultOf={resultOf}
           master={master}
           issueDate={issueDate}
           today={today}

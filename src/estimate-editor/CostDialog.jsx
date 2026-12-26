@@ -14,9 +14,9 @@ import {
 } from '../utils/constants';
 import CansLine from './CansLine';
 import CostResult from './CostResult';
-import { yenPer } from './costFormat';
+import { yen, yenPer } from './costFormat';
 import {
-  COST_STATUS, areaOf, autoPackages, calcRowCost, calcStep, currentPriceOption, emptyCost, findSameSystem, isAreaUnit, isCostEmpty, isOddPrice,
+  COST_STATUS, areaOf, autoPackages, calcStep, currentPriceOption, emptyCost, findSameSystem, isAreaUnit, isCostEmpty, isOddPrice, paintMaterials,
   requiredAmount, stepFromProduct, stepWarnings, stepsFromSystem, systemStepsOf, toCostNumber, usageFromRate, withPriceOption,
 } from './estimateCost';
 
@@ -70,6 +70,7 @@ const StepEditor = ({ step, index, count, area, product, options, listId, produc
   const option = currentPriceOption(step, options);
   const need = requiredAmount(step, area);
   const { perArea, missing } = calcStep(step);
+  const [paint] = missing.length ? [] : paintMaterials([{ step, area }]);
   const priceValue = step.is_manual_price || !step.packages?.length ? MANUAL : option?.key ?? 'saved';
   const priceLabel = (o) => `${o.packages.map((p) => `${formatPaintPackage(p)} ${yenPer(p.price)}`).join(' ＋ ')}`;
 
@@ -154,7 +155,7 @@ const StepEditor = ({ step, index, count, area, product, options, listId, produc
           <p className="col-span-2 text-xs">
             <CansLine step={step} area={area} />
             {missing.length ? <span className="font-bold text-amber-700">足りないもの: {missing.join('・')}</span>
-              : <span className="font-bold text-slate-700">この工程の塗料 {yenPer(perArea)}/㎡</span>}
+              : <span className="font-bold text-slate-700">この工程の塗料 {paint ? `${yen(paint.cost)}（${paint.carry == null ? '' : `${paint.carry}${paint.counter} × ${yenPer(paint.can_price)}、`}${yenPer(paint.cost / area)}/㎡）` : `${yenPer(perArea)}/㎡`}</span>}
             {stepWarnings(step, today).map((w) => <span key={w} className="ml-3 text-amber-700">{w}</span>)}
           </p>
         </div>
@@ -165,9 +166,10 @@ const StepEditor = ({ step, index, count, area, product, options, listId, produc
 
 /**
  * 1 行の材料原価の入力。仕様を選ぶ・その場で組む・仕様として保存する。
+ * resultOf(cost) は、その原価にしたときの行の計算結果（同じ塗料をほかの行と分け合ったあと）。
  * 「反映する」まで見積は変わらない。仕様を選んだあとに製品などを変えても、元の仕様は変わらない。
  */
-const CostDialog = ({ row, master, issueDate, today, onClose, onApply }) => {
+const CostDialog = ({ row, resultOf, master, issueDate, today, onClose, onApply }) => {
   const { products, systems, productById, optionsByProduct, laborRate, reload } = master;
   const { showToast } = useToast();
   const { confirm } = useConfirm();
@@ -214,7 +216,7 @@ const CostDialog = ({ row, master, issueDate, today, onClose, onApply }) => {
   };
 
   const area = areaOf({ ...row, cost });
-  const result = calcRowCost({ ...row, cost });
+  const result = resultOf(cost);
   const hasBlankStep = cost.steps.some((s) => s.product_id == null);
   const canSaveSystem = cost.steps.length > 0 && !hasBlankStep && cost.steps.every((s) => s.process_role_id != null && productById.has(s.product_id));
   const same = canSaveSystem ? findSameSystem(cost.steps, systems) : undefined;

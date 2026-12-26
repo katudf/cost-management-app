@@ -129,8 +129,21 @@ export const requiredAmount = (step, area) => {
   return usage && coats && area > 0 ? { value: usage.value * coats * area, measure: usage.measure } : null;
 };
 
+const sumBy = (list, key) => list.reduce((sum, x) => sum + x[key], 0);
+
 /** 小数の誤差（28.000000000000004 など）で 1 缶多くならないように切り上げる */
 const ceilAt = (n, scale = 1) => Math.ceil(Number((n * scale).toFixed(6))) / scale;
+
+/** 工程で選んでいる容量（1 缶・1 セット・1 組の大きさと数え方）。容量が無い（単価を手で入れた）・単位が違うときは null */
+const packOf = (step, measure) => {
+  const packages = step.packages ?? [];
+  const sizes = packages.map((p) => ({ measure: SIZE_IN[p.size_unit]?.[0], size: Number(p.size_value) * (SIZE_IN[p.size_unit]?.[1] ?? 0) }));
+  const size = sizes.reduce((sum, p) => sum + p.size, 0);
+  if (!(size > 0) || sizes.some((p) => p.measure !== measure)) return { size: null, counter: null };
+  return { size, counter: packages.length > 1 ? '組' : packages[0].kind === PAINT_PACKAGE_KIND.SET ? 'セット' : '缶' };
+};
+const countCans = (value, size) => (size == null ? { cans: null, carry: null }
+  : { cans: ceilAt(value / size, 100), carry: ceilAt(value / size) });
 
 /**
  * 工程に必要な量と缶数。cans は小数 2 桁（切り上げ）、carry は搬入する数（1 缶単位に切り上げ）。ロスは見込まない
@@ -140,32 +153,132 @@ const ceilAt = (n, scale = 1) => Math.ceil(Number((n * scale).toFixed(6))) / sca
 export const requiredCans = (step, area) => {
   const need = requiredAmount(step, area);
   if (!need) return null;
-  const packages = step.packages ?? [];
-  const sizes = packages.map((p) => ({ measure: SIZE_IN[p.size_unit]?.[0], size: Number(p.size_value) * (SIZE_IN[p.size_unit]?.[1] ?? 0) }));
-  const size = sizes.reduce((sum, p) => sum + p.size, 0);
-  if (!(size > 0) || sizes.some((p) => p.measure !== need.measure)) return { ...need, size: null, counter: null, cans: null, carry: null };
-  const counter = packages.length > 1 ? '組' : packages[0].kind === PAINT_PACKAGE_KIND.SET ? 'セット' : '缶';
-  return { ...need, size, counter, cans: ceilAt(need.value / size, 100), carry: ceilAt(need.value / size) };
+  const pack = packOf(step, need.measure);
+  return { ...need, ...pack, ...countCans(need.value, pack.size) };
+};
+
+/** 同じ製品・同じ容量を合わせて、搬入数と金額を出す。needs は [{ step, value, measure }]（減額の分は value がマイナス） */
+const groupMaterials = (needs) => {
+  const groups = new Map();
+  for (const { step, value, measure } of needs) {
+    const pack = packOf(step, measure);
+    const key = [step.product_id ?? step.product_name, measure, pack.size == null ? '手入力' : packageKey(step.packages)].join('|');
+    const group = groups.get(key) ?? { key, product_name: step.product_name, measure, ...pack, value: 0, parts: [] };
+    group.value += value;
+    group.parts.push({ value, price: Number(step.unit_price) });
+    groups.set(key, group);
+  }
+  const yenOf = (n) => truncateYen(Number(n.toFixed(6)));
+  return [...groups.values()].filter((g) => Math.abs(g.value) > 1e-9).map(({ parts, ...g }) => {
+    const sign = Math.sign(g.value);
+    const amount = Math.abs(g.value);
+    const count = countCans(amount, g.size);
+    // 入れた時期で単価の違う行が混ざるときは、使う量で平均した単価にする。ただし、別々に買う金額より高くはしない
+    const price = parts.reduce((sum, x) => sum + Math.abs(x.value) * x.price, 0) / parts.reduce((sum, x) => sum + Math.abs(x.value), 0);
+    const separate = parts.filter((x) => Math.sign(x.value) === sign)
+      .reduce((sum, x) => sum + (g.size == null ? Math.abs(x.value) : countCans(Math.abs(x.value), g.size).carry * g.size) * x.price, 0);
+    const cost = Math.min(separate, (count.carry == null ? amount : count.carry * g.size) * price);
+    return {
+      ...g, cans: count.cans, carry: count.carry == null ? null : sign * count.carry,
+      can_price: g.size == null ? null : count.carry ? cost / count.carry : g.size * price,
+      used: sign * yenOf(amount * price), cost: sign * yenOf(cost),
+    };
+  });
+};
+
+/** 合わせた塗料代を、使う量で分ける。ただし、その分だけを別に買う金額（separate）より多くは持たせない */
+const shareCost = (cost, items) => {
+  const sign = Math.sign(cost);
+  if (items.some((x) => Math.sign(x.value) !== sign)) { // 減額の分が混ざるときは、別々の金額の割合で分ける
+    const total = sumBy(items, 'separate');
+    return items.map((x) => (total ? (x.separate * cost) / total : 0));
+  }
+  const shares = items.map(() => 0);
+  let open = items.map((_, i) => i);
+  let left = Math.abs(cost);
+  while (open.length) {
+    const amount = open.reduce((sum, i) => sum + Math.abs(items[i].value), 0);
+    const part = (i) => (left * Math.abs(items[i].value)) / amount;
+    const full = open.filter((i) => part(i) > Math.abs(items[i].separate) + 1e-6);
+    (full.length ? full : open).forEach((i) => { shares[i] = sign * (full.length ? Math.abs(items[i].separate) : part(i)); });
+    if (!full.length) break;
+    left -= full.reduce((sum, i) => sum + Math.abs(items[i].separate), 0);
+    open = open.filter((i) => !full.includes(i));
+  }
+  return shares;
+};
+
+/** 自動で選んだ工程の容量を、合わせた量で選び直す。候補は、入れた時点の写し（auto_options）のうち一番新しいもの */
+const repickTogether = (needs) => {
+  const autos = needs.filter(({ step }) => step.is_auto_package && step.auto_options?.length);
+  const value = sumBy(autos, 'value');
+  if (autos.length < 2 || !(value > 0)) return null;
+  const dateOf = ({ step }) => step.auto_options.flatMap((o) => o.packages.map((p) => p.price_date ?? '')).sort().pop() ?? '';
+  const { auto_options: options } = autos.reduce((a, b) => (dateOf(b) > dateOf(a) ? b : a)).step;
+  const option = pickPriceOption(options, { value, measure: autos[0].measure });
+  return needs.map((n) => (autos.includes(n) ? { ...n, step: { ...n.step, ...priceFields(option) } } : n));
+};
+
+/** 塗料ごとの搬入数と金額（materials）と、entries の 1 件ずつに分けた塗料代（shares） */
+const planPaint = (entries) => {
+  const shares = entries.map(() => 0);
+  const products = new Map();
+  entries.forEach(({ step, area, weight = 1 }, index) => {
+    const need = requiredAmount(step, area);
+    if (!need || !weight) return;
+    const key = `${step.product_id ?? step.product_name}|${need.measure}`;
+    products.set(key, [...(products.get(key) ?? []), { index, step, value: need.value * weight, measure: need.measure }]);
+  });
+  const materials = [...products.values()].flatMap((needs) => {
+    const own = groupMaterials(needs);
+    const together = repickTogether(needs);
+    const picked = together ? groupMaterials(together) : own;
+    const best = sumBy(picked, 'cost') < sumBy(own, 'cost') ? picked : own;
+    const items = needs.map((n) => ({ value: n.value, separate: sumBy(groupMaterials([n]), 'cost') }));
+    shareCost(sumBy(best, 'cost'), items).forEach((share, i) => { shares[needs[i].index] = share; });
+    return best;
+  });
+  return { materials, shares };
 };
 
 /**
+ * 塗料ごとの必要量・搬入数と塗料代。塗料代は、搬入する缶をすべて買う金額（搬入数 × 1 缶の値段）。
+ * - 同じ製品・同じ容量は合わせてから缶数を切り上げる（行や工程ごとに切り上げると、買う数より多くなる）
+ * - 自動で選んだ容量は、合わせた量で選び直したほうが安ければ、そちらにする（小さい行ごとの小缶を、大缶にまとめる）
+ * - 単価を手で入れた工程は容量が分からないので、使う量で計算する
+ * @param entries [{ step, area, weight }]  weight は見積の合計に入る倍率（減額ならマイナス）
+ * @returns [{ key, product_name, value, measure, size, counter, cans, carry, can_price, used, cost }]  used は使う量だけの金額
+ */
+export const paintMaterials = (entries) => planPaint(entries).materials;
+
+/**
  * 必要量に合う買い方。必要量が入る一番小さい容量、どれにも入らなければ一番大きい容量を選ぶ。
- * 同じくらいの容量（±20%）が並ぶときは、仕入の多いほうにする。必要量が分からなければ、仕入の一番多いもの
+ * 同じくらいの容量（±20%）が並ぶときは、必要量の入るもののうち仕入の多いほうにする。必要量が分からなければ、仕入の一番多いもの
  */
 export const pickPriceOption = (options, need) => {
   const list = need ? options.filter((o) => o.price_unit === need.measure) : [];
   if (!list.length) return options[0];
   const bySizeAsc = [...list].sort((a, b) => a.size - b.size);
-  const fit = bySizeAsc.find((o) => o.size >= need.value) ?? bySizeAsc[bySizeAsc.length - 1];
-  return list.find((o) => Math.abs(o.size - fit.size) <= fit.size * 0.2); // options は仕入の多い順
+  const holds = (o) => o.size >= need.value - 1e-6;
+  const fit = bySizeAsc.find(holds);
+  const target = fit ?? bySizeAsc[bySizeAsc.length - 1];
+  return list.find((o) => (!fit || holds(o)) && Math.abs(o.size - target.size) <= target.size * 0.2); // options は仕入の多い順
+};
+
+/** 自動で選ぶときの候補の写し。見積全体で容量を選び直すときに使う（あとの仕入で、保存した見積の金額が変わらないように持っておく） */
+const autoOptionsOf = (options) => options.map(({ packages, size, price_unit, unit_price }) => ({ packages, size, price_unit, unit_price }));
+const sameAutoOptions = (a = [], b = []) => {
+  const textOf = (list) => list.map((o) => `${packageKey(o.packages)}=${o.unit_price}`).sort().join();
+  return textOf(a) === textOf(b);
 };
 
 /** 自動で選んだ容量（is_auto_package）を、今の面積・使用量・回数に合わせて選び直す。自分で選んだ容量や手入力の単価は変えない */
 export const autoPackages = (steps, area, optionsByProduct) => {
   const next = steps.map((step) => {
     if (!step.is_auto_package) return step;
-    const option = pickPriceOption(optionsByProduct.get(step.product_id) ?? [], requiredAmount(step, area));
-    return !option || option.key === packageKey(step.packages ?? []) ? step : { ...step, ...priceFields(option) };
+    const options = optionsByProduct.get(step.product_id) ?? [];
+    const option = pickPriceOption(options, requiredAmount(step, area));
+    return !option || option.key === packageKey(step.packages ?? []) ? step : { ...step, ...priceFields(option), auto_options: autoOptionsOf(options) };
   });
   return next.some((s, i) => s !== steps[i]) ? next : steps;
 };
@@ -204,12 +317,12 @@ const baseStep = (product, coatCount) => ({
   ...usageFromRate(product.usageRates?.[0]),
 });
 const withAutoPackage = (step, options, area) => ({
-  ...step, ...priceFields(pickPriceOption(options, requiredAmount(step, area))), is_auto_package: options.length > 0,
+  ...step, ...priceFields(pickPriceOption(options, requiredAmount(step, area))), is_auto_package: options.length > 0, auto_options: autoOptionsOf(options),
 });
 /** 製品 → 工程。使用量は先頭（代表）の値、単価は面積に合う容量の最新 */
 export const stepFromProduct = (product, options = [], coatCount = 1, area = null) => withAutoPackage(baseStep(product, coatCount), options, area);
 
-/** 工程の材料費（円/㎡）。計算できなければ missing に足りないものを返す */
+/** 使う量での工程の材料費（円/㎡）。計算できなければ missing に足りないものを返す */
 export const calcStep = (step) => {
   const missing = [];
   const usage = normalizedUsage(step);
@@ -262,17 +375,12 @@ export const COST_STATUS = { UNSET: 'unset', INCOMPLETE: 'incomplete', OK: 'ok' 
 export const calcRowCost = (row) => {
   const amount = amountOf(row);
   const { cost } = row;
-  const base = { status: COST_STATUS.OK, amount, area: areaOf(row), perArea: 0, paint: 0, material: 0, outsource: 0, cost: 0, remaining: amount, missing: [] };
+  const base = { status: COST_STATUS.OK, amount, area: areaOf(row), perArea: 0, paint: 0, paintUsed: 0, paintSeparate: 0, materials: [], material: 0, outsource: 0, cost: 0, remaining: amount, missing: [] };
   if (isCostEmpty(cost)) return amount < 0 ? base : { ...base, status: COST_STATUS.UNSET }; // 値引きの行は必ず集計に入れる
   if (cost.is_no_cost) return base;
 
   const missing = new Set();
-  let perArea = 0;
-  for (const step of cost.steps ?? []) {
-    const result = calcStep(step);
-    result.missing.forEach((m) => missing.add(m));
-    perArea += result.perArea ?? 0;
-  }
+  for (const step of cost.steps ?? []) calcStep(step).missing.forEach((m) => missing.add(m));
   const others = cost.other_costs ?? [];
   const needsArea = (cost.steps?.length ?? 0) > 0 || others.some((c) => c.method === ESTIMATE_COST_METHOD.PER_AREA);
   if (needsArea && base.area == null) missing.add('塗る面積');
@@ -281,11 +389,16 @@ export const calcRowCost = (row) => {
 
   const sumOf = (kind) => others.filter((c) => c.kind === kind).reduce((sum, c) =>
     sum + truncateYen(Number(c.amount) * (c.method === ESTIMATE_COST_METHOD.PER_AREA ? base.area : 1)), 0);
-  const paint = truncateYen(perArea * (base.area ?? 0));
+  const entries = (cost.steps ?? []).map((step) => ({ step, area: base.area }));
+  const materials = paintMaterials(entries);
+  const paintSeparate = entries.reduce((sum, entry) => sum + sumBy(paintMaterials([entry]), 'cost'), 0);
+  const paint = sumBy(materials, 'cost');
   const material = sumOf(ESTIMATE_COST_KIND.MATERIAL);
   const outsource = sumOf(ESTIMATE_COST_KIND.OUTSOURCE);
   const total = paint + material + outsource;
-  return { ...base, perArea, paint, material, outsource, cost: total, remaining: amount - total };
+  return {
+    ...base, perArea: base.area > 0 ? paint / base.area : 0, paint, paintUsed: sumBy(materials, 'used'), paintSeparate, materials, material, outsource, cost: total, remaining: amount - total,
+  };
 };
 
 /** 材料費率（塗料代と材料の費用 ÷ 金額）。金額が 0 以下なら null */
@@ -341,11 +454,14 @@ export const contributionWeights = (sheets, rows) => {
 
 /**
  * 見積全体の集計。原価を入れた行・費用なしの行・マイナスの行だけを足し、残りは数だけ返す。
+ * 塗料は、行をまたいで同じ製品・容量を合わせてから搬入数を出す。そのため、塗料代は行ごとの塗料代の合計（paintSeparate）以下になる。
+ * rowPaint は、その塗料代を行に分けた額（_uid → 円。丸めない）。
  * 合計に入っていない行（どこからも参照されていない内訳のシート）は足さず、数だけ outsideRows に返す。
  */
 export const summarizeCosts = (sheets, rows) => {
   const weights = contributionWeights(sheets, rows);
-  const total = { amount: 0, paint: 0, material: 0, outsource: 0, cost: 0, remaining: 0, targetRows: 0, countedRows: 0, incompleteRows: 0, outsideRows: 0 };
+  const entries = [];
+  const total = { amount: 0, paint: 0, paintUsed: 0, paintSeparate: 0, materials: [], rowPaint: new Map(), material: 0, outsource: 0, cost: 0, remaining: 0, targetRows: 0, countedRows: 0, incompleteRows: 0, outsideRows: 0 };
   for (const row of rows) {
     const weight = weights.get(row._uid) ?? 0;
     if (!isCostTarget(row)) continue;
@@ -355,9 +471,32 @@ export const summarizeCosts = (sheets, rows) => {
     if (result.status === COST_STATUS.INCOMPLETE) total.incompleteRows += 1;
     if (result.status !== COST_STATUS.OK) continue;
     total.countedRows += 1;
-    for (const key of ['amount', 'paint', 'material', 'outsource', 'cost', 'remaining']) total[key] += truncateYen(result[key] * weight);
+    for (const key of ['amount', 'material', 'outsource']) total[key] += truncateYen(result[key] * weight);
+    total.paintSeparate += truncateYen(result.paint * weight);
+    if (!row.cost?.is_no_cost) (row.cost?.steps ?? []).forEach((step) => entries.push({ uid: row._uid, step, area: result.area, weight }));
   }
+  const { materials, shares } = planPaint(entries);
+  entries.forEach(({ uid, weight }, i) => total.rowPaint.set(uid, (total.rowPaint.get(uid) ?? 0) + shares[i] / weight));
+  total.materials = materials;
+  total.paint = sumBy(total.materials, 'cost');
+  total.paintUsed = sumBy(total.materials, 'used');
+  total.cost = total.paint + total.material + total.outsource;
+  total.remaining = total.amount - total.cost;
   return total;
+};
+
+/**
+ * 見積の中での 1 行の原価。同じ塗料をほかの行と分け合うときは、塗料代をこの行の分にする（total は summarizeCosts の結果）。
+ * 行だけで缶を切り上げると、小さい行が缶を丸ごと負担して、赤字に見えるため。paintAlone はこの行だけで買う金額
+ */
+export const calcSharedRowCost = (row, total) => {
+  const result = calcRowCost(row);
+  const share = total.rowPaint.get(row._uid);
+  if (result.status !== COST_STATUS.OK || share == null) return result;
+  const paint = truncateYen(Number(share.toFixed(6)));
+  if (paint >= result.paint) return result;
+  const cost = paint + result.material + result.outsource;
+  return { ...result, paint, paintAlone: result.paint, perArea: result.area > 0 ? paint / result.area : 0, cost, remaining: result.amount - cost };
 };
 
 /**
@@ -410,31 +549,28 @@ export const findSameSystem = (steps, systems) => {
 
 /**
  * uids（null なら全部）の行の単価を、同じ買い方の最新にする。手で入れた単価と、同じ買い方が見つからない工程は変えない。
- * @returns {{ items, changedSteps, costBefore, costAfter }} 変わらなければ items は同じ配列
+ * @returns {{ items, changedSteps }} 変わらなければ items は同じ配列
  */
 export const refreshPrices = (items, uids, optionsByProduct) => {
   let changedSteps = 0;
-  let costBefore = 0;
-  let costAfter = 0;
   const next = items.map((row) => {
     if ((uids && !uids.has(row._uid)) || !row.cost?.steps?.length) return row;
     let changed = 0;
     const steps = row.cost.steps.map((step) => {
-      const option = currentPriceOption(step, optionsByProduct.get(step.product_id) ?? []);
+      const options = optionsByProduct.get(step.product_id) ?? [];
+      const option = currentPriceOption(step, options);
       const isSame = !option || (option.unit_price === step.unit_price
-        && option.packages.every((p, i) => p.price === step.packages[i].price && p.price_date === step.packages[i].price_date));
+        && option.packages.every((p, i) => p.price === step.packages[i].price && p.price_date === step.packages[i].price_date)
+        && (!step.is_auto_package || sameAutoOptions(step.auto_options, options)));
       if (isSame) return step;
       changed += 1;
-      return { ...step, ...priceFields(option) };
+      return { ...step, ...priceFields(option), ...(step.is_auto_package ? { auto_options: autoOptionsOf(options) } : {}) };
     });
     if (!changed) return row;
-    const updated = { ...row, cost: { ...row.cost, steps } };
     changedSteps += changed;
-    costBefore += calcRowCost(row).cost;
-    costAfter += calcRowCost(updated).cost;
-    return updated;
+    return { ...row, cost: { ...row.cost, steps } };
   });
-  return { items: changedSteps ? next : items, changedSteps, costBefore, costAfter };
+  return { items: changedSteps ? next : items, changedSteps };
 };
 
 // ============================================================
@@ -451,8 +587,8 @@ export const toCostPayload = (row) => {
     coating_system_id: cost.coating_system_id ?? null,
     coating_system_name: cost.coating_system_name ?? null,
     paint_area: toCostNumber(cost.paint_area),
-    steps: (cost.steps ?? []).map((s) => ({
-      ...s, usage_rate: positive(s.usage_rate), coat_count: positive(s.coat_count), unit_price: toCostNumber(s.unit_price),
+    steps: (cost.steps ?? []).map(({ auto_options, ...s }) => ({
+      ...s, ...(s.is_auto_package && auto_options ? { auto_options } : {}), usage_rate: positive(s.usage_rate), coat_count: positive(s.coat_count), unit_price: toCostNumber(s.unit_price),
     })),
     other_costs: (cost.other_costs ?? []).map((c) => ({ ...c, amount: toCostNumber(c.amount) })),
     is_no_cost: false,
