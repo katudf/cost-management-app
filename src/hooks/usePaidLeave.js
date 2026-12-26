@@ -141,6 +141,15 @@ export async function fetchPaidLeaveApprovalQueue() {
     return data || [];
 }
 
+/**
+ * すべての承認待ち（管理者・システム管理者だけ。自分の申請は除く。§16）。approver_name は今の段の承認者（いなければ null）
+ */
+export async function fetchPaidLeaveAdminQueue() {
+    const { data, error } = await supabase.rpc('get_paid_leave_admin_queue');
+    if (error) throw error;
+    return data || [];
+}
+
 /** その日に使える残り（workerId を省くと自分） */
 export async function fetchPaidLeaveAvailable(date, workerId = null) {
     const { data, error } = await supabase.rpc('get_paid_leave_available', { p_date: date, p_worker_id: workerId });
@@ -155,19 +164,27 @@ export async function requestPaidLeave(date, part, reason) {
     return data;
 }
 
-/** 承認・却下（戻り値: 'pending'（次の段へ）/ 'approved' / 'rejected'） */
-export async function decidePaidLeave(requestId, decision, comment) {
-    const { data, error } = await supabase.rpc('decide_paid_leave', { p_request_id: requestId, p_decision: decision, p_comment: comment || null });
+/**
+ * 承認・却下（戻り値: 'pending'（次の段へ）/ 'approved' / 'rejected'）。
+ * asAdmin: 管理者が承認者に代わって今の段を決める（§16）
+ */
+export async function decidePaidLeave(requestId, decision, comment, { asAdmin = false } = {}) {
+    const { data, error } = await supabase.rpc('decide_paid_leave', {
+        p_request_id: requestId, p_decision: decision, p_comment: comment || null, ...(asAdmin ? { p_as_admin: true } : {}),
+    });
     if (error) throw error;
     return data;
 }
 
 /**
  * まとめた有給（同じまとめ番号）のうち、自分が今の段で決められる承認待ちをまとめて承認・却下する（§12 C5）。
+ * asAdmin: 管理者が、まとまりの承認待ちすべての今の段を決める（§16）。
  * @returns {Promise<{ approved: number, pending: number, rejected: number }>}
  */
-export async function decidePaidLeaveGroup(groupId, decision, comment) {
-    const { data, error } = await supabase.rpc('decide_paid_leave_group', { p_group_id: groupId, p_decision: decision, p_comment: comment || null });
+export async function decidePaidLeaveGroup(groupId, decision, comment, { asAdmin = false } = {}) {
+    const { data, error } = await supabase.rpc('decide_paid_leave_group', {
+        p_group_id: groupId, p_decision: decision, p_comment: comment || null, ...(asAdmin ? { p_as_admin: true } : {}),
+    });
     if (error) throw error;
     return data;
 }

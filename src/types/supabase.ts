@@ -4353,11 +4353,21 @@ export type Database = {
       current_worker_id: { Args: Record<PropertyKey, never>; Returns: number }
       current_worker_name: { Args: Record<PropertyKey, never>; Returns: string }
       decide_paid_leave: {
-        Args: { p_comment?: string; p_decision: string; p_request_id: number }
+        Args: {
+          p_as_admin?: boolean
+          p_comment?: string
+          p_decision: string
+          p_request_id: number
+        }
         Returns: string
       }
       decide_paid_leave_group: {
-        Args: { p_comment?: string; p_decision: string; p_group_id: string }
+        Args: {
+          p_as_admin?: boolean
+          p_comment?: string
+          p_decision: string
+          p_group_id: string
+        }
         Returns: Json
       }
       delete_paid_leave_adjustment: {
@@ -4410,6 +4420,27 @@ export type Database = {
           legacy_email: string
           login_id: string
           staff_id: number
+        }[]
+      }
+      get_paid_leave_admin_queue: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          approver_name: string
+          available_days: number
+          created_at: string
+          days: number
+          group_id: string
+          insufficient_balance: boolean
+          leave_date: string
+          part: string
+          reason: string
+          request_id: number
+          requested_by_name: string
+          source: string
+          step: number
+          step_count: number
+          worker_id: number
+          worker_name: string
         }[]
       }
       get_paid_leave_approval_queue: {

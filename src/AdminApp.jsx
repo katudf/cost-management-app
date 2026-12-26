@@ -1132,7 +1132,8 @@ const App = () => {
                         <EmployeesSection subTab={workersSubTab} onSubTabChange={setWorkersSubTab}>
                             {workersSubTab === EMPLOYEES_SUB_TAB.PAID_LEAVE ? (
                                 <PaidLeaveTab workers={employeeWorkers} openRequests={openPaidLeaveRequests}
-                                    onOpenedRequests={() => setOpenPaidLeaveRequests(false)} />
+                                    onOpenedRequests={() => setOpenPaidLeaveRequests(false)}
+                                    canDecideAll={isAdminRole(currentStaff?.role)} />
                             ) : (
                                 <WorkersTab
                                     isLoading={isLoading}

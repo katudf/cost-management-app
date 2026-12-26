@@ -15,7 +15,7 @@ import {
 import {
     fetchPaidLeaveGrants, fetchPaidLeaveAdjustments, fetchPaidLeaveBalances, fetchPaidLeaveObligations,
     savePaidLeaveGrant, addPaidLeaveAdjustment, countAssignmentPaidLeaveDays, deletePaidLeaveGrant, deletePaidLeaveAdjustment,
-    fetchPaidLeaveRequests, fetchPaidLeaveApprovalQueue, decidePaidLeave, cancelPaidLeave, decidePaidLeaveGroup,
+    fetchPaidLeaveRequests, fetchPaidLeaveApprovalQueue, fetchPaidLeaveAdminQueue, decidePaidLeave, cancelPaidLeave, decidePaidLeaveGroup,
 } from '../../hooks/usePaidLeave';
 import { LEAVE_PART_LABEL } from '../../utils/leaveUtils';
 import {
@@ -62,9 +62,10 @@ const inputClass = 'border border-slate-200 rounded-lg px-2 py-1.5 text-sm font-
  * @param {object} props
  * @param {Array<object>} props.workers 自社の社員（下請けを除いた Workers）
  * @param {boolean} [props.openRequests] 「申請」を、状態で絞り込まずに開く（トップ画面の「お知らせ」から。§15 T5）
+ * @param {boolean} [props.canDecideAll] 管理者・システム管理者。承認者のいる申請も「申請」で決められる（§16）
  * @param {() => void} [props.onOpenedRequests] openRequests を受け取った（次に開くときは、いつもどおり「一覧」から）
  */
-export default function PaidLeaveTab({ workers, openRequests = false, onOpenedRequests }) {
+export default function PaidLeaveTab({ workers, openRequests = false, onOpenedRequests, canDecideAll = false }) {
     const { showToast } = useToast();
     const [subTab, setSubTab] = useState(openRequests ? 'requests' : 'list');
     // 「申請」を初めに「すべての状態」で開くか（お知らせから開いた最初の 1 回だけ）
@@ -159,7 +160,7 @@ export default function PaidLeaveTab({ workers, openRequests = false, onOpenedRe
                         />
                     )}
                     {subTab === 'requests' && (
-                        <RequestsPanel employees={employees} today={today} onChanged={load} showAll={requestsShowAll} />
+                        <RequestsPanel employees={employees} today={today} onChanged={load} showAll={requestsShowAll} canDecideAll={canDecideAll} />
                     )}
                     {subTab === 'proposals' && (
                         <GrantProposals rows={proposalRows} onSaved={load} />
@@ -753,8 +754,11 @@ const REQUEST_STATUS_STYLE = {
     [PAID_LEAVE_REQUEST_STATUS.CANCELLED]: 'bg-slate-100 text-slate-500',
 };
 
-/** 申請: 承認者なしの承認待ち（代わりに決める）・承認待ち・すべて（承認済みの取り消し） */
-const RequestsPanel = ({ employees, today, onChanged, showAll = false }) => {
+/**
+ * 申請: 決められる承認待ち・申請の一覧（承認済みの取り消し）。
+ * 決められる承認待ちは、事務は承認者なしの申請だけ、管理者（canDecideAll）は自分の申請を除くすべて（§16）
+ */
+const RequestsPanel = ({ employees, today, onChanged, showAll = false, canDecideAll = false }) => {
     const { showToast } = useToast();
     const { confirm, prompt } = useConfirm();
     const [requests, setRequests] = useState([]);
@@ -781,10 +785,12 @@ const RequestsPanel = ({ employees, today, onChanged, showAll = false }) => {
         try {
             const [r, q] = await Promise.all([
                 fetchPaidLeaveRequests({ from: addDays(today, -400) }),
-                fetchPaidLeaveApprovalQueue(),
+                canDecideAll
+                    ? fetchPaidLeaveAdminQueue()
+                    : fetchPaidLeaveApprovalQueue().then(items => items.filter(item => item.proxy)),
             ]);
             setRequests(r);
-            setQueue(q.filter(item => item.proxy));
+            setQueue(q);
         } catch (error) {
             console.error('有給の申請の読み込みエラー:', error);
             showToast('有給の申請を読み込めませんでした', 'error');
@@ -792,7 +798,7 @@ const RequestsPanel = ({ employees, today, onChanged, showAll = false }) => {
             setIsLoading(false);
             setHasLoaded(true);
         }
-    }, [today, showToast]);
+    }, [today, showToast, canDecideAll]);
 
     useEffect(() => { load(); }, [load]);
 
@@ -833,14 +839,15 @@ const RequestsPanel = ({ employees, today, onChanged, showAll = false }) => {
             });
             if (!ok) return;
         }
-        act(() => decidePaidLeave(item.request_id, decision, comment),
-            decision === PAID_LEAVE_DECISION.APPROVED ? '承認しました' : '却下しました');
+        act(() => decidePaidLeave(item.request_id, decision, comment, { asAdmin: canDecideAll }), (result) => (
+            result === PAID_LEAVE_REQUEST_STATUS.PENDING ? '承認しました（次の段の承認待ちになりました）'
+                : result === PAID_LEAVE_REQUEST_STATUS.APPROVED ? '承認しました' : '却下しました'));
     };
 
     const handleDecideGroup = async (items, decision) => {
         const { ok, comment } = await askGroupDecision(items, decision, { confirm, prompt, showToast });
         if (!ok) return;
-        act(() => decidePaidLeaveGroup(items[0].group_id, decision, comment), groupDecisionMessage);
+        act(() => decidePaidLeaveGroup(items[0].group_id, decision, comment, { asAdmin: canDecideAll }), groupDecisionMessage);
     };
 
     const handleCancel = async (r) => {
@@ -886,11 +893,19 @@ const RequestsPanel = ({ employees, today, onChanged, showAll = false }) => {
         </button>
     );
 
+    // 今の段と承認者（管理者の一覧だけ。事務の一覧は承認者なしの申請しか無い）
+    const approverText = (item) => canDecideAll && (
+        <span className="text-xs text-amber-800">
+            {item.step_count > 1 && `${item.step}/${item.step_count} 段目・`}{item.approver_name ? `承認者 ${item.approver_name}` : '承認者なし'}
+        </span>
+    );
+
     const renderQueueItem = (item) => (
         <li key={item.request_id} className="bg-white border border-amber-200 rounded-lg px-3 py-2 flex flex-wrap items-center gap-2 text-sm">
             <span className="font-bold text-slate-800">{item.worker_name}</span>
             <span className="font-bold text-slate-700">{item.leave_date}（{LEAVE_PART_LABEL[item.part]}）</span>
             <span className="text-xs text-slate-500">{requestOriginText(item)}</span>
+            {approverText(item)}
             <span className={`text-xs font-bold ${isShortForApproval(item) ? 'text-red-600' : 'text-slate-500'}`}>
                 使える残り {formatDays(item.available_days)} 日
             </span>
@@ -939,8 +954,12 @@ const RequestsPanel = ({ employees, today, onChanged, showAll = false }) => {
             {formUnit && <LeaveFormDialog unit={formUnit} onClose={() => setFormUnit(null)} />}
             {queue.length > 0 && (
                 <div className="bg-amber-50 rounded-xl border border-amber-200 p-4">
-                    <h4 className="font-bold text-amber-900 mb-1">承認者のいない承認待ち（{queueEntries.length}件）</h4>
-                    <p className="text-xs text-amber-800 mb-3">所属がない・部署長が空席や退職の社員の申請です。事務・管理者が代わりに決めます。</p>
+                    <h4 className="font-bold text-amber-900 mb-1">{canDecideAll ? '承認待ち' : '承認者のいない承認待ち'}（{queueEntries.length}件）</h4>
+                    <p className="text-xs text-amber-800 mb-3">
+                        {canDecideAll
+                            ? '管理者は、承認者に代わってすべての申請を決められます（自分の申請を除く）。2 段の承認は、1 回で今の段だけが進みます。'
+                            : '所属がない・部署長が空席や退職の社員の申請です。事務・管理者が代わりに決めます。'}
+                    </p>
                     <ul className="space-y-2">
                         {queueEntries.map(entry => {
                             if (entry.type === 'item') return renderQueueItem(entry.item);
@@ -955,6 +974,7 @@ const RequestsPanel = ({ employees, today, onChanged, showAll = false }) => {
                                         <span className="font-bold text-slate-700">{formatLeaveRange(first.leave_date, items[items.length - 1].leave_date)}</span>
                                         <span className="font-bold text-amber-700">有給 {formatDays(days)} 日</span>
                                         <span className="text-xs text-slate-500">{requestOriginText(first)}</span>
+                                        {items.every(i => i.step === first.step && i.approver_name === first.approver_name) && approverText(first)}
                                         <span className={`text-xs font-bold ${short ? 'text-red-600' : 'text-slate-500'}`}>
                                             使える残り {formatDays(groupAvailableDays(items))} 日
                                         </span>

@@ -166,6 +166,7 @@
     "decide_paid_leave_group",
     "delete_paid_leave_events",
     "cancel_paid_leave_group",
+    "get_paid_leave_admin_queue",
     "get_paid_leave_form_data",
     "update_estimate_fixed_fee_defaults",
     "_supplier_ledger_link_project",
