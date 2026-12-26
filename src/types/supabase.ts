@@ -291,6 +291,9 @@ export type Database = {
           process_role_id: number
           product_id: number
           step_order: number
+          usage_basis: string | null
+          usage_rate: number | null
+          usage_unit: string | null
         }
         ComputedFields: never
         Insert: {
@@ -301,6 +304,9 @@ export type Database = {
           process_role_id: number
           product_id: number
           step_order: number
+          usage_basis?: string | null
+          usage_rate?: number | null
+          usage_unit?: string | null
         }
         Update: {
           coat_count?: number
@@ -310,6 +316,9 @@ export type Database = {
           process_role_id?: number
           product_id?: number
           step_order?: number
+          usage_basis?: string | null
+          usage_rate?: number | null
+          usage_unit?: string | null
         }
         Relationships: [
           {
@@ -570,6 +579,79 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "departments"
             referencedColumns: ["id"]
+          },
+        ]
+      }
+      estimate_item_costs: {
+        Row: {
+          coating_system_id: number | null
+          coating_system_name: string | null
+          created_at: string
+          estimate_id: number
+          estimate_item_id: number
+          is_no_cost: boolean
+          other_costs: NonNullable<Json>
+          paint_area: number | null
+          steps: NonNullable<Json>
+        }
+        ComputedFields: never
+        Insert: {
+          coating_system_id?: number | null
+          coating_system_name?: string | null
+          created_at?: string
+          estimate_id: number
+          estimate_item_id: number
+          is_no_cost?: boolean
+          other_costs?: NonNullable<Json>
+          paint_area?: number | null
+          steps?: NonNullable<Json>
+        }
+        Update: {
+          coating_system_id?: number | null
+          coating_system_name?: string | null
+          created_at?: string
+          estimate_id?: number
+          estimate_item_id?: number
+          is_no_cost?: boolean
+          other_costs?: NonNullable<Json>
+          paint_area?: number | null
+          steps?: NonNullable<Json>
+        }
+        Relationships: [
+          {
+            foreignKeyName: "estimate_item_costs_coating_system_id_fkey"
+            columns: ["coating_system_id"]
+            isOneToOne: false
+            referencedRelation: "coating_systems"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "estimate_item_costs_estimate_id_fkey"
+            columns: ["estimate_id"]
+            isOneToOne: false
+            referencedRelation: "estimates"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "estimate_item_costs_estimate_id_fkey"
+            columns: ["estimate_id"]
+            isOneToOne: false
+            referencedRelation: "v_estimate_category_totals"
+            referencedColumns: ["estimate_id"]
+          },
+          {
+            foreignKeyName: "estimate_item_costs_estimate_item_id_fkey"
+            columns: ["estimate_item_id"]
+            isOneToOne: true
+            referencedRelation: "estimate_items"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "estimate_item_costs_estimate_item_id_fkey"
+            columns: ["estimate_item_id"]
+            isOneToOne: true
+            referencedRelation: "v_estimate_category_totals"
+            referencedColumns: ["category_item_id"]
           },
         ]
       }
@@ -3830,6 +3912,10 @@ export type Database = {
           p_worker_id: number
         }
         Returns: undefined
+      }
+      _estimate_cost_number_ok: {
+        Args: { p_allow_zero: boolean; p_value: Json }
+        Returns: boolean
       }
       _fmt_hours: { Args: { p: number }; Returns: string }
       _insert_paid_leave_assignment: {
