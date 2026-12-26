@@ -16,7 +16,7 @@ import CansLine from './CansLine';
 import CostResult from './CostResult';
 import { yen, yenPer } from './costFormat';
 import {
-  COST_STATUS, areaOf, autoPackages, calcRowCost, calcStep, currentPriceOption, emptyCost, findSameSystem, isAreaUnit, isCostEmpty, isOddPrice, paintMaterials,
+  COST_STATUS, areaOf, autoPackages, calcStep, currentPriceOption, emptyCost, findSameSystem, isAreaUnit, isCostEmpty, isOddPrice, paintMaterials,
   requiredAmount, stepFromProduct, stepWarnings, stepsFromSystem, systemStepsOf, toCostNumber, usageFromRate, withPriceOption,
 } from './estimateCost';
 
@@ -166,9 +166,10 @@ const StepEditor = ({ step, index, count, area, product, options, listId, produc
 
 /**
  * 1 行の材料原価の入力。仕様を選ぶ・その場で組む・仕様として保存する。
+ * resultOf(cost) は、その原価にしたときの行の計算結果（同じ塗料をほかの行と分け合ったあと）。
  * 「反映する」まで見積は変わらない。仕様を選んだあとに製品などを変えても、元の仕様は変わらない。
  */
-const CostDialog = ({ row, master, issueDate, today, onClose, onApply }) => {
+const CostDialog = ({ row, resultOf, master, issueDate, today, onClose, onApply }) => {
   const { products, systems, productById, optionsByProduct, laborRate, reload } = master;
   const { showToast } = useToast();
   const { confirm } = useConfirm();
@@ -215,7 +216,7 @@ const CostDialog = ({ row, master, issueDate, today, onClose, onApply }) => {
   };
 
   const area = areaOf({ ...row, cost });
-  const result = calcRowCost({ ...row, cost });
+  const result = resultOf(cost);
   const hasBlankStep = cost.steps.some((s) => s.product_id == null);
   const canSaveSystem = cost.steps.length > 0 && !hasBlankStep && cost.steps.every((s) => s.process_role_id != null && productById.has(s.product_id));
   const same = canSaveSystem ? findSameSystem(cost.steps, systems) : undefined;

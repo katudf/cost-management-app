@@ -18,9 +18,10 @@ const CostResult = ({ result, laborRate, issueDate }) => {
   return (
     <dl className="space-y-1 text-xs">
       <Line label="金額（税抜）" value={yen(result.amount)} />
-      <Line label="塗料代（搬入する分）" value={yen(result.paint)} />
+      <Line label={result.paintAlone == null ? '塗料代（搬入する分）' : '塗料代（この行の分）'} value={yen(result.paint)} />
+      {result.paintAlone != null && <p className="text-[11px] text-slate-500">同じ塗料をほかの行と合わせて搬入し、量で分けた額です（この行だけなら {yen(result.paintAlone)}）。</p>}
       {result.paint > result.paintUsed && <div className="text-[11px]"><Line label="うち使う量の分" value={yen(result.paintUsed)} /></div>}
-      {result.paintSeparate > result.paint && <p className="text-[11px] text-slate-500">同じ塗料は合わせて缶数を数えるので、別々に数えた {yen(result.paintSeparate)} より少なくなっています。</p>}
+      {result.paintAlone == null && result.paintSeparate > result.paint && <p className="text-[11px] text-slate-500">同じ塗料は合わせて缶数を数えるので、別々に数えた {yen(result.paintSeparate)} より少なくなっています。</p>}
       {result.material > 0 && <Line label="その他の材料" value={yen(result.material)} />}
       {result.outsource > 0 && <Line label="外注" value={yen(result.outsource)} />}
       {rate != null && <Line label="材料費率" value={`${(rate * 100).toFixed(1)}%`} />}

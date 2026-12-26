@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  COST_STATUS, areaOf, autoPackages, buildPriceOptions, calcRowCost, calcStep, contributionWeights, costFromDb, currentPriceOption, emptyCost,
+  COST_STATUS, areaOf, autoPackages, buildPriceOptions, calcRowCost, calcSharedRowCost, calcStep, contributionWeights, costFromDb, currentPriceOption, emptyCost,
   findSameSystem, groupPriceOptions, isAreaUnit, isOddPrice, laborBudget, paintMaterials, pickPriceOption, requiredAmount, requiredCans, materialRate, refreshPrices, stepFromProduct, stepWarnings,
   stepsFromSystem, summarizeCosts, systemStepsOf, toCostNumber, toCostPayload, totalCoatsRange, usageBasisOf, usageFromRate, withPriceOption,
 } from './estimateCost';
@@ -103,6 +103,8 @@ describe('面積に合う容量', () => {
   it('同じくらいの容量なら仕入の多いほう。単位の違う容量は、同じ単位があれば選ばない', () => {
     const similar = buildPriceOptions([price('塗料', 15, 9000, { line_count: 6 }), price('塗料', 16, 13000, { line_count: 33 })]);
     expect(keyFor(14, similar)).toBe('塗料:16kg');
+    const often15 = buildPriceOptions([price('塗料', 15, 15000, { line_count: 30 }), price('塗料', 16, 16000, { line_count: 2 })]);
+    expect([14, 15, 15.5, 100].map((kg) => keyFor(kg, often15))).toEqual(['塗料:15kg', '塗料:15kg', '塗料:16kg', '塗料:15kg']); // 入りきらない 15kg にしない
     const mixed = buildPriceOptions([price('塗料', 4, 100, { size_unit: 'L', line_count: 9 }), big]);
     expect(keyFor(1, mixed)).toBe('塗料:15kg');
     expect(pickPriceOption(mixed, { value: 1, measure: 'L' }).key).toBe('塗料:4L');
@@ -212,6 +214,73 @@ describe('搬入数での塗料代', () => {
     expect(mixed).toMatchObject([{ carry: 2, cost: 42000 }]);
     expect(paintMaterials([{ step: can(14, 14000), area: 100, weight: 2 }])).toMatchObject([{ carry: 2, cost: 28000 }]);
   });
+  it('単価が混ざっても、別々に買う金額より高くしない', () => {
+    // 14kg（28,000 円の缶を 1 つ）と 1.4kg（14,000 円の缶を 1 つ）
+    expect(paintMaterials([{ step: can(14, 28000), area: 100 }, { step: can(14, 14000), area: 10 }])).toMatchObject([{ carry: 2, cost: 42000 }]);
+  });
+  it('減額した内訳は、塗料代もマイナスにする。元の分と混ざれば差し引いてから数える', () => {
+    const sheets = [{ id: 'top' }, { id: 'sub' }];
+    const link = (uid, quantity) => row({ _uid: uid, quantity, amount: 100000 * quantity, linked_sheet_id: 'sub' });
+    const sub = row({ _uid: 's', sheet_id: 'sub', amount: 100000, cost: cost({ steps: [can(14, 14000)] }) });
+    expect(summarizeCosts(sheets, [link('a', -1), sub])).toMatchObject({ amount: -100000, paint: -14000, remaining: -86000, materials: [{ carry: -1 }] });
+    expect(summarizeCosts(sheets, [link('a', 3), link('b', -1), sub])).toMatchObject({ amount: 200000, paint: 28000 });
+    expect(summarizeCosts(sheets, [link('a', 1), link('b', -1), sub])).toMatchObject({ amount: 0, paint: 0, materials: [] });
+    const minus = paintMaterials([{ step: can(14, 14000), area: 100, weight: 3 }, { step: can(14, 28000), area: 100, weight: -1 }]);
+    expect(minus).toMatchObject([{ carry: 2 }]);
+    expect(minus[0].cost).toBeGreaterThan(0);
+  });
+  describe('小さい行が多い見積', () => {
+    const options = buildPriceOptions([price('塗料', 15, 9000, { line_count: 9 }), price('塗料', 4, 8000)]);
+    const product = { id: 10, name: '上塗A', usageRates: [{ rate_min: 0.15, rate_max: null, unit: 'kg/㎡', coats: '1回あたり' }] };
+    const auto = (uid, area, amount = 4000, over = {}) => row({ _uid: uid, quantity: area, amount, cost: cost({ steps: [{ ...stepFromProduct(product, options, 1, area), ...over }] }) });
+    const sum = (rows) => summarizeCosts([{ id: 'top' }], rows);
+    const small = Array.from({ length: 10 }, (_, i) => auto(`s${i}`, 6)); // 1 行 0.9kg
+
+    it('自動で選んだ小缶は、合わせた量に合う大缶にまとめる', () => {
+      expect(small[0].cost.steps[0].packages[0].size_value).toBe(4);
+      const total = sum(small);
+      expect(total).toMatchObject({ paint: 9000, materials: [{ size: 15, carry: 1 }] });
+      // 行には量で分け、足すと全体に合う。行だけなら 8,000 円で赤字に見えていた
+      const shared = small.map((r) => calcSharedRowCost(r, total));
+      expect(shared[0]).toMatchObject({ paint: 900, paintAlone: 8000, remaining: 3100 });
+      expect(shared.reduce((n, r) => n + r.paint, 0)).toBe(9000);
+    });
+    it('自分で選んだ容量・候補の写しがない工程は、まとめない', () => {
+      const chosen = small.map((r) => ({ ...r, cost: cost({ steps: [withPriceOption(r.cost.steps[0], options[1])] }) }));
+      expect(sum(chosen)).toMatchObject({ paint: 24000, materials: [{ size: 4, carry: 3 }] });
+      expect(sum(small.map((r) => auto(r._uid, 6, 4000, { auto_options: undefined }))).paint).toBe(24000);
+    });
+    it('まとめると高くなるなら、行ごとの容量のままにする', () => {
+      const total = sum([auto('a', 100, 100000), auto('b', 7)]); // 15kg と 1.05kg
+      expect(total).toMatchObject({ paint: 17000 });
+      expect(total.materials.map((m) => [m.size, m.carry])).toEqual([[15, 1], [4, 1]]);
+    });
+    it('大きい行と同じ塗料を使う小さい行は、少しだけ負担する。別に買うより多くは持たない', () => {
+      const rows = [auto('big', 900, 900000), auto('tiny', 2)]; // 135kg と 0.3kg。まとめると 10 缶、別々なら 9 缶と小缶 1 つ
+      const total = sum(rows);
+      const shared = rows.map((r) => calcSharedRowCost(r, total));
+      expect(total.paint).toBe(89000);
+      expect(shared.map((r) => r.paint)).toEqual([81000, 8000]); // この 1 缶は小さい行のために買う
+      const roomy = [auto('big', 880, 900000), auto('tiny', 2)]; // 132kg なら 9 缶の余りで足りる
+      const roomyTotal = sum(roomy);
+      expect(roomyTotal.paint).toBe(81000);
+      expect(calcSharedRowCost(roomy[1], roomyTotal)).toMatchObject({ paint: 183, remaining: 3817 });
+    });
+    it('ほかの行がなければ、行だけの計算と同じ。保存する候補の写しは自動の工程だけに残す', () => {
+      const alone = auto('a', 6);
+      expect(calcSharedRowCost(alone, sum([alone]))).toEqual(calcRowCost(alone));
+      expect(toCostPayload(alone).steps[0].auto_options).toHaveLength(2);
+      expect(toCostPayload({ ...alone, cost: cost({ steps: [withPriceOption(alone.cost.steps[0], options[0])] }) }).steps[0]).not.toHaveProperty('auto_options');
+    });
+    it('最新の単価にすると、まだ選んでいない容量の候補も新しくする', () => {
+      const latest = new Map([[10, buildPriceOptions([price('塗料', 15, 12000, { line_count: 9 }), price('塗料', 4, 8000)])]]);
+      expect(sum(small).paint).toBe(9000); // 押すまでは変わらない
+      const result = refreshPrices(small, null, latest);
+      expect(result.changedSteps).toBe(10);
+      expect(sum(result.items).paint).toBe(12000);
+      expect(refreshPrices(result.items, null, latest).items).toBe(result.items);
+    });
+  });
 });
 
 describe('見積全体', () => {
@@ -292,7 +361,9 @@ describe('最新の単価に更新', () => {
   const latest = groupPriceOptions([price('セット', 10, 12000), price('セット', 25, 100, { line_count: 9 })]);
   it('同じ容量の単価だけを変え、手で入れた単価は変えない', () => {
     const result = refreshPrices(items, null, latest);
-    expect(result).toMatchObject({ changedSteps: 2, costBefore: 60150, costAfter: 72150 });
+    expect(result).toMatchObject({ changedSteps: 2 });
+    const costOf = (list) => list.reduce((sum, r) => sum + calcRowCost(r).cost, 0);
+    expect([costOf(items), costOf(result.items)]).toEqual([60150, 72150]);
     expect(result.items[0].cost.steps.map((s) => s.unit_price)).toEqual([1200, 5]);
     expect(currentPriceOption(result.items[1].cost.steps[0], latest.get(10)).key).toBe('セット:10kg');
     expect(refreshPrices(items, new Set(['r2']), latest)).toMatchObject({ changedSteps: 1 });
