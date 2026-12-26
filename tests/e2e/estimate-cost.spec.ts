@@ -63,14 +63,14 @@ test('見積の中で塗装仕様を組み、材料原価とかけられる人�
   await expect(dialog.getByLabel('使う値')).toHaveValue('0.15'); // 幅の上限
   await expect(dialog.getByLabel('1kgあたり（円）')).toHaveValue('1000');
   await expect(dialog).toContainText('直近1年 ¥1,000〜¥1,000/kg');
-  await expect(dialog).toContainText('この工程の塗料 ¥300/㎡');
+  await expect(dialog).toContainText('この工程の塗料 ¥30,000（2セット × ¥15,000、¥300/㎡）');
   const result = dialog.getByTestId('cost-dialog-result');
   await expect(result).toContainText('¥30,000');
   await expect(result).toContainText('2.3 人工（17.5時間）'); // 70,000 ÷ 4,000 円/時、1 日 7.5 時間
 
   // 合計で書かれた使用量には回数を掛けない
   await dialog.getByLabel('使用量の資料').selectOption({ index: 2 });
-  await expect(dialog).toContainText('この工程の塗料 ¥400/㎡');
+  await expect(dialog).toContainText('この工程の塗料 ¥45,000（3セット × ¥15,000、¥450/㎡）');
   await dialog.getByLabel('使用量の資料').selectOption({ index: 1 });
 
   await dialog.getByRole('button', { name: '費用を足す' }).click();
@@ -171,6 +171,8 @@ test('面積に合う容量の単価を選び、自分で選んだ容量は変�
   await expect(dialog).not.toContainText('に合う容量');
   await dialog.getByRole('button', { name: '反映する' }).click();
   await expect(costRow(page)).toContainText('必要な量 1.5kg ÷ 15kg/セット ＝ 0.1セット→ 搬入 1セット');
+  await expect(costRow(page)).toContainText('塗料代（搬入する分）¥15,000うち使う量の分¥1,500');
+  await expect(page.getByTestId('cost-materials')).toContainText('上塗B 15kg1セット ¥15,000');
   await save(page);
   expect(await savedCosts(1)).toMatchObject([{ paint_area: 10, steps: [{ is_auto_package: false, unit_price: 1000, packages: [{ size_value: 15 }] }] }]);
 });

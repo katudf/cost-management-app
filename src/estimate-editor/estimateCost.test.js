@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   COST_STATUS, areaOf, autoPackages, buildPriceOptions, calcRowCost, calcStep, contributionWeights, costFromDb, currentPriceOption, emptyCost,
-  findSameSystem, groupPriceOptions, isAreaUnit, isOddPrice, laborBudget, pickPriceOption, requiredAmount, requiredCans, materialRate, refreshPrices, stepFromProduct, stepWarnings,
+  findSameSystem, groupPriceOptions, isAreaUnit, isOddPrice, laborBudget, paintMaterials, pickPriceOption, requiredAmount, requiredCans, materialRate, refreshPrices, stepFromProduct, stepWarnings,
   stepsFromSystem, summarizeCosts, systemStepsOf, toCostNumber, toCostPayload, totalCoatsRange, usageBasisOf, usageFromRate, withPriceOption,
 } from './estimateCost';
 import { computeEstimateCalc } from './estimateCalc';
@@ -181,6 +181,39 @@ describe('行の原価', () => {
   });
 });
 
+describe('搬入数での塗料代', () => {
+  const can = (size, latest, over = {}) => step({ usage_rate: 0.14, coat_count: 1, unit_price: latest / size, packages: [{ kind: '塗料', size_value: size, size_unit: 'kg', price: latest }], ...over });
+  it('使う 28kg 分ではなく、搬入する 2 缶分の金額にする', () => {
+    const result = calcRowCost(row({ quantity: 200, cost: cost({ steps: [can(16, 15000)] }) }));
+    expect(result).toMatchObject({ paint: 30000, paintUsed: 26250, cost: 30000, remaining: 180000, perArea: 150 });
+    expect(result.materials).toMatchObject([{ cans: 1.75, carry: 2, counter: '缶', can_price: 15000 }]);
+    // 1kg の単価が割り切れなくても、1 缶の値段の倍数になる
+    for (const [size, latest] of [[15, 10000], [14.4, 9999], [2.7, 7001]]) {
+      const [m] = paintMaterials([{ step: can(size, latest), area: 333 }]);
+      expect(m.cost).toBe(latest * m.carry);
+    }
+  });
+  it('塗料と硬化剤は 1 組の値段、手で入れた単価は使う量のまま', () => {
+    const pair = can(16, 20000, { packages: [{ kind: '塗料', size_value: 14.4, size_unit: 'kg' }, { kind: '硬化剤', size_value: 1.6, size_unit: 'kg' }] });
+    expect(paintMaterials([{ step: pair, area: 10 }])).toMatchObject([{ counter: '組', carry: 1, cost: 20000 }]);
+    expect(paintMaterials([{ step: can(16, 16000, { packages: [], is_manual_price: true }), area: 10 }])).toMatchObject([{ carry: null, cost: 1400 }]);
+  });
+  it('同じ製品・同じ容量は、工程や行をまたいで合わせてから切り上げる', () => {
+    const twice = calcRowCost(row({ cost: cost({ steps: [can(16, 16000), can(16, 16000)] }) })); // 14kg が 2 工程 = 28kg
+    expect(twice).toMatchObject({ paint: 32000, paintSeparate: 32000 });
+    const small = (uid, over) => row({ _uid: uid, quantity: 20, amount: 50000, cost: cost({ steps: [can(16, 16000)] }), ...over }); // 1 行 2.8kg
+    const total = summarizeCosts([{ id: 'top' }], [small('a'), small('b'), small('c')]);
+    expect(total).toMatchObject({ paint: 16000, paintSeparate: 48000, cost: 16000, remaining: 134000 });
+    expect(total.materials).toHaveLength(1);
+    expect(paintMaterials([{ step: can(16, 16000), area: 20 }, { step: can(4, 8000), area: 20 }, { step: can(16, 1, { product_id: 11 }), area: 20 }])).toHaveLength(3);
+  });
+  it('単価の違う行が混ざれば平均の単価。内訳のシートは数量の回数だけ数える', () => {
+    const mixed = paintMaterials([{ step: can(14, 14000), area: 100 }, { step: can(14, 28000), area: 100 }]);
+    expect(mixed).toMatchObject([{ carry: 2, cost: 42000 }]);
+    expect(paintMaterials([{ step: can(14, 14000), area: 100, weight: 2 }])).toMatchObject([{ carry: 2, cost: 28000 }]);
+  });
+});
+
 describe('見積全体', () => {
   const none = cost({ is_no_cost: true });
   it('原価のある行・費用なし・値引きを足し、未設定と計算できない行は数だけ出す', () => {
@@ -190,7 +223,7 @@ describe('見積全体', () => {
       row({ _uid: 'r4', amount: 70000 }), row({ _uid: 'r5', amount: 70000, cost: cost({ steps: [step({ unit_price: null })] }) }),
       row({ _uid: 'r6', name: '', amount: '' }), { _uid: 'm', sheet_id: 'top', item_type: 'comment', name: 'メモ' },
     ];
-    expect(summarizeCosts([{ id: 'top' }], rows)).toEqual({
+    expect(summarizeCosts([{ id: 'top' }], rows)).toMatchObject({
       amount: 250000, paint: 30000, material: 0, outsource: 0, cost: 30000, remaining: 220000,
       targetRows: 5, countedRows: 3, incompleteRows: 1, outsideRows: 0,
     });
