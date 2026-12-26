@@ -317,6 +317,15 @@ export const PAINT_USAGE_SOURCE_KIND = {
 };
 export const PAINT_USAGE_SOURCE_KIND_LIST = Object.values(PAINT_USAGE_SOURCE_KIND);
 
+// === 見積の材料原価（docs/specs/estimate-material-cost.md） ===
+// DB の validate_estimate_item_cost() と coating_system_steps の CHECK 制約と同じ値にすること
+export const PAINT_USAGE_BASIS = { PER_COAT: '1回あたり', TOTAL: '合計' };
+export const PAINT_USAGE_BASIS_LIST = Object.values(PAINT_USAGE_BASIS);
+export const ESTIMATE_COST_KIND = { MATERIAL: '材料', OUTSOURCE: '外注' };
+export const ESTIMATE_COST_KIND_LIST = Object.values(ESTIMATE_COST_KIND);
+export const ESTIMATE_COST_METHOD = { PER_AREA: '㎡あたり', LUMP: '一式' };
+export const ESTIMATE_COST_METHOD_LIST = Object.values(ESTIMATE_COST_METHOD);
+
 // === 配置表 スケジュール種別 ===
 // 有給・振休（半日を含む 6 種別）は作業員も日報画面から入力する（src/utils/leaveUtils.js）。
 // title は DB 関数 save_worker_day_leave / _leave_part と同じ文字列にすること。

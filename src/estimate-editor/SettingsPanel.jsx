@@ -63,6 +63,7 @@ const STATUS_BADGES = [
  *   - onEnableFixedFees / onResetFixedFees / onDisableFixedFees: () => void
  *       法定福利費・安全費の自動計算を始める／設定タブの値で計算し直す／やめる
  *   - onUndo / onRedo: () => void  元に戻す／やり直し
+ *   - costPanel: ReactNode  材料原価（社内用。CostPanel）
  *   - undoLabel / redoLabel: string|null  次に戻す／やり直す操作名（null なら操作不可）
  */
 const SettingsPanel = ({
@@ -95,6 +96,7 @@ const SettingsPanel = ({
   onEnableFixedFees,
   onResetFixedFees,
   onDisableFixedFees,
+  costPanel = null,
 }) => {
   const [pdfExpanded, setPdfExpanded] = useState(true);
   const [approvalModalMode, setApprovalModalMode] = useState(null); // 'approved' | 'returned' | null
@@ -383,6 +385,8 @@ const SettingsPanel = ({
           )}
         </div>
       </div>
+
+      {costPanel}
 
       {/* ===== 操作 ===== */}
       <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-2">

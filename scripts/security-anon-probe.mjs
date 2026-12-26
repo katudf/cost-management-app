@@ -82,6 +82,7 @@ const FORBIDDEN_READS = [
   { name: 'project_tasks_directory', why: '工種（作業項目）ビュー' },
   { name: 'estimates', why: '見積書' },
   { name: 'estimate_items', why: '見積明細' },
+  { name: 'estimate_item_costs', why: '見積の材料原価（仕入単価を含む）' },
   { name: 'Customers', why: '顧客情報' },
   { name: 'PurchaseRecords', why: '仕入帳' },
   { name: 'SupplierLedgerEntries', why: '仕入先台帳' },

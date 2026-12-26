@@ -9,6 +9,7 @@ import {
   insertRowsAfter,
   moveRowsTo,
   buildRowsClipboard,
+  attachCopiedCosts,
   parseRowsClipboard,
   rowsFromTsv,
   pasteRowsInto,
@@ -159,6 +160,19 @@ describe('rowBulkOps クリップボード', () => {
     expect(parseRowsClipboard({ html: '', text: 'other' }, copy)).toBeNull();
     // 別アプリ（Excel 等）の html 付きコピーは、文字が同じでも行データとみなさない
     expect(parseRowsClipboard({ html: '<table><tr><td>x</td></tr></table>', text: copy.text }, copy)).toBeNull();
+  });
+
+  it('材料原価はクリップボードに入れず、同じタブで貼るときだけ付ける', () => {
+    const cost = { steps: [{ product_name: '秘密の塗料', unit_price: 98765 }], other_costs: [], is_no_cost: false };
+    const copy = buildRowsClipboard([rows[1], { ...rows[1], cost }], src);
+    const pasted = parseRowsClipboard({ html: copy.html, text: copy.text }, null);
+    expect(decodeURIComponent(copy.html) + copy.text + JSON.stringify(copy.payload)).not.toMatch(/98765|秘密の塗料/);
+    expect(pasted.costRows).toBe(1);
+    expect(attachCopiedCosts(pasted, copy).map(r => r.cost)).toEqual([undefined, cost]);
+    expect(attachCopiedCosts(pasted, null)).toBe(pasted.rows); // 別のタブ
+    expect(attachCopiedCosts(pasted, buildRowsClipboard(rows, src))).toBe(pasted.rows); // その後に別の行をコピーした
+    const { items: out } = pasteRowsInto([row('t1', 'S1')], [{ id: 'S1' }], 'S1', 't1', attachCopiedCosts(pasted, copy), ids, { sameEstimate: false, wouldCreateCycle: () => false });
+    expect(out[2].cost).toBe(cost);
   });
 
   const noCycle = () => false;

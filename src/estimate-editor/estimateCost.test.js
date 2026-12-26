@@ -1,0 +1,228 @@
+import { describe, expect, it } from 'vitest';
+import {
+  COST_STATUS, areaOf, buildPriceOptions, calcRowCost, calcStep, contributionWeights, costFromDb, currentPriceOption, emptyCost,
+  findSameSystem, groupPriceOptions, isAreaUnit, laborBudget, materialRate, refreshPrices, stepFromProduct, stepWarnings,
+  stepsFromSystem, summarizeCosts, systemStepsOf, toCostNumber, toCostPayload, totalCoatsRange, usageBasisOf, usageFromRate, withPriceOption,
+} from './estimateCost';
+import { computeEstimateCalc } from './estimateCalc';
+
+const price = (kind, size, latest, over = {}) => ({
+  package_id: 1, product_id: 10, kind, size_value: size, size_unit: 'kg', latest_price: latest, latest_price_date: '2026-12-01',
+  year_min_price: latest, year_max_price: latest, line_count: 1, ...over,
+});
+const step = (over) => ({
+  product_id: 10, product_name: '上塗A', usage_rate: 0.15, usage_unit: 'kg/㎡', usage_basis: '1回あたり', coat_count: 2,
+  unit_price: 1000, price_unit: 'kg', packages: [], ...over,
+});
+const row = (over) => ({ _uid: 'r1', sheet_id: 'top', item_type: 'item', name: '外壁', quantity: 100, unit: '㎡', unit_price: 2100, amount: 210000, ...over });
+const cost = (over) => ({ ...emptyCost(), ...over });
+
+describe('使用量', () => {
+  it('幅があれば上限を使い、回数の書き方で 1回あたり・合計・不明を分ける', () => {
+    expect(usageFromRate({ rate_min: '0.12', rate_max: '0.15', unit: 'kg/㎡', coats: '1回あたり' }))
+      .toMatchObject({ usage_rate: 0.15, usage_basis: '1回あたり', rate_min: 0.12, rate_max: 0.15 });
+    expect(usageFromRate({ rate_min: 0.3, rate_max: null, unit: 'kg/㎡', coats: '合計(2回)' })).toMatchObject({ usage_rate: 0.3, usage_basis: '合計' });
+    expect(usageBasisOf(null)).toBeNull();
+    expect([totalCoatsRange('合計(1〜2回)'), totalCoatsRange('合計(3回)'), totalCoatsRange('1回あたり')]).toEqual([[1, 2], [3, 3], null]);
+  });
+  it('1回あたりだけ回数を掛け、g は kg にそろえる', () => {
+    expect(calcStep(step()).perArea).toBeCloseTo(300);
+    expect(calcStep(step({ usage_basis: '合計' })).perArea).toBeCloseTo(150);
+    expect(calcStep(step({ usage_rate: 150, usage_unit: 'g/㎡' })).perArea).toBeCloseTo(300);
+  });
+  it('足りないものがあれば計算せず、何が足りないかを返す', () => {
+    expect(calcStep(step({ usage_basis: null }))).toEqual({ perArea: null, missing: ['1回あたりか合計か'] });
+    expect(calcStep(step({ usage_rate: null, unit_price: null })).missing).toEqual(['使用量', '単価']);
+    expect(calcStep(step({ coat_count: null })).missing).toEqual(['回数']);
+    expect(calcStep(step({ usage_unit: 'L/㎡' })).missing).toEqual(['単位のそろった単価']); // kg と L は換算しない
+    expect(calcStep(step({ usage_unit: 'mL/㎡', usage_rate: 200, price_unit: 'L' })).perArea).toBeCloseTo(400);
+    expect(calcStep(step({ unit_price: 0 })).perArea).toBe(0); // 支給品
+  });
+});
+
+describe('仕入単価の候補', () => {
+  it('セットと 1 液の塗料はそのまま、仕入の多いものを先頭にする', () => {
+    const options = buildPriceOptions([price('セット', 5, 8350), price('セット', 25, 19600, { line_count: 9 })]);
+    expect(options.map((o) => [o.key, o.unit_price])).toEqual([['セット:25kg', 784], ['セット:5kg', 1670]]);
+  });
+  it('主剤と硬化剤は、大缶同士・小缶同士を組にする', () => {
+    const options = buildPriceOptions([
+      price('塗料', 2.7, 9000), price('硬化剤', 1.5, 6000), price('塗料', 13.5, 39000, { line_count: 5 }), price('硬化剤', 0.3, 1500),
+    ]);
+    expect(options.map((o) => [o.key, o.unit_price])).toEqual([['塗料:13.5kg+硬化剤:1.5kg', 3000], ['塗料:2.7kg+硬化剤:0.3kg', 3500]]);
+  });
+  it('組にできない塗料は候補にしない（塗料だけの単価で安く出さない）', () => {
+    expect(buildPriceOptions([price('塗料', 1, 3000), price('硬化剤', 20, 200, { size_unit: 'mL' })])).toEqual([]);
+    expect(buildPriceOptions([price('塗料', 1, 3000), price('硬化剤', null, 200)])).toEqual([]);
+    expect(buildPriceOptions([price('硬化剤', 10, 3000)])).toEqual([]);
+    expect(buildPriceOptions([price('塗料', 14, 3000), price('塗料', 3, 900), price('硬化剤', 1, 700)])).toHaveLength(1);
+  });
+  it('粉末まで分かれた 3 つの組と、直近1年の幅', () => {
+    const [option] = buildPriceOptions([
+      price('塗料', 1, 1000), price('硬化剤', 0.5, 1000), price('粉末', 3.5, 8000, { year_min_price: 7000, year_max_price: 9000 }),
+    ]);
+    expect(option).toMatchObject({ unit_price: 2000, year_min: 1800, year_max: 2200 });
+    expect(buildPriceOptions([price('セット', 10, 1000, { year_min_price: null, year_max_price: null })])[0]).toMatchObject({ year_min: null });
+  });
+  it('単価や容量のないものは候補にしない', () => {
+    expect(buildPriceOptions([price('塗料', null, 100), price('塗料', 10, null)])).toEqual([]);
+    expect(buildPriceOptions()).toEqual([]);
+  });
+});
+
+describe('注意の印', () => {
+  const warn = (over) => stepWarnings(step(over), '2026-12-26');
+  it('幅が 2 倍以上・回数の違い・1年より前の単価', () => {
+    expect(warn({ rate_min: 0.1, rate_max: 0.2 })[0]).toContain('幅が大きい');
+    expect(warn({ rate_min: 0.12, rate_max: 0.15 })).toEqual([]);
+    expect(warn({ rate_min: 0.1, rate_max: 0.5, is_manual_usage: true })).toEqual([]);
+    expect(warn({ usage_basis: '合計', coats: '合計(2回)', coat_count: 1 })[0]).toContain('回数が違います');
+    expect(warn({ usage_basis: '合計', coats: '合計(2回)' })).toEqual([]);
+    expect(warn({ usage_basis: '合計', coats: '合計(2〜3回)' })[0]).toContain('合計(2〜3回)の値');
+    expect(warn({ packages: [{ price_date: '2025-12-25' }, { price_date: '2026-12-01' }] })[0]).toContain('古い単価（2025-12-25');
+    expect(warn({ packages: [{ price_date: '2025-12-26' }] })).toEqual([]);
+    expect(warn({ packages: [{ price_date: '2020-01-01' }], is_manual_price: true })).toEqual([]);
+  });
+});
+
+describe('行の原価', () => {
+  it('設計書の例: 塗料代と残り', () => {
+    const result = calcRowCost(row({ cost: cost({ steps: [step({ usage_rate: 0.2 })] }) }));
+    expect(result).toMatchObject({ status: COST_STATUS.OK, paint: 40000, cost: 40000, remaining: 170000 });
+    expect(materialRate(result)).toBeCloseTo(0.19, 2);
+    expect(laborBudget(result.remaining, 4000, '2026-12-26').hours).toBe(42.5);
+    expect(laborBudget(result.remaining, 4000, '2026-12-26').ninku).toBeCloseTo(5.67, 2);
+    expect(laborBudget(1000, null, '2026-12-26')).toBeNull();
+    expect(laborBudget(1000, 0, '2026-12-26')).toBeNull();
+  });
+  it('その他の費用は、㎡あたりと一式、材料と外注を分ける', () => {
+    const other = [{ name: '足場', kind: '外注', method: '㎡あたり', amount: 800 }, { name: '金物', kind: '材料', method: '一式', amount: 5000.9 }];
+    const result = calcRowCost(row({ cost: cost({ other_costs: other }) }));
+    expect(result).toMatchObject({ outsource: 80000, material: 5000, cost: 85000, remaining: 125000 });
+    expect(materialRate(result)).toBeCloseTo(5000 / 210000);
+  });
+  it('㎡でない行は、塗る面積を入れるまで計算しない。入れた面積は数量より優先する', () => {
+    const c = cost({ steps: [step()] });
+    expect(calcRowCost(row({ unit: 'm', cost: c }))).toMatchObject({ status: COST_STATUS.INCOMPLETE, missing: ['塗る面積'] });
+    expect(calcRowCost(row({ unit: 'm', cost: { ...c, paint_area: 10 } })).paint).toBe(3000);
+    expect(areaOf(row({ cost: { paint_area: 80 } }))).toBe(80);
+    expect(calcRowCost(row({ unit: '式', cost: cost({ other_costs: [{ kind: '外注', method: '一式', amount: 100 }] }) })).cost).toBe(100);
+    expect(['㎡', 'm2', 'm²', ' M2 ', 'm', '式', null].map(isAreaUnit)).toEqual([true, true, true, true, false, false, false]);
+  });
+  it('未設定・費用なし・値引き', () => {
+    expect(calcRowCost(row()).status).toBe(COST_STATUS.UNSET);
+    expect(calcRowCost(row({ cost: cost({ paint_area: 5 }) })).status).toBe(COST_STATUS.UNSET);
+    expect(calcRowCost(row({ cost: cost({ is_no_cost: true }) }))).toMatchObject({ status: COST_STATUS.OK, remaining: 210000 });
+    expect(calcRowCost(row({ amount: -5000 }))).toMatchObject({ status: COST_STATUS.OK, remaining: -5000 });
+    expect(materialRate({ amount: 0, paint: 100, material: 0 })).toBeNull();
+    expect(calcRowCost(row({ amount: 100, cost: cost({ steps: [step()] }) })).remaining).toBe(-29900);
+  });
+});
+
+describe('見積全体', () => {
+  const none = cost({ is_no_cost: true });
+  it('原価のある行・費用なし・値引きを足し、未設定と計算できない行は数だけ出す', () => {
+    const rows = [
+      { _uid: 'c', sheet_id: 'top', item_type: 'category', name: 'A' },
+      row({ cost: cost({ steps: [step()] }) }), row({ _uid: 'r2', amount: 50000, cost: none }), row({ _uid: 'r3', amount: -10000 }),
+      row({ _uid: 'r4', amount: 70000 }), row({ _uid: 'r5', amount: 70000, cost: cost({ steps: [step({ unit_price: null })] }) }),
+      row({ _uid: 'r6', name: '', amount: '' }), { _uid: 'm', sheet_id: 'top', item_type: 'comment', name: 'メモ' },
+    ];
+    expect(summarizeCosts([{ id: 'top' }], rows)).toEqual({
+      amount: 250000, paint: 30000, material: 0, outsource: 0, cost: 30000, remaining: 220000,
+      targetRows: 5, countedRows: 3, incompleteRows: 1, outsideRows: 0,
+    });
+  });
+  it('内訳のシートは、リンクした行の数量だけ合計に入れ、リンク行は二重に数えない', () => {
+    const sheets = [{ id: 'top' }, { id: 'sub' }, { id: 'loose' }];
+    const items = [
+      row({ _uid: 'link', name: '橋', quantity: 2, unit: '基', unit_price: '', amount: '', linked_sheet_id: 'sub' }),
+      { _uid: 'cat', id: 5, sheet_id: 'sub', item_type: 'category', name: 'A' },
+      row({ _uid: 's1', sheet_id: 'sub', amount: 1000, cost: none }), row({ _uid: 'l1', sheet_id: 'loose', amount: 999, cost: none }),
+    ];
+    const { resolvedItems, sheetTotals } = computeEstimateCalc(sheets, items);
+    const total = summarizeCosts(sheets, resolvedItems);
+    expect(total).toMatchObject({ amount: 2000, targetRows: 1, outsideRows: 1 });
+    expect(total.amount).toBe(sheetTotals.get('top'));
+  });
+  it('総括表（工種の小計のリンク）も 1 回だけ。循環していても止まらない', () => {
+    const sheets = [{ id: 'top' }, { id: 'd' }];
+    const items = [
+      row({ _uid: 'sum', linked_category_item_id: 'cat' }), { _uid: 'cat', sheet_id: 'd', item_type: 'category' }, row({ _uid: 'd1', sheet_id: 'd' }),
+    ];
+    expect(contributionWeights(sheets, items).get('d1')).toBe(1);
+    const loop = [row({ _uid: 'x', quantity: 1, linked_sheet_id: 'd' }), row({ _uid: 'y', sheet_id: 'd', linked_sheet_id: 'd' })];
+    expect(contributionWeights(sheets, loop).get('y')).toBe(1);
+  });
+});
+
+describe('塗装仕様', () => {
+  const product = {
+    id: 10, name: '上塗A', process_role: { id: 5, name: '上塗' },
+    usageRates: [{ rate_min: 0.12, rate_max: 0.15, unit: 'kg/㎡', coats: '1回あたり' }, { rate_min: 0.3, rate_max: null, unit: 'kg/㎡', coats: '合計(2回)' }],
+  };
+  const options = groupPriceOptions([price('セット', 10, 12345)]);
+  const products = new Map([[10, product]]);
+  it('製品から工程を作り、単価は丸めない', () => {
+    expect(stepFromProduct(product, options.get(10), 2)).toMatchObject({
+      process_role_id: 5, product_name: '上塗A', usage_rate: 0.15, coat_count: 2, unit_price: 1234.5,
+      packages: [{ kind: 'セット', size_value: 10, size_unit: 'kg', price: 12345, price_date: '2026-12-01' }],
+    });
+    expect(stepFromProduct({ id: 1, name: 'x' })).toMatchObject({ usage_rate: null, unit_price: null, packages: [] });
+  });
+  it('仕様に保存した使用量を優先し、資料の値と同じなら幅や回数も引き継ぐ', () => {
+    const system = { steps: [{ product_id: 10, process_role_id: 5, coat_count: 2, usage_rate: 0.3, usage_unit: 'kg/㎡', usage_basis: '合計' }] };
+    expect(stepsFromSystem(system, products, options)[0]).toMatchObject({ usage_rate: 0.3, coats: '合計(2回)', is_manual_usage: false, unit_price: 1234.5 });
+    system.steps[0].usage_rate = 0.4;
+    expect(stepsFromSystem(system, products, options)[0]).toMatchObject({ usage_rate: 0.4, coats: null, is_manual_usage: true });
+    system.steps[0].usage_rate = null;
+    expect(stepsFromSystem(system, products, options)[0]).toMatchObject({ usage_rate: 0.15, usage_basis: '1回あたり' });
+    expect(stepsFromSystem({ steps: [{ product_id: 99, product: { name: '廃番' } }] }, products, options)[0]).toMatchObject({ product_name: '廃番', unit_price: null });
+  });
+  it('仕様には単価を入れない。同じ製品・回数の仕様を見つける', () => {
+    const steps = [stepFromProduct(product, options.get(10), 2)];
+    expect(systemStepsOf(steps)).toEqual([{ process_role_id: 5, product_id: 10, coat_count: 2, usage_rate: 0.15, usage_unit: 'kg/㎡', usage_basis: '1回あたり' }]);
+    const systems = [{ id: 1, steps: [{ product_id: 10, coat_count: 1 }] }, { id: 2, steps: [{ product_id: 10, coat_count: 2 }] }];
+    expect(findSameSystem(steps, systems)?.id).toBe(2);
+    expect(findSameSystem([...steps, ...steps], systems)).toBeUndefined();
+  });
+});
+
+describe('最新の単価に更新', () => {
+  const old = groupPriceOptions([price('セット', 10, 10000)]).get(10)[0];
+  const items = [
+    row({ cost: cost({ steps: [withPriceOption(step(), old), step({ unit_price: 5, is_manual_price: true })] }) }),
+    row({ _uid: 'r2', cost: cost({ steps: [withPriceOption(step(), old)] }) }), row({ _uid: 'r3' }),
+  ];
+  const latest = groupPriceOptions([price('セット', 10, 12000), price('セット', 25, 100, { line_count: 9 })]);
+  it('同じ容量の単価だけを変え、手で入れた単価は変えない', () => {
+    const result = refreshPrices(items, null, latest);
+    expect(result).toMatchObject({ changedSteps: 2, costBefore: 60150, costAfter: 72150 });
+    expect(result.items[0].cost.steps.map((s) => s.unit_price)).toEqual([1200, 5]);
+    expect(currentPriceOption(result.items[1].cost.steps[0], latest.get(10)).key).toBe('セット:10kg');
+    expect(refreshPrices(items, new Set(['r2']), latest)).toMatchObject({ changedSteps: 1 });
+  });
+  it('変わらない・候補がないときは同じ配列を返す', () => {
+    expect(refreshPrices(items, null, groupPriceOptions([price('セット', 10, 10000)])).items).toBe(items);
+    expect(refreshPrices(items, null, new Map()).items).toBe(items);
+  });
+});
+
+describe('保存', () => {
+  it('原価のない行・工種・コメントは null、入力途中の値は保存できる形にする', () => {
+    expect(toCostPayload(row())).toBeNull();
+    expect(toCostPayload(row({ cost: cost({ paint_area: 3 }) }))).toBeNull();
+    expect(toCostPayload(row({ category_symbol: '__comment__', cost: cost({ is_no_cost: true }) }))).toBeNull();
+    expect(toCostPayload({ item_type: 'category', cost: cost({ is_no_cost: true }) })).toBeNull();
+    const saved = toCostPayload(row({ cost: cost({ steps: [step({ usage_rate: 0, unit_price: '' })], other_costs: [{ kind: '材料', method: '一式', amount: '' }] }) }));
+    expect([saved.steps[0].usage_rate, saved.steps[0].unit_price, saved.other_costs[0].amount]).toEqual([null, null, null]);
+    expect(toCostPayload(row({ cost: { ...cost({ steps: [step()], coating_system_id: 3 }), is_no_cost: true } })))
+      .toEqual({ ...emptyCost(), is_no_cost: true });
+  });
+  it('DB の行を画面の形に戻す', () => {
+    expect(costFromDb(null)).toBeUndefined();
+    expect(costFromDb({ estimate_item_id: 1, coating_system_id: null, coating_system_name: null, paint_area: '12.5', steps: [], other_costs: [], is_no_cost: true }))
+      .toEqual({ ...emptyCost(), paint_area: 12.5, is_no_cost: true });
+    expect([toCostNumber(''), toCostNumber('-1'), toCostNumber('1.5'), toCostNumber('x'), toCostNumber(0)]).toEqual([null, null, 1.5, null, 0]);
+  });
+});
