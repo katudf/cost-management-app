@@ -7,11 +7,12 @@ import { useEstimateCostData } from '../hooks/useEstimateCostData';
 import { errorReason } from '../utils/errorMessage';
 import { toDateStr } from '../utils/dateUtils';
 import { roundNinku } from '../utils/workTimeUtils';
+import CansLine from './CansLine';
 import CostDialog from './CostDialog';
 import CostResult from './CostResult';
 import { yen, yenPer } from './costFormat';
 import {
-  COST_STATUS, calcRowCost, canHaveCost, findSameSystem, isCostEmpty, isCostTarget, laborBudget, refreshPrices, stepWarnings, summarizeCosts,
+  COST_STATUS, areaOf, calcRowCost, canHaveCost, findSameSystem, isCostEmpty, isCostTarget, laborBudget, refreshPrices, stepWarnings, summarizeCosts,
 } from './estimateCost';
 
 const rowLabel = (row) => [row.name, row.spec].filter(Boolean).join(' ') || '（名称なし）';
@@ -119,9 +120,9 @@ const CostPanel = ({ sheets, rows, selectedUid = null, issueDate, disabled, onAp
               </p>
             )}
             {isEditable && (row.cost?.steps ?? []).length > 0 && (
-              <ul className="text-[11px] text-slate-500 space-y-0.5">
+              <ul className="text-[11px] text-slate-500 space-y-1">
                 {row.cost.steps.map((s, i) => (
-                  <li key={i}>{s.product_name}（{s.usage_rate ?? '—'}{s.usage_unit}{s.usage_basis === '合計' ? '・合計' : ''}×{s.coat_count ?? '—'}回・{s.unit_price == null ? '単価なし' : `${yenPer(s.unit_price)}/${s.price_unit}`}）</li>
+                  <li key={i}>{s.product_name}（{s.usage_rate ?? '—'}{s.usage_unit}{s.usage_basis === '合計' ? '・合計' : ''}×{s.coat_count ?? '—'}回・{s.unit_price == null ? '単価なし' : `${yenPer(s.unit_price)}/${s.price_unit}`}）<CansLine step={s} area={areaOf(row)} /></li>
                 ))}
               </ul>
             )}

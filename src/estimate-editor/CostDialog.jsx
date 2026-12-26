@@ -12,6 +12,7 @@ import { errorReason } from '../utils/errorMessage';
 import {
   ESTIMATE_COST_KIND, ESTIMATE_COST_KIND_LIST, ESTIMATE_COST_METHOD, ESTIMATE_COST_METHOD_LIST, PAINT_USAGE_BASIS_LIST, PAINT_USAGE_UNIT_LIST,
 } from '../utils/constants';
+import CansLine from './CansLine';
 import CostResult from './CostResult';
 import { yenPer } from './costFormat';
 import {
@@ -146,11 +147,12 @@ const StepEditor = ({ step, index, count, area, product, options, listId, produc
               </p>
             )}
             {step.is_auto_package && need && options.length > 1 && (
-              <p className="text-[11px] text-slate-500">必要な量 {need.value.toFixed(1)}{need.measure} に合う容量を選んでいます。面積や回数を変えると選び直します。</p>
+              <p className="text-[11px] text-slate-500">必要な量に合う容量を選んでいます。面積や回数を変えると選び直します。</p>
             )}
             {option && isOddPrice(option, options) && <p className="text-[11px] font-bold text-amber-700">ほかの容量と比べて単価が合いません。仕入先台帳の単価か容量を確かめてください。</p>}
           </div>
           <p className="col-span-2 text-xs">
+            <CansLine step={step} area={area} />
             {missing.length ? <span className="font-bold text-amber-700">足りないもの: {missing.join('・')}</span>
               : <span className="font-bold text-slate-700">この工程の塗料 {yenPer(perArea)}/㎡</span>}
             {stepWarnings(step, today).map((w) => <span key={w} className="ml-3 text-amber-700">{w}</span>)}

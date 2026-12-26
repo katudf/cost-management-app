@@ -129,6 +129,25 @@ export const requiredAmount = (step, area) => {
   return usage && coats && area > 0 ? { value: usage.value * coats * area, measure: usage.measure } : null;
 };
 
+/** 小数の誤差（28.000000000000004 など）で 1 缶多くならないように切り上げる */
+const ceilAt = (n, scale = 1) => Math.ceil(Number((n * scale).toFixed(6))) / scale;
+
+/**
+ * 工程に必要な量と缶数。cans は小数 2 桁（切り上げ）、carry は搬入する数（1 缶単位に切り上げ）。ロスは見込まない
+ * 塗料と硬化剤などを別々に買う製品は、1 缶ずつを 1 組と数える
+ * @returns 必要量が分からなければ null。容量が無い（単価を手で入れた）・単位が違うときは、缶数を null にする
+ */
+export const requiredCans = (step, area) => {
+  const need = requiredAmount(step, area);
+  if (!need) return null;
+  const packages = step.packages ?? [];
+  const sizes = packages.map((p) => ({ measure: SIZE_IN[p.size_unit]?.[0], size: Number(p.size_value) * (SIZE_IN[p.size_unit]?.[1] ?? 0) }));
+  const size = sizes.reduce((sum, p) => sum + p.size, 0);
+  if (!(size > 0) || sizes.some((p) => p.measure !== need.measure)) return { ...need, size: null, counter: null, cans: null, carry: null };
+  const counter = packages.length > 1 ? '組' : packages[0].kind === PAINT_PACKAGE_KIND.SET ? 'セット' : '缶';
+  return { ...need, size, counter, cans: ceilAt(need.value / size, 100), carry: ceilAt(need.value / size) };
+};
+
 /**
  * 必要量に合う買い方。必要量が入る一番小さい容量、どれにも入らなければ一番大きい容量を選ぶ。
  * 同じくらいの容量（±20%）が並ぶときは、仕入の多いほうにする。必要量が分からなければ、仕入の一番多いもの

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   COST_STATUS, areaOf, autoPackages, buildPriceOptions, calcRowCost, calcStep, contributionWeights, costFromDb, currentPriceOption, emptyCost,
-  findSameSystem, groupPriceOptions, isAreaUnit, isOddPrice, laborBudget, pickPriceOption, requiredAmount, materialRate, refreshPrices, stepFromProduct, stepWarnings,
+  findSameSystem, groupPriceOptions, isAreaUnit, isOddPrice, laborBudget, pickPriceOption, requiredAmount, requiredCans, materialRate, refreshPrices, stepFromProduct, stepWarnings,
   stepsFromSystem, summarizeCosts, systemStepsOf, toCostNumber, toCostPayload, totalCoatsRange, usageBasisOf, usageFromRate, withPriceOption,
 } from './estimateCost';
 import { computeEstimateCalc } from './estimateCalc';
@@ -80,6 +80,20 @@ describe('面積に合う容量', () => {
     expect(requiredAmount(step({ usage_basis: '合計' }), 100).value).toBeCloseTo(15);
     expect(requiredAmount(step({ usage_rate: 200, usage_unit: 'mL/㎡', coat_count: 1 }), 10)).toEqual({ value: 2, measure: 'L' });
     for (const [over, area] of [[{}, null], [{ usage_rate: null }, 100], [{ usage_basis: null }, 100], [{ coat_count: null }, 100]]) expect(requiredAmount(step(over), area)).toBeNull();
+  });
+  it('必要な量を容量で割り、搬入数は 1 缶単位に切り上げる', () => {
+    const pack = (kind, size_value, size_unit = 'kg') => ({ kind, size_value, size_unit });
+    const cans = (packages, area = 200, over = {}) => requiredCans(step({ usage_rate: 0.14, coat_count: 1, packages, ...over }), area);
+    expect(cans([pack('塗料', 16)])).toMatchObject({ size: 16, counter: '缶', cans: 1.75, carry: 2 });
+    expect(cans([pack('塗料', 16)]).value).toBeCloseTo(28);
+    expect(cans([pack('塗料', 14)])).toMatchObject({ cans: 2, carry: 2 }); // 28.000000000000004 ÷ 14 でも 3 缶にしない
+    expect(cans([pack('塗料', 16)], 115)).toMatchObject({ cans: 1.01, carry: 2 }); // 1.006 缶を「1缶」と見せない
+    expect(cans([pack('セット', 15)], 10)).toMatchObject({ counter: 'セット', carry: 1 });
+    expect(cans([pack('塗料', 14.4), pack('硬化剤', 1.6)])).toMatchObject({ size: 16, counter: '組', carry: 2 });
+    expect(cans([pack('塗料', 500, 'mL')], 10, { usage_unit: 'L/㎡' })).toMatchObject({ size: 0.5, carry: 3 });
+    // 容量が無い・単位が違うときは量だけ。面積が分からなければ何も出さない
+    for (const packages of [[], [pack('塗料', 4, 'L')], [pack('塗料', null)]]) expect(cans(packages)).toMatchObject({ measure: 'kg', carry: null });
+    expect(cans([pack('塗料', 16)], null)).toBeNull();
   });
   it('入る一番小さい容量、入らなければ一番大きい容量。仕入の回数には左右されない', () => {
     expect([1, 4, 4.1, 15, 200].map((kg) => keyFor(kg))).toEqual(['塗料:4kg', '塗料:4kg', '塗料:15kg', '塗料:15kg', '塗料:15kg']);
