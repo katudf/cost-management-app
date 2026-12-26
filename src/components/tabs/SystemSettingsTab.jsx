@@ -42,6 +42,7 @@ const SystemSettingsTab = ({
     const {
         localWage, setLocalWage,
         validDays, setValidDays,
+        ninkuPrice, setNinkuPrice,
         isSaving, isDirty,
         save: saveSystemSettings,
         reset: resetSystemSettings,
@@ -183,11 +184,37 @@ const SystemSettingsTab = ({
                         </div>
 
                         <div className="mb-8 pt-8 border-t border-slate-100">
-                            <label className="block text-sm font-bold text-slate-700 mb-2">
+                            <label htmlFor="estimate-ninku-price" className="block text-sm font-bold text-slate-700 mb-2">
+                                見積の1人工あたりの単価 (円/人工)
+                            </label>
+                            <div className="flex items-center gap-3">
+                                <div className="relative flex-1 max-w-xs">
+                                    <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 font-bold">¥</span>
+                                    <input
+                                        id="estimate-ninku-price"
+                                        type="number"
+                                        min="0"
+                                        step="1"
+                                        value={ninkuPrice ?? ''}
+                                        placeholder="未設定"
+                                        onChange={(e) => { const n = Math.round(Number(e.target.value)); setNinkuPrice(n > 0 ? n : null); }}
+                                        className="w-full pl-8 pr-4 py-3 rounded-lg border-2 border-slate-200 font-bold text-xl outline-none focus:border-blue-500 transition"
+                                    />
+                                </div>
+                                <span className="text-slate-500 text-sm font-bold">円 / 1人工</span>
+                            </div>
+                            <p className="text-xs text-slate-500 mt-2 italic px-1">
+                                見積の「かけられる人工」だけに使います。工事の目標時間と損益は変わりません。空のときは、上の人工費用で計算します。
+                            </p>
+                        </div>
+
+                        <div className="mb-8 pt-8 border-t border-slate-100">
+                            <label htmlFor="estimate-valid-days" className="block text-sm font-bold text-slate-700 mb-2">
                                 見積書の有効期限（発行日からの日数）
                             </label>
                             <div className="flex items-center gap-3">
                                 <input
+                                    id="estimate-valid-days"
                                     type="number"
                                     min="0"
                                     value={validDays}

@@ -40,7 +40,7 @@ BEGIN
   DELETE FROM auth.users WHERE true;
 
   UPDATE system_settings SET company_name = 'テスト塗装', lineworks_enabled = false, early_rule_start_date = '2026-12-01' WHERE id = 1;
-  UPDATE cost_settings SET hourly_wage = 4000 WHERE id = 1;
+  UPDATE cost_settings SET hourly_wage = 4000, estimate_ninku_price = NULL WHERE id = 1;
 
   -- 担当者: 1 = 管理者（承認者）、2 = 事務
   INSERT INTO office_staff (name, role, is_approver, auth_user_id) VALUES

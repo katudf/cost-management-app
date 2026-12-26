@@ -103,6 +103,16 @@ try:
     check('workers still read other settings', run('SELECT company_name FROM system_settings', WORKER), '新会社')
     check('admin can still save other settings', run("UPDATE system_settings SET company_name='A' WHERE id=1 RETURNING company_name", ADMIN), 'A')
     check('the rate is kept', run(WAGE, OFFICE), '4500')
+
+    third = (MIGRATIONS / '20261231000000_cost_settings_estimate_ninku_price.sql').read_text(encoding='utf-8')
+    must(third)
+    must(third)
+    PRICE = 'SELECT hourly_wage, estimate_ninku_price FROM cost_settings'
+    check('the estimate price starts empty and the rate is kept', run(PRICE, OFFICE), '4500|')
+    check('admin can set the estimate price', run('UPDATE cost_settings SET estimate_ninku_price=20000 WHERE id=1 RETURNING hourly_wage, estimate_ninku_price', ADMIN), '4500|20000')
+    check('office can read but not change it', run('UPDATE cost_settings SET estimate_ninku_price=1 WHERE id=1 RETURNING id', OFFICE) + run(PRICE, OFFICE), '4500|20000')
+    check('worker cannot read it', run('SELECT count(estimate_ninku_price) FROM cost_settings', WORKER), '0')
+    check('zero is rejected', run('UPDATE cost_settings SET estimate_ninku_price=0 WHERE id=1', ADMIN, fail='check constraint'))
 finally:
     raw(f'DROP DATABASE IF EXISTS {database}', db='postgres')
 print(f'{passed} checks passed')

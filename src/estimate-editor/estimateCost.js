@@ -10,7 +10,7 @@ import {
   PAINT_PACKAGE_KIND, PAINT_SIZE_UNIT, PAINT_USAGE_BASIS,
 } from '../utils/constants';
 import { truncateYen } from '../utils/yenRounding';
-import { calculateNinkuExact } from '../utils/workTimeUtils';
+import { getSeasonConfig } from '../utils/workTimeUtils';
 
 /** 入力欄の値 → 0 以上の数。空・数でない・マイナスは null */
 export const toCostNumber = (value) => {
@@ -301,11 +301,16 @@ export const summarizeCosts = (sheets, rows) => {
   return total;
 };
 
-/** 残りの金額でかけられる時間と人工（丸めない）。人工単価が分からなければ null */
-export const laborBudget = (remaining, hourlyWage, issueDate) => {
-  if (!(Number(hourlyWage) > 0)) return null;
-  const hours = remaining / Number(hourlyWage);
-  return { hours, ninku: calculateNinkuExact(hours, issueDate) };
+/**
+ * 残りの金額でかけられる時間と人工（丸めない）。単価が分からなければ null
+ * @param laborRate { ninkuPrice, hourlyWage }  見積の 1 人工あたりの単価（円）。未設定なら工事の人工費用（円/時間）で計算する
+ */
+export const laborBudget = (remaining, laborRate, issueDate) => {
+  const dayHours = getSeasonConfig(issueDate).scheduledWorkHours;
+  const ninkuPrice = Number(laborRate?.ninkuPrice) || Number(laborRate?.hourlyWage) * dayHours;
+  if (!(ninkuPrice > 0)) return null;
+  const ninku = remaining / ninkuPrice;
+  return { ninku, hours: ninku * dayHours };
 };
 
 // ============================================================

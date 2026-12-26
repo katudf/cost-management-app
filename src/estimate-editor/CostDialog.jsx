@@ -161,7 +161,7 @@ const StepEditor = ({ step, index, count, product, options, listId, productByLab
  * 「反映する」まで見積は変わらない。仕様を選んだあとに製品などを変えても、元の仕様は変わらない。
  */
 const CostDialog = ({ row, master, issueDate, today, onClose, onApply }) => {
-  const { products, systems, productById, optionsByProduct, hourlyWage, reload } = master;
+  const { products, systems, productById, optionsByProduct, laborRate, reload } = master;
   const { showToast } = useToast();
   const { confirm } = useConfirm();
   const confirmDiscard = useDiscardConfirm();
@@ -321,7 +321,7 @@ const CostDialog = ({ row, master, issueDate, today, onClose, onApply }) => {
 
       <div className="flex items-end justify-between gap-4 border-t border-slate-200 px-5 py-4">
         <div className="w-72" data-testid="cost-dialog-result">
-          {result.status === COST_STATUS.OK && <CostResult result={result} hourlyWage={hourlyWage} issueDate={issueDate} />}
+          {result.status === COST_STATUS.OK && <CostResult result={result} laborRate={laborRate} issueDate={issueDate} />}
           {result.status === COST_STATUS.UNSET && <p className="text-xs text-slate-500">仕様を選ぶか、工程を足してください。</p>}
           {result.status === COST_STATUS.INCOMPLETE && <p className="text-xs font-bold text-amber-700">足りないもの: {result.missing.join('・')}（このまま反映もできます）</p>}
         </div>

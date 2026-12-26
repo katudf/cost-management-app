@@ -478,17 +478,20 @@ export type Database = {
       }
       cost_settings: {
         Row: {
+          estimate_ninku_price: number | null
           hourly_wage: number
           id: number
           updated_at: string
         }
         ComputedFields: never
         Insert: {
+          estimate_ninku_price?: number | null
           hourly_wage: number
           id?: number
           updated_at?: string
         }
         Update: {
+          estimate_ninku_price?: number | null
           hourly_wage?: number
           id?: number
           updated_at?: string

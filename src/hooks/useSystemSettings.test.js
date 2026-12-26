@@ -25,7 +25,7 @@ vi.mock('../lib/supabase', () => ({
     },
 }));
 
-import { useSystemSettings, fetchHourlyWage } from './useSystemSettings';
+import { useSystemSettings, fetchEstimateLaborRate, fetchHourlyWage } from './useSystemSettings';
 
 const onSaved = vi.fn();
 const render = () => { h.index = 0; return useSystemSettings({ hourlyWage: 4000, onHourlyWageSaved: onSaved }); };
@@ -52,6 +52,21 @@ describe('人工単価（cost_settings）', () => {
         expect(h.calls).toEqual([['system_settings', expect.objectContaining({ est_default_valid_days: 60 })]]);
         expect(h.calls[0][1]).not.toHaveProperty('hourly_wage');
         expect(onSaved).not.toHaveBeenCalled();
+    });
+
+    it('見積の 1 人工あたりの単価は、工事の人工単価とは別に保存する。空なら未設定に戻す', async () => {
+        render().setNinkuPrice(20000);
+        await render().save();
+        expect(h.calls).toEqual([['cost_settings', { estimate_ninku_price: 20000, updated_at: expect.any(String) }]]);
+        expect(onSaved).not.toHaveBeenCalled(); // 工事の目標時間・損益に使う値は変えない
+        expect(render().isDirty).toBe(false);
+        render().setNinkuPrice(null);
+        await render().save();
+        expect(h.calls[1][1]).toMatchObject({ estimate_ninku_price: null });
+        h.row = { hourly_wage: 5000, estimate_ninku_price: 20000 };
+        expect(await fetchEstimateLaborRate()).toEqual({ hourlyWage: 5000, ninkuPrice: 20000 });
+        h.row = null;
+        expect(await fetchEstimateLaborRate()).toEqual({ hourlyWage: null, ninkuPrice: null });
     });
 
     it('権限が無く 1 行も変わらなければ、保存できたことにしない', async () => {

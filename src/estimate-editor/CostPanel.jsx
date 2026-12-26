@@ -35,7 +35,7 @@ const CostPanel = ({ sheets, rows, selectedUid = null, issueDate, disabled, onAp
     showToast('材料原価の計算に使う単価と仕様を読み込めませんでした: ' + errorReason(error), 'error');
   }, [showToast]);
   const master = useEstimateCostData({ onError });
-  const { hourlyWage, isLoading, failed, reload } = master;
+  const { laborRate, isLoading, failed, reload } = master;
 
   const [activeUid, setActiveUid] = useState(null);
   const [isListOpen, setIsListOpen] = useState(false);
@@ -128,7 +128,7 @@ const CostPanel = ({ sheets, rows, selectedUid = null, issueDate, disabled, onAp
             {result?.status === COST_STATUS.INCOMPLETE && (
               <p className="flex items-start gap-1 text-xs font-bold text-amber-700"><AlertTriangle size={13} className="mt-0.5 shrink-0" aria-hidden="true" /> 計算に足りないもの: {result.missing.join('・')}</p>
             )}
-            {result?.status === COST_STATUS.OK && <CostResult result={result} hourlyWage={hourlyWage} issueDate={issueDate} />}
+            {result?.status === COST_STATUS.OK && <CostResult result={result} laborRate={laborRate} issueDate={issueDate} />}
             {warnings.map((w) => <p key={w} className="text-[11px] text-amber-700">{w}</p>)}
             {isEditable && !disabled && (
               <button type="button" onClick={() => setIsEditing(true)} disabled={isLoading || failed} className={buttonClass}>
@@ -147,11 +147,17 @@ const CostPanel = ({ sheets, rows, selectedUid = null, issueDate, disabled, onAp
       {/* 見積全体 */}
       <div className="space-y-2" data-testid="cost-total">
         <p className="flex justify-between text-xs font-bold text-slate-700"><span>見積全体</span><span>{total.targetRows}行中{total.countedRows}行を集計</span></p>
-        {total.countedRows > 0 && <CostResult result={total} hourlyWage={hourlyWage} issueDate={issueDate} />}
+        {total.countedRows > 0 && <CostResult result={total} laborRate={laborRate} issueDate={issueDate} />}
         {total.incompleteRows > 0 && <p className="text-[11px] font-bold text-amber-700">足りないものがあり、計算できない行が{total.incompleteRows}行あります。</p>}
         {total.outsideRows > 0 && <p className="text-[11px] text-slate-500">見積の合計に入っていないシートの{total.outsideRows}行は、数えていません。</p>}
         {oldPriceRows > 0 && <p className="text-[11px] text-amber-700">1年より前の仕入単価を使っている行が{oldPriceRows}行あります。</p>}
         <p className="text-[11px] text-slate-500">明細の金額だけで計算します。安全費・法定福利費と NET は含みません。</p>
+        {laborRate && (
+          <p className="text-[11px] text-slate-500">
+            {laborRate.ninkuPrice ? `1人工 ${yenPer(laborRate.ninkuPrice)}で計算しています。`
+              : laborRate.hourlyWage ? `見積の1人工あたりの単価が未設定なので、工事の人工費用（${yenPer(laborRate.hourlyWage)}/時）で計算しています。設定の「基本設定」で入れられます。` : '人工の単価が未設定です。'}
+          </p>
+        )}
         {!disabled && targets.some((r) => (r.cost?.steps ?? []).length > 0) && (
           <button type="button" onClick={() => refresh(null)} disabled={isLoading || isRefreshing} className={buttonClass}>
             <RefreshCw size={14} /> 全部の行を最新の単価に
@@ -166,7 +172,7 @@ const CostPanel = ({ sheets, rows, selectedUid = null, issueDate, disabled, onAp
           <ul className="divide-y divide-slate-100 rounded-lg border border-slate-200">
             {targets.map((r) => {
               const c = calcRowCost(r);
-              const labor = laborBudget(c.remaining, hourlyWage, issueDate);
+              const labor = laborBudget(c.remaining, laborRate, issueDate);
               const status = c.status === COST_STATUS.UNSET ? '未設定' : c.status === COST_STATUS.INCOMPLETE ? '計算できない'
                 : c.cost > 0 && c.remaining < 0 ? '費用が超過' : labor ? `${roundNinku(labor.ninku).toFixed(1)}人工` : yen(c.remaining);
               return (

@@ -114,7 +114,7 @@ AdminApp
 │   ├── 塗料データベース (PaintDatabaseTab。塗料製品・仕入の品名・塗装仕様・マスタ管理。仕入先台帳とは品名で結び付く。docs/specs/paint-from-ledger.md)
 │   └── 仕入先台帳 (SupplierLedgerTab。元のシステムの仕入明細表・仕入先台帳を写したもの。docs/specs/supplier-ledger.md)
 └── 設定 (SystemSettingsTab)
-    ├── 基本設定（人工単価）
+    ├── 基本設定（人工単価・見積の1人工あたりの単価）
     ├── 休日設定 (HolidayCalendar)
     ├── 資格管理
     ├── 顧客情報 (CustomerSettings)

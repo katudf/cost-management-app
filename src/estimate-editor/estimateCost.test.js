@@ -90,10 +90,14 @@ describe('行の原価', () => {
     const result = calcRowCost(row({ cost: cost({ steps: [step({ usage_rate: 0.2 })] }) }));
     expect(result).toMatchObject({ status: COST_STATUS.OK, paint: 40000, cost: 40000, remaining: 170000 });
     expect(materialRate(result)).toBeCloseTo(0.19, 2);
-    expect(laborBudget(result.remaining, 4000, '2026-12-26').hours).toBe(42.5);
-    expect(laborBudget(result.remaining, 4000, '2026-12-26').ninku).toBeCloseTo(5.67, 2);
-    expect(laborBudget(1000, null, '2026-12-26')).toBeNull();
-    expect(laborBudget(1000, 0, '2026-12-26')).toBeNull();
+    expect(laborBudget(result.remaining, { hourlyWage: 4000, ninkuPrice: null }, '2026-12-26').hours).toBeCloseTo(42.5);
+    expect(laborBudget(result.remaining, { hourlyWage: 4000, ninkuPrice: null }, '2026-12-26').ninku).toBeCloseTo(5.67, 2);
+  });
+  it('見積の 1 人工あたりの単価があれば、工事の人工費用ではなくそちらを使う', () => {
+    const labor = laborBudget(170000, { hourlyWage: 5000, ninkuPrice: 20000 }, '2026-12-26');
+    expect(labor.ninku).toBeCloseTo(8.5);
+    expect(labor.hours).toBeCloseTo(63.75); // 1 日 7.5 時間
+    for (const rate of [null, {}, { hourlyWage: null, ninkuPrice: null }, { hourlyWage: 0 }]) expect(laborBudget(1000, rate, '2026-12-26')).toBeNull();
   });
   it('その他の費用は、㎡あたりと一式、材料と外注を分ける', () => {
     const other = [{ name: '足場', kind: '外注', method: '㎡あたり', amount: 800 }, { name: '金物', kind: '材料', method: '一式', amount: 5000.9 }];
