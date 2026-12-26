@@ -145,6 +145,36 @@ test('見積の1人工あたりの単価は、かけられる人工だけに使�
   expect(await rows((await signInApi(LOGIN.worker)).from('cost_settings').select('estimate_ninku_price'))).toEqual([]);
 });
 
+test('面積に合う容量の単価を選び、自分で選んだ容量は変えない', async ({ page }) => {
+  await seed();
+  // 4kg 8,000 円（2,000 円/kg）を、15kg より多い回数で仕入れている
+  await rows(db.from('SupplierLedgerEntries').insert([1, 2, 3].map((n) => ({ ...ledger(n, 8000), item_name: '上塗B 白 4kgセット' }))));
+  const office = await signInApi(LOGIN.office);
+  const small = (await rows(office.from('paint_item_summaries').select('*'))).find((x: { sample_name: string }) => x.sample_name.includes('4kg'));
+  await rows(office.rpc('classify_paint_item', {
+    p_item_key: small.item_key, p_sample_name: small.sample_name, p_product_id: 102, p_kind: 'セット', p_size_value: 4, p_size_unit: 'kg',
+    p_color: null, p_gloss: null, p_skip_price: false, p_excluded_reason: null,
+  }));
+  await open(page);
+  const dialog = await enterCost(page);
+  const unitPrice = dialog.getByLabel('1kgあたり（円）');
+  await expect(unitPrice).toHaveValue('1000'); // 100㎡ × 0.15 × 2 回 = 30kg
+  await expect(dialog).toContainText('必要な量 30kg ÷ 15kg/セット ＝ 2セット→ 搬入 2セット');
+  await expect(dialog).toContainText('に合う容量');
+  await dialog.getByLabel('塗る面積（㎡）').fill('10');
+  await expect(unitPrice).toHaveValue('2000'); // 3kg なので 4kg セット
+  await expect(dialog).toContainText('必要な量 3kg ÷ 4kg/セット ＝ 0.75セット→ 搬入 1セット');
+  await dialog.getByRole('combobox', { name: '仕入単価（税抜）' }).selectOption('セット:15kg');
+  await expect(unitPrice).toHaveValue('1000');
+  await dialog.getByLabel('塗り回数').fill('1');
+  await expect(unitPrice).toHaveValue('1000');
+  await expect(dialog).not.toContainText('に合う容量');
+  await dialog.getByRole('button', { name: '反映する' }).click();
+  await expect(costRow(page)).toContainText('必要な量 1.5kg ÷ 15kg/セット ＝ 0.1セット→ 搬入 1セット');
+  await save(page);
+  expect(await savedCosts(1)).toMatchObject([{ paint_area: 10, steps: [{ is_auto_package: false, unit_price: 1000, packages: [{ size_value: 15 }] }] }]);
+});
+
 test('足りないものと費用なし、承認依頼のあとの見え方', async ({ page }) => {
   await seed();
   await open(page);
