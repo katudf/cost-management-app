@@ -57,6 +57,7 @@ test('見積の中で塗装仕様を組み、材料原価とかけられる人�
   await open(page);
   await expect(costRow(page)).toContainText('原価は未設定です');
   await expect(costTotal(page)).toContainText('1行中0行を集計');
+  await expect(costTotal(page)).toContainText('工事の人工費用（¥4,000/時）で計算');
 
   const dialog = await enterCost(page);
   await expect(dialog.getByLabel('使う値')).toHaveValue('0.15'); // 幅の上限
@@ -119,6 +120,29 @@ test('見積の中で塗装仕様を組み、材料原価とかけられる人�
   await expect(dialog.getByLabel('塗り回数')).toHaveValue('2'); // 元の仕様は変わっていない
   await dialog.getByRole('button', { name: '反映する' }).click();
   await expect(costRow(page)).toContainText('¥30,000');
+});
+
+test('見積の1人工あたりの単価は、かけられる人工だけに使い、工事の人工費用は変えない', async ({ page }) => {
+  await seed();
+  await login(page, '/?mode=admin&tab=settings', LOGIN.admin);
+  const price = page.getByLabel('見積の1人工あたりの単価');
+  await expect(price).toHaveValue('');
+  await price.fill('20000');
+  await page.getByRole('button', { name: '設定を反映する' }).click();
+  await expect(page.getByTestId('save-status').last()).toHaveAttribute('data-status', 'saved');
+  expect(await rows(db.from('cost_settings').select('hourly_wage, estimate_ninku_price'))).toEqual([{ hourly_wage: 4000, estimate_ninku_price: 20000 }]);
+  await page.reload();
+  await expect(price).toHaveValue('20000');
+
+  await page.goto('/?mode=admin&tab=estimate');
+  await page.getByRole('button', { name: '編集', exact: true }).first().click();
+  await cell(page).click();
+  const dialog = await enterCost(page);
+  await expect(dialog.getByTestId('cost-dialog-result')).toContainText('3.5 人工（26.3時間）'); // 70,000 ÷ 20,000
+  await dialog.getByRole('button', { name: '反映する' }).click();
+  await expect(costTotal(page)).toContainText('1人工 ¥20,000で計算');
+  // 作業員には見えない
+  expect(await rows((await signInApi(LOGIN.worker)).from('cost_settings').select('estimate_ninku_price'))).toEqual([]);
 });
 
 test('足りないものと費用なし、承認依頼のあとの見え方', async ({ page }) => {

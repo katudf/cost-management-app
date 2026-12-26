@@ -39,7 +39,7 @@ test('見積の編集中に別のタブやホームへ移るときは確かめ�
 
 test('設定の保存していない入力は、中のタブを変えるときも確かめる', async ({ page }) => {
   await login(page, '/?mode=admin&tab=settings', LOGIN.admin);
-  const days = page.getByRole('spinbutton').nth(1);
+  const days = page.getByLabel('見積書の有効期限');
   await expect(page.getByRole('button', { name: '設定を反映する' })).toBeDisabled();
   const before = await days.inputValue();
   await days.fill('77');

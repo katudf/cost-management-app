@@ -11,8 +11,8 @@ const Line = ({ label, value, strong = false }) => (
 );
 
 /** 金額・費用・残りと、かけられる人工。行と見積全体で同じ見せ方にする */
-const CostResult = ({ result, hourlyWage, issueDate }) => {
-  const labor = laborBudget(result.remaining, hourlyWage, issueDate);
+const CostResult = ({ result, laborRate, issueDate }) => {
+  const labor = laborBudget(result.remaining, laborRate, issueDate);
   const rate = materialRate(result);
   const isOver = result.cost > 0 && result.remaining < 0;
   return (

@@ -69,11 +69,25 @@ export async function fetchHourlyWage() {
     return data?.hourly_wage ?? null;
 }
 
-/** 人工単価を更新する。書けるのは管理者だけ（権限が無いと 0 行の更新になるので、エラーにして知らせる）。 */
-async function updateHourlyWage(hourlyWage) {
+/**
+ * 見積の「かけられる人工」に使う単価を取得する。
+ * @returns {Promise<{ hourlyWage: number|null, ninkuPrice: number|null }>} ninkuPrice（円/人工）が未設定なら hourlyWage（円/時間）で計算する
+ */
+export async function fetchEstimateLaborRate() {
     const { data, error } = await supabase
         .from('cost_settings')
-        .update({ hourly_wage: hourlyWage, updated_at: new Date().toISOString() })
+        .select('hourly_wage, estimate_ninku_price')
+        .eq('id', 1)
+        .maybeSingle();
+    if (error) throw error;
+    return { hourlyWage: data?.hourly_wage ?? null, ninkuPrice: data?.estimate_ninku_price ?? null };
+}
+
+/** 人工の単価を更新する。書けるのは管理者だけ（権限が無いと 0 行の更新になるので、エラーにして知らせる）。 */
+async function updateCostSettings(patch) {
+    const { data, error } = await supabase
+        .from('cost_settings')
+        .update({ ...patch, updated_at: new Date().toISOString() })
         .eq('id', 1)
         .select('id');
     if (error) throw error;
@@ -81,7 +95,7 @@ async function updateHourlyWage(hourlyWage) {
 }
 
 /**
- * 「システム設定」タブが編集する項目（人工単価 = cost_settings、見積有効期限 = system_settings）。
+ * 「システム設定」タブが編集する項目（人工単価・見積の 1 人工あたりの単価 = cost_settings、見積有効期限 = system_settings）。
  *
  * 保存ボタンの活性判定のため、編集中の値と「確定済みの値」を別々に保持する。
  * 時給の確定値はアプリ全体（useSupabaseData）が持つため引数で受け取り、
@@ -96,6 +110,8 @@ export function useSystemSettings({ hourlyWage, onHourlyWageSaved }) {
     const [validDays, setValidDays] = useState(DEFAULT_EST_VALID_DAYS);
     const [initialValidDays, setInitialValidDays] = useState(DEFAULT_EST_VALID_DAYS);
     const [isSaving, setIsSaving] = useState(false);
+    const [ninkuPrice, setNinkuPrice] = useState(null); // 見積の 1 人工あたりの単価（円）。null = 未設定
+    const [initialNinkuPrice, setInitialNinkuPrice] = useState(null);
 
     useEffect(() => {
         let cancelled = false;
@@ -111,12 +127,23 @@ export function useSystemSettings({ hourlyWage, onHourlyWageSaved }) {
                 console.error('システム設定取得エラー:', e);
             }
         };
+        const loadNinkuPrice = async () => {
+            try {
+                const { ninkuPrice: saved } = await fetchEstimateLaborRate();
+                if (cancelled) return;
+                setNinkuPrice(saved);
+                setInitialNinkuPrice(saved);
+            } catch (e) {
+                console.error('見積の人工単価の取得エラー:', e);
+            }
+        };
         load();
+        loadNinkuPrice();
         return () => { cancelled = true; };
     }, []);
 
     /** 未保存の変更があるか（保存ボタンの活性判定） */
-    const isDirty = localWage !== hourlyWage || validDays !== initialValidDays;
+    const isDirty = localWage !== hourlyWage || validDays !== initialValidDays || ninkuPrice !== initialNinkuPrice;
 
     /** 保存する。失敗時は throw する（トースト通知は呼び出し側の責務）。 */
     const save = useCallback(async () => {
@@ -124,8 +151,12 @@ export function useSystemSettings({ hourlyWage, onHourlyWageSaved }) {
         try {
             // 保存先が別の表なので、変えたものだけを順に保存し、確定値をその場で書き戻す（再取得はしない）
             if (localWage !== hourlyWage) {
-                await updateHourlyWage(localWage);
+                await updateCostSettings({ hourly_wage: localWage });
                 onHourlyWageSaved(localWage);
+            }
+            if (ninkuPrice !== initialNinkuPrice) {
+                await updateCostSettings({ estimate_ninku_price: ninkuPrice });
+                setInitialNinkuPrice(ninkuPrice);
             }
             if (validDays !== initialValidDays) {
                 await updateSystemSettings({ est_default_valid_days: validDays });
@@ -134,15 +165,16 @@ export function useSystemSettings({ hourlyWage, onHourlyWageSaved }) {
         } finally {
             setIsSaving(false);
         }
-    }, [localWage, hourlyWage, validDays, initialValidDays, onHourlyWageSaved]);
+    }, [localWage, hourlyWage, validDays, initialValidDays, ninkuPrice, initialNinkuPrice, onHourlyWageSaved]);
 
     /** 編集中の値を、確定済みの値に戻す */
     const reset = useCallback(() => {
         setLocalWage(hourlyWage);
         setValidDays(initialValidDays);
-    }, [hourlyWage, initialValidDays]);
+        setNinkuPrice(initialNinkuPrice);
+    }, [hourlyWage, initialValidDays, initialNinkuPrice]);
 
-    return { localWage, setLocalWage, validDays, setValidDays, isSaving, isDirty, save, reset };
+    return { localWage, setLocalWage, validDays, setValidDays, ninkuPrice, setNinkuPrice, isSaving, isDirty, save, reset };
 }
 
 /**

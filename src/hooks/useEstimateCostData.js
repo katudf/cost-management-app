@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { fetchCoatingSystems, fetchPaintPackagePrices, fetchPaintProducts } from '../features/paint/supabasePaint';
-import { fetchHourlyWage } from './useSystemSettings';
+import { fetchEstimateLaborRate } from './useSystemSettings';
 import { groupPriceOptions } from '../estimate-editor/estimateCost';
 
-const EMPTY = { hourlyWage: null, products: [], systems: [], prices: [] };
+const EMPTY = { laborRate: null, products: [], systems: [], prices: [] };
 
 /**
  * 見積の材料原価で使うマスタ（人工単価・塗料製品・塗装仕様・仕入単価）。
@@ -19,10 +19,10 @@ export function useEstimateCostData({ onError }) {
     const reload = useCallback(async () => {
         setIsLoading(true);
         try {
-            const [hourlyWage, products, systems, prices] = await Promise.all([
-                fetchHourlyWage(), fetchPaintProducts(), fetchCoatingSystems(), fetchPaintPackagePrices(),
+            const [laborRate, products, systems, prices] = await Promise.all([
+                fetchEstimateLaborRate(), fetchPaintProducts(), fetchCoatingSystems(), fetchPaintPackagePrices(),
             ]);
-            const next = { hourlyWage, products, systems, prices };
+            const next = { laborRate, products, systems, prices };
             setData(next);
             setFailed(false);
             return { ...next, optionsByProduct: groupPriceOptions(prices) };
