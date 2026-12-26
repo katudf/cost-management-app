@@ -15,8 +15,8 @@ import {
 import CostResult from './CostResult';
 import { yenPer } from './costFormat';
 import {
-  COST_STATUS, calcRowCost, calcStep, currentPriceOption, emptyCost, findSameSystem, isAreaUnit, isCostEmpty, stepFromProduct, stepWarnings,
-  stepsFromSystem, systemStepsOf, toCostNumber, usageFromRate, withPriceOption,
+  COST_STATUS, areaOf, autoPackages, calcRowCost, calcStep, currentPriceOption, emptyCost, findSameSystem, isAreaUnit, isCostEmpty, isOddPrice,
+  requiredAmount, stepFromProduct, stepWarnings, stepsFromSystem, systemStepsOf, toCostNumber, usageFromRate, withPriceOption,
 } from './estimateCost';
 
 const inputClass = 'w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-400 disabled:bg-slate-100 disabled:text-slate-400';
@@ -58,7 +58,7 @@ const ProductInput = ({ name, listId, productByLabel, onPick, ...props }) => {
   );
 };
 
-const StepEditor = ({ step, index, count, product, options, listId, productByLabel, today, onChange, onMove, onRemove }) => {
+const StepEditor = ({ step, index, count, area, product, options, listId, productByLabel, today, onChange, onMove, onRemove }) => {
   const patch = (next) => onChange({ ...step, ...next });
   const rates = product?.usageRates ?? [];
   const usageOf = (rate) => usageFromRate(rate);
@@ -67,6 +67,7 @@ const StepEditor = ({ step, index, count, product, options, listId, productByLab
     return u.usage_rate === step.usage_rate && u.usage_unit === step.usage_unit && u.coats === step.coats;
   });
   const option = currentPriceOption(step, options);
+  const need = requiredAmount(step, area);
   const { perArea, missing } = calcStep(step);
   const priceValue = step.is_manual_price || !step.packages?.length ? MANUAL : option?.key ?? 'saved';
   const priceLabel = (o) => `${o.packages.map((p) => `${formatPaintPackage(p)} ${yenPer(p.price)}`).join(' ＋ ')}`;
@@ -117,7 +118,7 @@ const StepEditor = ({ step, index, count, product, options, listId, productByLab
             <Field label="仕入単価（税抜）">
               <select className={inputClass} value={priceValue}
                 onChange={(e) => {
-                  if (e.target.value === MANUAL) patch({ packages: [], is_manual_price: true });
+                  if (e.target.value === MANUAL) patch({ packages: [], is_manual_price: true, is_auto_package: false });
                   else if (e.target.value !== 'saved') onChange(withPriceOption(step, options.find((o) => o.key === e.target.value)));
                 }}>
                 {options.map((o) => <option key={o.key} value={o.key}>{priceLabel(o)}</option>)}
@@ -127,7 +128,7 @@ const StepEditor = ({ step, index, count, product, options, listId, productByLab
             </Field>
             <div className="flex items-end gap-2">
               <Field label={`1${step.price_unit}あたり（円）`} className="flex-1">
-                <NumberInput value={step.unit_price} onChange={(v) => patch({ unit_price: v, packages: [], is_manual_price: true })} />
+                <NumberInput value={step.unit_price} onChange={(v) => patch({ unit_price: v, packages: [], is_manual_price: true, is_auto_package: false })} />
               </Field>
               {priceValue === MANUAL && (
                 <Field label="単位" className="w-20">
@@ -144,6 +145,10 @@ const StepEditor = ({ step, index, count, product, options, listId, productByLab
                 {option.unit_price !== step.unit_price && <span className="font-bold text-amber-700"> 最新は{yenPer(option.unit_price)}/{option.price_unit}</span>}
               </p>
             )}
+            {step.is_auto_package && need && options.length > 1 && (
+              <p className="text-[11px] text-slate-500">必要な量 {need.value.toFixed(1)}{need.measure} に合う容量を選んでいます。面積や回数を変えると選び直します。</p>
+            )}
+            {option && isOddPrice(option, options) && <p className="text-[11px] font-bold text-amber-700">ほかの容量と比べて単価が合いません。仕入先台帳の単価か容量を確かめてください。</p>}
           </div>
           <p className="col-span-2 text-xs">
             {missing.length ? <span className="font-bold text-amber-700">足りないもの: {missing.join('・')}</span>
@@ -181,8 +186,13 @@ const CostDialog = ({ row, master, issueDate, today, onClose, onApply }) => {
   const shownSystems = systems.filter((s) => !term || s.id === cost.coating_system_id
     || [s.name, s.target_use, ...(s.steps ?? []).map((x) => x.product?.name)].some((t) => (t || '').toLowerCase().includes(term)));
 
-  const update = (patch) => setCost((c) => ({ ...c, ...patch }));
-  const setSteps = (fn) => setCost((c) => ({ ...c, steps: fn(c.steps) }));
+  // 面積・回数・使用量・製品のどれが変わっても、自動で選んだ容量を合わせ直す
+  const change = (fn) => setCost((c) => {
+    const next = { ...c, ...fn(c) };
+    return { ...next, steps: autoPackages(next.steps, areaOf({ ...row, cost: next }), optionsByProduct) };
+  });
+  const update = (patch) => change(() => patch);
+  const setSteps = (fn) => change((c) => ({ steps: fn(c.steps) }));
   const setOthers = (fn) => setCost((c) => ({ ...c, other_costs: fn(c.other_costs) }));
   const replaceAt = (index, value) => (list) => list.map((x, i) => (i === index ? value : x));
   const removeAt = (index) => (list) => list.filter((_, i) => i !== index);
@@ -198,9 +208,10 @@ const CostDialog = ({ row, master, issueDate, today, onClose, onApply }) => {
     if (cost.steps.some((s) => s.product_id != null) && !(await confirm({
       title: '工程を置き換えますか？', message: `いまの工程を、仕様「${system.name}」の工程に置き換えます。`, confirmText: '置き換える', variant: 'primary',
     }))) return;
-    update({ coating_system_id: system.id, coating_system_name: system.name, steps: stepsFromSystem(system, productById, optionsByProduct) });
+    update({ coating_system_id: system.id, coating_system_name: system.name, steps: stepsFromSystem(system, productById, optionsByProduct, area) });
   };
 
+  const area = areaOf({ ...row, cost });
   const result = calcRowCost({ ...row, cost });
   const hasBlankStep = cost.steps.some((s) => s.product_id == null);
   const canSaveSystem = cost.steps.length > 0 && !hasBlankStep && cost.steps.every((s) => s.process_role_id != null && productById.has(s.product_id));
@@ -276,9 +287,9 @@ const CostDialog = ({ row, master, issueDate, today, onClose, onApply }) => {
               <h4 className="text-sm font-bold text-slate-700">塗料の工程</h4>
               <ol className="space-y-2">
                 {cost.steps.map((step, i) => (
-                  <StepEditor key={i} step={step} index={i} count={cost.steps.length} today={today} listId={listId} productByLabel={productByLabel}
+                  <StepEditor key={i} step={step} index={i} count={cost.steps.length} area={area} today={today} listId={listId} productByLabel={productByLabel}
                     product={productById.get(step.product_id)} options={optionsByProduct.get(step.product_id) ?? []}
-                    onChange={(next, picked) => setSteps(replaceAt(i, picked ? stepFromProduct(picked, optionsByProduct.get(picked.id), step.coat_count ?? 1) : next))}
+                    onChange={(next, picked) => setSteps(replaceAt(i, picked ? stepFromProduct(picked, optionsByProduct.get(picked.id), step.coat_count ?? 1, area) : next))}
                     onMove={(dir) => setSteps(moveAt(i, dir))} onRemove={() => setSteps(removeAt(i))} />
                 ))}
               </ol>

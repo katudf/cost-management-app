@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
-  COST_STATUS, areaOf, buildPriceOptions, calcRowCost, calcStep, contributionWeights, costFromDb, currentPriceOption, emptyCost,
-  findSameSystem, groupPriceOptions, isAreaUnit, laborBudget, materialRate, refreshPrices, stepFromProduct, stepWarnings,
+  COST_STATUS, areaOf, autoPackages, buildPriceOptions, calcRowCost, calcStep, contributionWeights, costFromDb, currentPriceOption, emptyCost,
+  findSameSystem, groupPriceOptions, isAreaUnit, isOddPrice, laborBudget, pickPriceOption, requiredAmount, materialRate, refreshPrices, stepFromProduct, stepWarnings,
   stepsFromSystem, summarizeCosts, systemStepsOf, toCostNumber, toCostPayload, totalCoatsRange, usageBasisOf, usageFromRate, withPriceOption,
 } from './estimateCost';
 import { computeEstimateCalc } from './estimateCalc';
@@ -67,6 +67,50 @@ describe('仕入単価の候補', () => {
   it('単価や容量のないものは候補にしない', () => {
     expect(buildPriceOptions([price('塗料', null, 100), price('塗料', 10, null)])).toEqual([]);
     expect(buildPriceOptions()).toEqual([]);
+  });
+});
+
+describe('面積に合う容量', () => {
+  const big = price('塗料', 15, 9000, { line_count: 1 });
+  const small = price('塗料', 4, 8000, { line_count: 9 });
+  const options = buildPriceOptions([big, small]);
+  const keyFor = (kg, list = options) => pickPriceOption(list, { value: kg, measure: 'kg' }).key;
+  it('必要量は、1回あたりだけ回数を掛ける。決まっていないものがあれば null', () => {
+    expect(requiredAmount(step(), 100).value).toBeCloseTo(30);
+    expect(requiredAmount(step({ usage_basis: '合計' }), 100).value).toBeCloseTo(15);
+    expect(requiredAmount(step({ usage_rate: 200, usage_unit: 'mL/㎡', coat_count: 1 }), 10)).toEqual({ value: 2, measure: 'L' });
+    for (const [over, area] of [[{}, null], [{ usage_rate: null }, 100], [{ usage_basis: null }, 100], [{ coat_count: null }, 100]]) expect(requiredAmount(step(over), area)).toBeNull();
+  });
+  it('入る一番小さい容量、入らなければ一番大きい容量。仕入の回数には左右されない', () => {
+    expect([1, 4, 4.1, 15, 200].map((kg) => keyFor(kg))).toEqual(['塗料:4kg', '塗料:4kg', '塗料:15kg', '塗料:15kg', '塗料:15kg']);
+    expect(pickPriceOption(options, null).key).toBe('塗料:4kg'); // 面積が分からなければ、仕入の多いもの
+    expect(pickPriceOption([], { value: 1, measure: 'kg' })).toBeUndefined();
+  });
+  it('同じくらいの容量なら仕入の多いほう。単位の違う容量は、同じ単位があれば選ばない', () => {
+    const similar = buildPriceOptions([price('塗料', 15, 9000, { line_count: 6 }), price('塗料', 16, 13000, { line_count: 33 })]);
+    expect(keyFor(14, similar)).toBe('塗料:16kg');
+    const mixed = buildPriceOptions([price('塗料', 4, 100, { size_unit: 'L', line_count: 9 }), big]);
+    expect(keyFor(1, mixed)).toBe('塗料:15kg');
+    expect(pickPriceOption(mixed, { value: 1, measure: 'L' }).key).toBe('塗料:4L');
+  });
+  it('自動で選んだ容量だけを、面積に合わせて選び直す', () => {
+    const map = new Map([[10, options]]);
+    const auto = stepFromProduct({ id: 10, name: 'x', usageRates: [{ rate_min: 0.1, rate_max: null, unit: 'kg/㎡', coats: '1回あたり' }] }, options, 1, 10);
+    expect(auto).toMatchObject({ is_auto_package: true, unit_price: 2000 });
+    const chosen = withPriceOption(auto, options[0]);
+    const manual = { ...auto, packages: [], unit_price: 5, is_manual_price: true, is_auto_package: false };
+    const next = autoPackages([auto, chosen, manual, step()], 100, map);
+    expect(next.map((s) => s.unit_price)).toEqual([600, 2000, 5, 1000]);
+    expect(autoPackages(next, 100, map)).toBe(next); // 変わらなければ同じ配列
+    expect(stepsFromSystem({ steps: [{ product_id: 10, coat_count: 1 }] }, new Map([[10, { id: 10, name: 'x', usageRates: [{ rate_min: 0.1, rate_max: null, unit: 'kg/㎡', coats: '1回あたり' }] }]]), map, 100)[0].unit_price).toBe(600);
+  });
+  it('小さい缶のほうが割安・大きい缶が小さい缶と同じ値段なら、単価を疑う', () => {
+    const odd = (list) => { const o = buildPriceOptions(list); return o.map((x) => [x.key, isOddPrice(x, o)]); };
+    expect(odd([big, small]).every(([, v]) => !v)).toBe(true);
+    expect(odd([price('セット', 15, 15000, { line_count: 2 }), price('セット', 4, 1000)])).toEqual([['セット:15kg', false], ['セット:4kg', true]]);
+    expect(odd([price('塗料', 16, 20000, { line_count: 2 }), price('塗料', 4, 20000)])).toEqual([['塗料:16kg', true], ['塗料:4kg', false]]);
+    // 大きい缶の片方だけが高いときは、小さい缶を疑わない
+    expect(odd([price('塗料', 4, 8000, { line_count: 3 }), price('塗料', 16, 16000, { line_count: 2 }), price('塗料', 15, 45000)]).every(([, v]) => !v)).toBe(true);
   });
 });
 

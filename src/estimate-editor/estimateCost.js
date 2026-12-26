@@ -90,7 +90,7 @@ const optionOf = (parts) => {
     : parts.reduce((sum, p) => sum + Number(p.price[key]), 0) / size);
   const packages = parts.map(packageOf);
   return {
-    key: packageKey(packages), packages, price_unit: parts[0].measure, unit_price: per('latest_price'),
+    key: packageKey(packages), packages, size, price_unit: parts[0].measure, unit_price: per('latest_price'),
     year_min: per('year_min_price'), year_max: per('year_max_price'),
     line_count: parts[0].price.line_count ?? 0,
   };
@@ -100,7 +100,7 @@ const optionOf = (parts) => {
  * 製品の仕入単価（paint_package_prices の行）から、計算に使える買い方の候補を作る。
  * - セットはそれだけで 1 つ
  * - 塗料と硬化剤（・粉末）を別々に買う製品は、大きい順に並べて同じ順番の缶を組にする。相手のいない缶は候補にしない
- * - 並びは「代表」が先頭（仕入の行の多い順）
+ * - 並びは仕入の行の多い順。先頭は、面積が分からないときの初期値
  */
 export const buildPriceOptions = (prices = []) => {
   const of = (kind) => prices.filter((p) => p.kind === kind);
@@ -120,7 +120,44 @@ const priceFields = (option) => ({
 });
 
 /** 工程に、選んだ買い方の単価を写す */
-export const withPriceOption = (step, option) => ({ ...step, ...priceFields(option) });
+export const withPriceOption = (step, option) => ({ ...step, ...priceFields(option), is_auto_package: false });
+
+/** 面積に塗るのに必要な量（kg か L）。面積・使用量・回数のどれかが決まっていなければ null */
+export const requiredAmount = (step, area) => {
+  const usage = normalizedUsage(step);
+  const coats = step.usage_basis === PAINT_USAGE_BASIS.PER_COAT ? positive(step.coat_count) : step.usage_basis ? 1 : null;
+  return usage && coats && area > 0 ? { value: usage.value * coats * area, measure: usage.measure } : null;
+};
+
+/**
+ * 必要量に合う買い方。必要量が入る一番小さい容量、どれにも入らなければ一番大きい容量を選ぶ。
+ * 同じくらいの容量（±20%）が並ぶときは、仕入の多いほうにする。必要量が分からなければ、仕入の一番多いもの
+ */
+export const pickPriceOption = (options, need) => {
+  const list = need ? options.filter((o) => o.price_unit === need.measure) : [];
+  if (!list.length) return options[0];
+  const bySizeAsc = [...list].sort((a, b) => a.size - b.size);
+  const fit = bySizeAsc.find((o) => o.size >= need.value) ?? bySizeAsc[bySizeAsc.length - 1];
+  return list.find((o) => Math.abs(o.size - fit.size) <= fit.size * 0.2); // options は仕入の多い順
+};
+
+/** 自動で選んだ容量（is_auto_package）を、今の面積・使用量・回数に合わせて選び直す。自分で選んだ容量や手入力の単価は変えない */
+export const autoPackages = (steps, area, optionsByProduct) => {
+  const next = steps.map((step) => {
+    if (!step.is_auto_package) return step;
+    const option = pickPriceOption(optionsByProduct.get(step.product_id) ?? [], requiredAmount(step, area));
+    return !option || option.key === packageKey(step.packages ?? []) ? step : { ...step, ...priceFields(option) };
+  });
+  return next.some((s, i) => s !== steps[i]) ? next : steps;
+};
+
+/** ほかの容量と比べて単価がおかしいか（どの大きい缶よりも割安、または大きい缶なのに 1 缶の値段が小さい缶と同じ以下） */
+export const isOddPrice = (option, options) => {
+  const same = options.filter((o) => o.price_unit === option.price_unit);
+  const larger = same.filter((o) => o.size > option.size * 1.2);
+  return (larger.length > 0 && larger.every((o) => o.unit_price > option.unit_price))
+    || same.some((o) => o.size < option.size * 0.8 && o.unit_price * o.size >= option.unit_price * option.size);
+};
 
 /** 工程が使っている買い方と同じ候補（なければ undefined） */
 export const currentPriceOption = (step, options) => {
@@ -139,16 +176,19 @@ export const groupPriceOptions = (prices) => {
 // 工程
 // ============================================================
 
-/** 製品 → 工程。使用量は先頭（代表）の値、単価は代表の買い方の最新 */
-export const stepFromProduct = (product, options = [], coatCount = 1) => ({
+const baseStep = (product, coatCount) => ({
   process_role_id: product.process_role?.id ?? product.process_role_id ?? null,
   process_role_name: product.process_role?.name ?? null,
   product_id: product.id,
   product_name: product.name,
   coat_count: coatCount,
   ...usageFromRate(product.usageRates?.[0]),
-  ...priceFields(options[0]),
 });
+const withAutoPackage = (step, options, area) => ({
+  ...step, ...priceFields(pickPriceOption(options, requiredAmount(step, area))), is_auto_package: options.length > 0,
+});
+/** 製品 → 工程。使用量は先頭（代表）の値、単価は面積に合う容量の最新 */
+export const stepFromProduct = (product, options = [], coatCount = 1, area = null) => withAutoPackage(baseStep(product, coatCount), options, area);
 
 /** 工程の材料費（円/㎡）。計算できなければ missing に足りないものを返す */
 export const calcStep = (step) => {
@@ -317,18 +357,19 @@ export const laborBudget = (remaining, laborRate, issueDate) => {
 // 塗装仕様
 // ============================================================
 
-/** 登録済みの仕様 → 原価の工程。使用量は仕様に保存した値を優先し、単価は最新 */
-export const stepsFromSystem = (system, productById, optionsByProduct) => (system.steps ?? []).map((s) => {
+/** 登録済みの仕様 → 原価の工程。使用量は仕様に保存した値を優先し、単価は面積に合う容量の最新 */
+export const stepsFromSystem = (system, productById, optionsByProduct, area = null) => (system.steps ?? []).map((s) => {
   const product = productById.get(s.product_id) ?? { ...s.product, id: s.product_id, name: s.product?.name ?? '（削除された製品）' };
-  const step = stepFromProduct(product, optionsByProduct.get(s.product_id), s.coat_count ?? 1);
+  const step = baseStep(product, s.coat_count ?? 1);
+  const priced = (next) => withAutoPackage(next, optionsByProduct.get(s.product_id) ?? [], area);
   const own = { process_role_id: s.process_role_id, process_role_name: s.process_role?.name ?? step.process_role_name };
-  if (s.usage_rate == null) return { ...step, ...own };
+  if (s.usage_rate == null) return priced({ ...step, ...own });
   const same = (product.usageRates ?? []).map(usageFromRate).find((u) =>
     u.usage_rate === Number(s.usage_rate) && u.usage_unit === s.usage_unit && (u.usage_basis === s.usage_basis || !u.usage_basis));
-  return {
+  return priced({
     ...step, ...(same ?? { ...usageFromRate(null), is_manual_usage: true }), ...own,
     usage_rate: Number(s.usage_rate), usage_unit: s.usage_unit, usage_basis: s.usage_basis,
-  };
+  });
 });
 
 /** 原価の工程 → 仕様に保存する構成行（単価は入れない） */
@@ -365,7 +406,7 @@ export const refreshPrices = (items, uids, optionsByProduct) => {
         && option.packages.every((p, i) => p.price === step.packages[i].price && p.price_date === step.packages[i].price_date));
       if (isSame) return step;
       changed += 1;
-      return withPriceOption(step, option);
+      return { ...step, ...priceFields(option) };
     });
     if (!changed) return row;
     const updated = { ...row, cost: { ...row.cost, steps } };
