@@ -606,7 +606,7 @@ DB の変更はない（今ある付与・修正・残日数・承認済みの�
   - 選んで消す（T8）: `supabase/migrations/20261221010000_leave_feed_delete.sql` の `delete_paid_leave_events(bigint[])`（SECURITY DEFINER。`is_system_admin()` でなければ断る）。画面は、まとめた 1 件の出来事をすべて消す。
   - 行を押すと、有給タブの「申請」を「すべての状態」で開く（決まった申請も見えるように。`PaidLeaveTab` の `openRequests`。受け取ったら戻すので、次に開くときはいつもどおり「一覧」から、「申請」は「承認待ち」から）。
 
-## 16. 管理者はすべての有給を決められる（2026-12-26。ブランチ `feat/leave-admin-approve` に実装。DB は本番に未適用）
+## 16. 管理者はすべての有給を決められる（2026-12-26。ブランチ `feat/leave-admin-approve` に実装。DB は 2026-12-26 に本番に適用済み）
 
 | # | 決めたこと |
 |---|---|
