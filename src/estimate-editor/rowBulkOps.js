@@ -6,6 +6,7 @@
 
 import { ITEM_TYPE } from '../utils/constants';
 import { computeAutoAmount } from './estimateCalc';
+import { canHaveCost, isCostEmpty } from './estimateCost';
 
 /** 行のドラッグ移動で使う DataTransfer の種類（紙面・左ナビが自分のドラッグか見分ける） */
 export const ROW_DRAG_TYPE = 'application/x-estimate-rows';
@@ -208,9 +209,12 @@ const escapeHtml = (s) => s
  * @param source    { estimateId, instanceKey }  貼り付け先が同じ見積か判定するため
  */
 export const buildRowsClipboard = (rows, source) => {
+  const costs = rows.map(r => (canHaveCost(r) && !isCostEmpty(r.cost) ? r.cost : null));
   const payload = {
     app: ROWS_CLIPBOARD_APP,
     v: ROWS_CLIPBOARD_VERSION,
+    copyId: `copy_${Date.now()}_${Math.random().toString(36).slice(2)}`,
+    costRows: costs.filter(Boolean).length,
     estimateId: source.estimateId ?? null,
     instanceKey: source.instanceKey,
     rows: rows.map(r => {
@@ -230,8 +234,14 @@ export const buildRowsClipboard = (rows, source) => {
   const html = `<table data-estimate-rows="${json}">${
     lines.map(cells => `<tr>${cells.map(c => `<td>${escapeHtml(c)}</td>`).join('')}</tr>`).join('')
   }</table>`;
-  return { payload, text, html };
+  // 材料原価（仕入単価を含む）はクリップボードに入れない。メールや Excel に貼ると社外に出るため、このタブのメモリにだけ持つ
+  return { payload, text, html, costs };
 };
+
+/** 貼り付ける行に、このタブで直前にコピーしたときの材料原価を付ける。別のタブからのコピーには付かない */
+export const attachCopiedCosts = (payload, lastCopy) =>
+  (!payload.copyId || lastCopy?.payload.copyId !== payload.copyId ? payload.rows
+    : payload.rows.map((r, i) => (lastCopy.costs?.[i] ? { ...r, cost: lastCopy.costs[i] } : r)));
 
 const validPayload = (p) =>
   p && p.app === ROWS_CLIPBOARD_APP && p.v === ROWS_CLIPBOARD_VERSION && Array.isArray(p.rows) && p.rows.length > 0;

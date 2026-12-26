@@ -58,6 +58,15 @@ describe('atomic estimate save transport', () => {
     expect(payload.payloadItems[0]).toMatchObject({ sheet_index: 0, linked_item_index: 1 });
     expect(payload.payloadItems[2]).toMatchObject({ sheet_index: 1, name: '', amount: null });
   });
+
+  it('材料原価は、入れていない行にも null で必ず付ける（無いと DB が古い画面とみなして止める）', () => {
+    const cost = { steps: [], other_costs: [], is_no_cost: true };
+    const { payloadItems } = buildSaveItemsPayload([{ id: 'top' }], [
+      { sheet_id: 'top', item_type: 'category', name: 'A' }, { sheet_id: 'top', item_type: 'item', name: '洗浄', cost }, { sheet_id: 'top', item_type: 'item', name: '壁' },
+    ]);
+    expect(payloadItems.map((item) => 'cost' in item)).toEqual([true, true, true]);
+    expect(payloadItems.map((item) => item.cost?.is_no_cost ?? null)).toEqual([null, true, null]);
+  });
 });
 
 describe('approval database evidence', () => {

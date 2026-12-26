@@ -78,6 +78,7 @@ import {
   moveRows,
   moveRowsTo,
   buildRowsClipboard,
+  attachCopiedCosts,
   parseRowsClipboard,
   rowsFromTsv,
   pasteRowsInto,
@@ -88,6 +89,8 @@ import { computeEstimateCalc, wouldCreateCycle, computeAutoAmount, encodeSheetIt
 import { resolveRange, rangeCellKeys, clearRange, pasteIntoRange, rangeToTsv, stepRangeRow, writableColsOf } from './cellRangeOps';
 import { adjustPrices, countAdjustableRows } from './priceAdjustOps';
 import { buildLinkSymbolLabeler } from './sheetRowLayout';
+import { refreshPrices } from './estimateCost';
+import CostPanel from './CostPanel';
 import { errorReason } from '../utils/errorMessage';
 
 // 今日の日付を YYMMDD 形式で返す
@@ -888,6 +891,7 @@ const EstimateEditor = ({ estimateId: documentId, onBack, onSaved, onStatusChang
             unit_price: row.unit_price ?? '',
             amount: row.amount ?? '',
             note: row.note || '',
+            cost: row.cost, // 材料原価も写す（単価は入れた時点のまま。古ければ右パネルに印が出る）
           });
         });
       });
@@ -1373,7 +1377,7 @@ const EstimateEditor = ({ estimateId: documentId, onBack, onSaved, onStatusChang
   const pasteRows = useCallback((sheetId, anchorUid, clipboard, allowTsv) => {
     if (!canEditNow()) return false;
     const payload = parseRowsClipboard(clipboard, lastRowsCopy);
-    const dataRows = payload ? payload.rows : (allowTsv ? rowsFromTsv(clipboard.text) : []);
+    const dataRows = payload ? attachCopiedCosts(payload, lastRowsCopy) : (allowTsv ? rowsFromTsv(clipboard.text) : []);
     if (dataRows.length === 0) return false;
     const sameEstimate = !!payload && (
       payload.instanceKey === instanceKeyRef.current ||
@@ -1392,7 +1396,8 @@ const EstimateEditor = ({ estimateId: documentId, onBack, onSaved, onStatusChang
     });
     if (!entry) return false;
     setRowSelection({ sheetId, uids: newUids, anchor: newUids[0] });
-    notifyWithUndo(entry, `${newUids.length}行を貼り付けました`);
+    const lostCosts = payload?.costRows > 0 && !dataRows.some(r => r.cost);
+    notifyWithUndo(entry, `${newUids.length}行を貼り付けました${lostCosts ? '（材料原価は、別のタブや画面を開き直した後には写せません）' : ''}`);
     return true;
   }, [editItems, estimateId, notifyWithUndo]);
 
@@ -1804,6 +1809,25 @@ const EstimateEditor = ({ estimateId: documentId, onBack, onSaved, onStatusChang
   // ロックされたら閉じる
   useEffect(() => { if (inputsLocked) setPriceAdjust(null); }, [inputsLocked]);
 
+  // ============================================================
+  // 材料原価（社内用。docs/specs/estimate-material-cost.md）。行の cost に持つので、元に戻す・複製・保存は明細と一緒に動く
+  // ============================================================
+  const applyCost = useCallback((uid, cost) => {
+    if (!canEditNow()) return;
+    editItems('材料原価の入力', { focus: { uid, col: 'name' } }, (prev) => prev.map(it => (it._uid === uid ? { ...it, cost } : it)));
+  }, [editItems]);
+
+  const applyLatestPrices = useCallback((uids, optionsByProduct) => {
+    if (!canEditNow()) return;
+    let changedSteps = 0;
+    const entry = editItems('最新の単価に更新', {}, (prev) => {
+      const res = refreshPrices(prev, uids, optionsByProduct);
+      changedSteps = res.changedSteps;
+      return res.items;
+    });
+    notifyWithUndo(entry, `${changedSteps}件の単価を最新にしました`);
+  }, [editItems, notifyWithUndo]);
+
   // SheetPaper へ渡す選択情報（選択中のシートにだけ渡す）
   const selectionPropsFor = (sheetId) => {
     const active = selSheetId === sheetId && selectedUidSet.size > 0;
@@ -1872,7 +1896,7 @@ const EstimateEditor = ({ estimateId: documentId, onBack, onSaved, onStatusChang
     const buildSheetItems = (sheet) => encodeSheetItemsForOutput(itemsBySheet.get(sheet.id) || [], {
       showSubtotals: header.show_subtotals,
       subtotalExtraFields: (sortOrder) => ({ sort_order: sortOrder }),
-    });
+    }).map(({ cost: _cost, ...item }) => item); // 材料原価（社内用）は PDF に渡さない
 
     const pdfSheets = sheets.map((sheet) => ({
       id: sheet.id,
@@ -2386,6 +2410,17 @@ const EstimateEditor = ({ estimateId: documentId, onBack, onSaved, onStatusChang
             onRedo={handleRedo}
             undoLabel={history.undoLabel}
             redoLabel={history.redoLabel}
+            costPanel={
+              <CostPanel
+                sheets={sheets}
+                rows={resolvedItems}
+                selectedUid={selectedRows[0]?._uid ?? null}
+                issueDate={header.issue_date}
+                disabled={inputsLocked}
+                onApply={applyCost}
+                onRefresh={applyLatestPrices}
+              />
+            }
           />
         </div>
       </div>

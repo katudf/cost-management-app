@@ -14,8 +14,10 @@ import {
     saveCoatingSystemSteps,
 } from '../../../features/paint/supabasePaint';
 import { formatUsageRate } from '../../../utils/paintUsageUtils';
+import { buildCoatingSystemSave, coatingStepError, emptyCoatingStep, toCoatingSystemForm } from '../../../utils/coatingSystemForm';
+import { PAINT_USAGE_BASIS_LIST, PAINT_USAGE_UNIT_LIST } from '../../../utils/constants';
 
-const emptyForm = { id: null, name: '', target_use: '', description: '' };
+const emptyForm = { id: null, name: '', target_use: '', description: '', primary_product_id: null };
 
 const CoatingSystemsPanel = ({ masters }) => {
     const { showToast } = useToast();
@@ -35,7 +37,7 @@ const CoatingSystemsPanel = ({ masters }) => {
     // 作成/編集モーダル
     const [isModalOpen, setIsModalOpen] = useState(false);
     const [form, setForm] = useState(emptyForm);
-    const [formSteps, setFormSteps] = useState([]); // [{process_role_id, product_id}]
+    const [formSteps, setFormSteps] = useState([]); // emptyCoatingStep() の形
     const [confirmDeleteId, setConfirmDeleteId] = useState(null);
 
     // 「用途系統」「樹脂種別」軸（名前で特定）
@@ -92,29 +94,21 @@ const CoatingSystemsPanel = ({ masters }) => {
     };
 
     const openEdit = (system) => {
-        setForm({
-            id: system.id,
-            name: system.name ?? '',
-            target_use: system.target_use ?? '',
-            description: system.description ?? '',
-        });
-        setFormSteps(
-            (system.steps || []).map((s) => ({
-                process_role_id: String(s.process_role_id),
-                product_id: String(s.product_id),
-            }))
-        );
+        const { form: systemForm, steps } = toCoatingSystemForm(system);
+        setForm(systemForm);
+        setFormSteps(steps);
         setIsModalOpen(true);
     };
 
-    const addStep = () => setFormSteps((prev) => [...prev, { process_role_id: '', product_id: '' }]);
+    const addStep = () => setFormSteps((prev) => [...prev, emptyCoatingStep()]);
 
     const updateStep = (index, field, value) => {
         setFormSteps((prev) =>
             prev.map((s, i) => {
                 if (i !== index) return s;
-                // 工程区分を変えたら製品選択をリセット
-                if (field === 'process_role_id') return { process_role_id: value, product_id: '' };
+                // 工程区分を変えたら製品選択をリセット。使用量は製品ごとの値なので、製品が変わったら消す
+                if (field === 'process_role_id') return { ...s, process_role_id: value, product_id: '', usage_rate: '', usage_basis: '' };
+                if (field === 'product_id') return { ...s, product_id: value, usage_rate: '', usage_basis: '' };
                 return { ...s, [field]: value };
             })
         );
@@ -154,17 +148,14 @@ const CoatingSystemsPanel = ({ masters }) => {
             showToast('構成行を1行以上追加してください', 'error');
             return;
         }
-        if (formSteps.some((s) => !s.process_role_id || !s.product_id)) {
-            showToast('すべての構成行で工程区分と製品を選択してください', 'error');
+        const stepError = coatingStepError(formSteps);
+        if (stepError) {
+            showToast(stepError, 'error');
             return;
         }
         setIsSaving(true);
         try {
-            const payload = {
-                name: form.name.trim(),
-                target_use: form.target_use.trim() || null,
-                description: form.description.trim() || null,
-            };
+            const { system: payload, steps } = buildCoatingSystemSave(form, formSteps);
             let systemId = form.id;
             if (form.id) {
                 await updateCoatingSystem(form.id, payload);
@@ -172,13 +163,7 @@ const CoatingSystemsPanel = ({ masters }) => {
                 const created = await createCoatingSystem(payload);
                 systemId = created.id;
             }
-            await saveCoatingSystemSteps(
-                systemId,
-                formSteps.map((s) => ({
-                    process_role_id: Number(s.process_role_id),
-                    product_id: Number(s.product_id),
-                }))
-            );
+            await saveCoatingSystemSteps(systemId, steps);
             showToast(form.id ? '塗装仕様を更新しました' : '塗装仕様を登録しました', 'success');
             setIsModalOpen(false);
             loadData();
@@ -209,6 +194,8 @@ const CoatingSystemsPanel = ({ masters }) => {
 
     const selectClass = 'w-full px-3 py-2 rounded-lg border border-slate-200 bg-white text-sm font-bold text-slate-700 outline-none focus:border-blue-400 transition';
     const inputClass = 'w-full px-3 py-2.5 rounded-lg border-2 border-slate-200 font-bold text-slate-700 text-sm outline-none focus:border-blue-500 transition';
+    const smallInputClass = 'w-20 px-2 py-1.5 rounded-lg border border-slate-200 bg-white font-bold text-slate-700 outline-none focus:border-blue-400';
+    const smallSelectClass = 'px-2 py-1.5 rounded-lg border border-slate-200 bg-white font-bold text-slate-700 outline-none focus:border-blue-400';
     const labelClass = 'block text-xs font-bold text-slate-500 mb-1';
 
     return (
@@ -315,7 +302,8 @@ const CoatingSystemsPanel = ({ masters }) => {
                                                         <th className="pb-2 pr-3 font-bold whitespace-nowrap">工程区分</th>
                                                         <th className="pb-2 pr-3 font-bold whitespace-nowrap">メーカー</th>
                                                         <th className="pb-2 pr-3 font-bold">製品名</th>
-                                                        <th className="pb-2 pr-3 font-bold whitespace-nowrap text-right">標準使用量</th>
+                                                        <th className="pb-2 pr-3 font-bold whitespace-nowrap text-right">回数</th>
+                                                        <th className="pb-2 pr-3 font-bold whitespace-nowrap text-right">使用量</th>
                                                         <th className="pb-2 font-bold whitespace-nowrap">希釈率</th>
                                                     </tr>
                                                 </thead>
@@ -331,8 +319,9 @@ const CoatingSystemsPanel = ({ masters }) => {
                                                                 {step.product?.name || '-'}
                                                                 {step.product?.product_code && <span className="block text-[10px] text-slate-400 font-mono">{step.product.product_code}</span>}
                                                             </td>
+                                                            <td className="py-2 pr-3 text-right whitespace-nowrap">{step.coat_count}回</td>
                                                             <td className="py-2 pr-3 text-right whitespace-nowrap">
-                                                                {step.product?.usageRates.length > 0 ? formatUsageRate(step.product.usageRates[0]) : '-'}
+                                                                {step.usage_rate != null ? `${Number(step.usage_rate)} ${step.usage_unit}（${step.usage_basis}）` : step.product?.usageRates.length > 0 ? formatUsageRate(step.product.usageRates[0]) : '-'}
                                                             </td>
                                                             <td className="py-2 whitespace-nowrap">{step.product?.dilution_rate || '-'}</td>
                                                         </tr>
@@ -406,7 +395,8 @@ const CoatingSystemsPanel = ({ masters }) => {
                                     {formSteps.map((step, index) => {
                                         const candidates = productsForRole(step.process_role_id);
                                         return (
-                                            <div key={index} className="flex items-center gap-2 bg-slate-50 border border-slate-200 rounded-lg p-2">
+                                            <div key={index} className="bg-slate-50 border border-slate-200 rounded-lg p-2 space-y-2">
+                                                <div className="flex items-center gap-2">
                                                 <span className="text-xs font-bold text-slate-400 w-5 text-center shrink-0">{index + 1}</span>
                                                 <select
                                                     value={step.process_role_id}
@@ -441,6 +431,27 @@ const CoatingSystemsPanel = ({ masters }) => {
                                                     <button onClick={() => removeStep(index)} className="p-1.5 rounded text-red-400 hover:text-red-600 hover:bg-red-50 transition" aria-label="行を削除" title="行を削除">
                                                         <Trash2 size={14} />
                                                     </button>
+                                                </div>
+                                                </div>
+                                                <div className="flex flex-wrap items-center gap-2 pl-7 text-xs font-bold text-slate-500">
+                                                    <label className="flex items-center gap-1">塗り回数
+                                                        <input type="number" min="1" step="1" value={step.coat_count} onChange={(e) => updateStep(index, 'coat_count', e.target.value)} className={smallInputClass} aria-label={`${index + 1}行目の塗り回数`} />
+                                                    </label>
+                                                    <label className="flex items-center gap-1">使用量
+                                                        <input type="number" min="0" step="any" value={step.usage_rate} placeholder="標準" onChange={(e) => updateStep(index, 'usage_rate', e.target.value)} className={smallInputClass} aria-label={`${index + 1}行目の使用量`} />
+                                                    </label>
+                                                    {step.usage_rate !== '' && (
+                                                        <>
+                                                            <select value={step.usage_unit} onChange={(e) => updateStep(index, 'usage_unit', e.target.value)} className={smallSelectClass} aria-label={`${index + 1}行目の使用量の単位`}>
+                                                                {PAINT_USAGE_UNIT_LIST.map((u) => <option key={u} value={u}>{u}</option>)}
+                                                            </select>
+                                                            <select value={step.usage_basis} onChange={(e) => updateStep(index, 'usage_basis', e.target.value)} className={smallSelectClass} aria-label={`${index + 1}行目の使用量の数え方`}>
+                                                                <option value="">1回あたり？合計？</option>
+                                                                {PAINT_USAGE_BASIS_LIST.map((b) => <option key={b} value={b}>{b}</option>)}
+                                                            </select>
+                                                        </>
+                                                    )}
+                                                    <span className="font-normal">空なら製品の標準使用量</span>
                                                 </div>
                                             </div>
                                         );

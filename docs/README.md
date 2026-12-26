@@ -35,6 +35,7 @@
 | [`paint-from-ledger.md`](specs/paint-from-ledger.md) | 仕入先台帳からの塗料の抽出・塗料データベースへの登録・仕入単価の表示 設計（2026-12-23。本番の DB に適用済み） |
 | [`client-errors.md`](specs/client-errors.md) | 画面で起きたエラーの記録と、エラーの日本語の理由（2026-12-26。本番の DB に適用済み） |
 | [`paint-usage-rates.md`](specs/paint-usage-rates.md) | 塗料の標準使用量を範囲と条件つきで登録・表示する 設計（2026-12-24。本番の DB に適用済み） |
+| [`estimate-material-cost.md`](specs/estimate-material-cost.md) | 見積の明細に塗装仕様を結び付け、材料原価と「かけられる人工」を社内だけに出す 設計（2026-12-26。本番に適用済み） |
 | [`login-monitoring.md`](specs/login-monitoring.md) | 不正アクセスの検知（成功したログインの記録・初めての端末／国外 IP の通知・休眠アカウントの一覧・全端末からログアウト）設計（2026-12-21。設計のみ・未実装） |
 | [`RELEASES.md`](specs/RELEASES.md) | **本番反映の台帳**（各機能の本番適用状況の正本） |
 | [`database.md`](specs/database.md) | テーブル定義（DDL）。最終的な正は `supabase/migrations/` |

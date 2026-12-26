@@ -8,6 +8,7 @@ import { DEFAULT_HOURLY_WAGE, fetchHourlyWage } from './hooks/useSystemSettings'
 import { floorYen } from './utils/yenRounding';
 import { calcFixedFees, hasActiveFixedFees } from './utils/fixedFees';
 import { subtotalFromTotal } from './utils/grossProfit';
+import { costFromDb, toCostPayload } from './estimate-editor/estimateCost';
 import { toDateStr } from './utils/dateUtils';  // ローカル日付（toISOString は UTC で朝 9 時前に前日になる）
 
 // ============================================================
@@ -39,7 +40,7 @@ export const fetchEstimateById = async (id) => {
       customer:Customers(id, name),
       staff:office_staff!staff_id(id, name),
       sheets:estimate_sheets(*),
-      items:estimate_items(*)
+      items:estimate_items(*, cost:estimate_item_costs(*))
     `)
     .eq('id', id)
     .is('deleted_at', null)
@@ -66,7 +67,8 @@ export const fetchEstimateById = async (id) => {
     const topSheetId = data.sheets[0].id;
     data.items = (data.items || [])
       .sort((a, b) => a.sort_order - b.sort_order)
-      .map((item) => (item.sheet_id == null ? { ...item, sheet_id: topSheetId } : item));
+      // cost は社内用の材料原価（estimateCost.js）。無い行は undefined
+      .map((item) => ({ ...item, cost: costFromDb(item.cost), sheet_id: item.sheet_id ?? topSheetId }));
   }
   return data;
 };
@@ -392,6 +394,8 @@ export const buildSaveItemsPayload = (sheets, items) => {
       unit_price: toNumberOrNull(item.unit_price),
       amount: toNumberOrNull(item.amount),
       note: item.note ?? null,
+      // 材料原価。キーが無いと、DB は原価を知らない古い画面からの保存とみなす
+      cost: toCostPayload(item),
     };
   });
 

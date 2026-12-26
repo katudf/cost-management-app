@@ -195,6 +195,7 @@ Supabase (PostgreSQL)
 │
 ├── estimates              # 見積書ヘッダー（deleted_at によるソフト削除）
 ├── estimate_items         # 見積書明細
+├── estimate_item_costs    # 明細ごとの材料原価（社内用。管理者・事務だけが読める。docs/specs/estimate-material-cost.md）
 │
 ├── SupplierLedgerEntries  # 仕入先台帳（仕入・支払の行。工事CD＝Projects.project_code の現場にトリガーで紐付く）
 ├── paint_products         # 塗料製品。paint_product_packages（容量）→ paint_item_aliases（台帳の品名の辞書）で SupplierLedgerEntries と結び付く。標準使用量は paint_product_usage_rates（条件ごとに 1 行。docs/specs/paint-usage-rates.md）

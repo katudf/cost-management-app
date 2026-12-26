@@ -418,7 +418,8 @@ export const deleteCoatingSystem = async (id) => {
 /**
  * 構成行の全置換保存
  * @param {number} systemId
- * @param {Array<{process_role_id: number, product_id: number, coat_count?: number}>} steps 工程順の配列（step_order はここで振り直す）
+ * @param {Array<{process_role_id: number, product_id: number, coat_count?: number, usage_rate?: number|null, usage_unit?: string|null,
+ *   usage_basis?: string|null}>} steps 工程順の配列（step_order はここで振り直す）。使用量が NULL なら製品の標準使用量を使う
  */
 export const saveCoatingSystemSteps = async (systemId, steps) => {
   const { error: delError } = await supabase
@@ -434,8 +435,23 @@ export const saveCoatingSystemSteps = async (systemId, steps) => {
       process_role_id: s.process_role_id,
       product_id: s.product_id,
       coat_count: s.coat_count ?? 1,
+      usage_rate: s.usage_rate ?? null,
+      usage_unit: s.usage_rate == null ? null : s.usage_unit,
+      usage_basis: s.usage_rate == null ? null : (s.usage_basis ?? null),
     }));
     const { error: insError } = await supabase.from('coating_system_steps').insert(rows);
     if (insError) throw insError;
   }
+};
+
+/** 塗装仕様を構成行ごと登録する。構成行の保存に失敗したら、工程のない仕様を残さない */
+export const createCoatingSystemWithSteps = async (system, steps) => {
+  const created = await createCoatingSystem(system);
+  try {
+    await saveCoatingSystemSteps(created.id, steps);
+  } catch (error) {
+    await deleteCoatingSystem(created.id).catch((e) => console.error('途中まで登録した塗装仕様を消せませんでした:', e));
+    throw error;
+  }
+  return created;
 };
