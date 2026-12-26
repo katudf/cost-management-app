@@ -7,6 +7,7 @@ import { WORKER_TYPE, EMPLOYMENT_TYPE_LABEL } from '../../utils/constants';
 import WorkerDetailsModal from '../WorkerDetailsModal';
 import { loadChunk } from '../../utils/chunkLoad';
 import { openPdfPreviewWindow, showPdfPreviewError } from '../../utils/pdfPreviewWindow';
+import { errorReason } from '../../utils/errorMessage';
 
 const WorkersTab = ({
     isLoading,
@@ -52,11 +53,12 @@ const WorkersTab = ({
                 const { downloadWorkerCertificationsPDF } = await loadChunk(() => import('../../WorkerCertificationsPDF'));
                 await downloadWorkerCertificationsPDF(filteredWorkers, undefined, previewWindow);
             } catch (err) {
-                showPdfPreviewError(previewWindow, err?.message || '');
+                showPdfPreviewError(previewWindow, errorReason(err));
                 throw err;
             }
         } catch (e) {
-            showToast?.(e?.message || '保有資格一覧のPDF出力に失敗しました。', 'error');
+            console.error('保有資格一覧のPDF出力に失敗しました:', e);
+            showToast?.(errorReason(e, '保有資格一覧のPDF出力に失敗しました。'), 'error');
         } finally {
             setIsExporting(false);
         }

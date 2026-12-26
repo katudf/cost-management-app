@@ -4,6 +4,7 @@ import { useToast } from '../../Toast';
 import Modal from '../../Modal';
 import { STAFF_ROLE } from '../../../utils/constants';
 import { isValidLoginId, normalizeLoginId, LOGIN_PASSWORD_MIN_LENGTH } from '../../../utils/loginId';
+import { errorReason } from '../../../utils/errorMessage';
 
 /**
  * 担当者のログイン操作ダイアログ（docs/specs/login-id.md §4.2）。
@@ -75,7 +76,7 @@ const StaffLoginDialog = ({ mode, staff, onClose, onSubmit, initialLoginId = '' 
             });
         } catch (error) {
             console.error('ログイン操作エラー:', error);
-            showToast(error.message || '処理に失敗しました', 'error');
+            showToast(errorReason(error, '処理に失敗しました'), 'error');
             setIsSubmitting(false);
         }
     };

@@ -11,6 +11,7 @@ import {
     buildSaveItemsPayload, saveEstimateItemsV2, syncEstimateToProject, copyEstimateItemsToProjectTasks,
     calcTopSheetTotals,
 } from '../supabaseEstimates';
+import { errorReason } from '../utils/errorMessage';
 
 export function useProjects({ projects, setProjects, activeProjectId, setActiveProjectId, showToast, workers, setActiveTab }) {
     const { confirm, prompt } = useConfirm();
@@ -55,7 +56,7 @@ export function useProjects({ projects, setProjects, activeProjectId, setActiveP
             showToast(label + 'に失敗しました: この工事コードはほかの現場で使われています。', 'error');
             return false;
         }
-        showToast(label + 'に失敗しました: ' + error.message, 'error');
+        showToast(label + 'に失敗しました: ' + errorReason(error), 'error');
         return false;
     }, [showToast]);
 
@@ -68,7 +69,7 @@ export function useProjects({ projects, setProjects, activeProjectId, setActiveP
         const tempName = `__NEW_PROJECT__${Date.now()}`;
         const { data, error } = await supabase.from('Projects').insert([{ name: tempName, order: nextOrder, status: PROJECT_STATUS.ESTIMATE, show_on_home: true }]).select();
         if (error) {
-            console.error(error); showToast('現場の作成に失敗しました: ' + error.message, 'error');
+            console.error(error); showToast('現場の作成に失敗しました: ' + errorReason(error), 'error');
             return;
         }
         const newProj = data[0];
@@ -112,7 +113,7 @@ export function useProjects({ projects, setProjects, activeProjectId, setActiveP
                 showToast('取り込みに失敗し、一部のデータを元に戻せませんでした（' + rollbackErrors.join(' / ') + '）。管理者に確認してください', 'error');
                 return null;
             }
-            showToast('取り込みに失敗しました: ' + (e.message || e), 'error');
+            showToast('取り込みに失敗しました: ' + errorReason(e), 'error');
             return null;
         }
     };
@@ -133,7 +134,7 @@ export function useProjects({ projects, setProjects, activeProjectId, setActiveP
             impact = data || {};
         } catch (e) {
             console.error(e);
-            showToast('削除するデータの件数を確認できませんでした: ' + (e.message || e), 'error');
+            showToast('削除するデータの件数を確認できませんでした: ' + errorReason(e), 'error');
             return;
         }
 
@@ -156,7 +157,7 @@ export function useProjects({ projects, setProjects, activeProjectId, setActiveP
         const { error } = await supabase.rpc('delete_project', { p_project_id: id });
         if (error) {
             console.error(error);
-            showToast("削除に失敗しました: " + error.message, 'error');
+            showToast("削除に失敗しました: " + errorReason(error), 'error');
             return;
         }
 
@@ -182,7 +183,8 @@ export function useProjects({ projects, setProjects, activeProjectId, setActiveP
             if (error.code === '23505') {
                 showToast('既に同名の現場が存在します。別の名前で登録して下さい。', 'error');
             } else {
-                showToast('現場名の更新に失敗しました: ' + error.message, 'error');
+                console.error('現場名の更新に失敗しました:', error);
+                showToast('現場名の更新に失敗しました: ' + errorReason(error), 'error');
             }
         }
     };
@@ -320,7 +322,7 @@ export function useProjects({ projects, setProjects, activeProjectId, setActiveP
             console.error('プロジェクトの並び替え・移動の保存に失敗しました:', error);
             // 呼び出し側がエラーのトーストを 1 つだけ出す。画面を DB の状態に戻せなかったときは、その旨も同じ文に入れる
             if (!synced) {
-                throw new Error(`${error.message}（いま画面に出ている並びは保存されていません。画面を再読み込みしてください）`);
+                throw new Error(`${errorReason(error)}（いま画面に出ている並びは保存されていません。画面を再読み込みしてください）`);
             }
             throw error;
         }
@@ -398,7 +400,7 @@ export function useProjects({ projects, setProjects, activeProjectId, setActiveP
             console.error('仕様項目の並び替えに失敗しました:', error);
             // 画面の並びを元に戻す
             updateLayer(() => ({ masterData: previousMasterData }));
-            showToast('並び替えの保存に失敗しました: ' + error.message, 'error');
+            showToast('並び替えの保存に失敗しました: ' + errorReason(error), 'error');
         }
     };
 
@@ -530,7 +532,7 @@ export function useProjects({ projects, setProjects, activeProjectId, setActiveP
         const { data, error } = await supabase.from('SubcontractorRecords').insert([newDbRecord]).select();
         if (error) {
             console.error(error);
-            showToast('協力業者の追加に失敗しました: ' + error.message, 'error');
+            showToast('協力業者の追加に失敗しました: ' + errorReason(error), 'error');
             return null;
         }
 

@@ -5,6 +5,7 @@ import { PASSWORD_CHANGE_KIND, getSessionKind } from '../utils/constants';
 import { clearMasterCache } from '../utils/offlineCache';
 import { loginInputToEmail } from '../utils/loginId';
 import { readJson, writeJson, removeStorage, migrateLegacyWorkerKeys } from '../utils/safeStorage';
+import { errorReason } from '../utils/errorMessage';
 
 const AuthContext = createContext(null);
 
@@ -220,7 +221,8 @@ export const AuthProvider = ({ children }) => {
             password: currentPassword,
         });
         if (verifyError) {
-            throw new Error(verifyError.code === 'invalid_credentials' ? '現在のパスワードが違います' : verifyError.message);
+            if (verifyError.code === 'invalid_credentials') throw new Error('現在のパスワードが違います');
+            throw new Error(errorReason(verifyError), { cause: verifyError });
         }
 
         const { error } = await supabase.auth.updateUser({ password: newPassword, current_password: currentPassword });
@@ -231,7 +233,8 @@ export const AuthProvider = ({ children }) => {
                 same_password: '新しいパスワードが現在のパスワードと同じです',
                 weak_password: '新しいパスワードが短すぎるか、弱すぎます',
             };
-            throw new Error(messages[error.code] || error.message);
+            if (messages[error.code]) throw new Error(messages[error.code]);
+            throw new Error(errorReason(error), { cause: error });
         }
         // 記録に失敗してもパスワード変更自体は成功しているので throw しない（updatePassword と同じ扱い）
         try {

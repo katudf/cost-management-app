@@ -6,6 +6,7 @@ import { todayInJapan } from '../../utils/resignation';
 import { formatLeaveRange } from '../../utils/leaveScreenUtils';
 import { openPdfPreviewWindow, showPdfPreviewError } from '../../utils/pdfPreviewWindow';
 import { exportLeaveForms } from './leaveFormExport';
+import { errorReason } from '../../utils/errorMessage';
 
 /**
  * 申請書を 1 枚出す前の小さな画面（docs/specs/paid-leave.md §13 R7）。
@@ -31,8 +32,8 @@ export default function LeaveFormDialog({ unit, onClose }) {
             onClose();
         } catch (error) {
             console.error('申請書の出力エラー:', error);
-            showPdfPreviewError(previewWindow, error?.message || '');
-            showToast(error?.message || '申請書を出せませんでした', 'error');
+            showPdfPreviewError(previewWindow, errorReason(error));
+            showToast(errorReason(error, '申請書を出せませんでした'), 'error');
         } finally {
             setBusy(false);
         }

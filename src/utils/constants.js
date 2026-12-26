@@ -203,6 +203,19 @@ export const PASSWORD_CHANGE_KIND_LABEL = {
     [PASSWORD_CHANGE_KIND.ADMIN_RESET]: '管理者リセット',
 };
 
+// === 画面で起きたエラーの記録の種別（DB の client_errors.kind と揃える） ===
+export const CLIENT_ERROR_KIND = {
+    CRASH: 'crash',         // 画面が「予期しないエラー」になった
+    UNHANDLED: 'unhandled', // どこでも受け止めていないエラー
+    HANDLED: 'handled',     // 受け止めて、通知などを出したエラー
+};
+export const CLIENT_ERROR_KIND_LABEL = {
+    [CLIENT_ERROR_KIND.CRASH]: '画面が止まった',
+    [CLIENT_ERROR_KIND.UNHANDLED]: '想定外',
+    [CLIENT_ERROR_KIND.HANDLED]: '操作の失敗',
+};
+export const CLIENT_ERROR_SCREEN_LABEL = { admin: '管理', worker: '作業員', inventory: '在庫', schedule: '工程表' };
+
 // === 見積アイテム種別 ===
 export const ITEM_TYPE = {
     CATEGORY: 'category',

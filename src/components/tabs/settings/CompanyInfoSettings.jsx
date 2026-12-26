@@ -5,6 +5,7 @@ import { useToast } from '../../../components/Toast';
 import { getStampSignedUrl, uploadStamp } from '../../../utils/stampStorage';
 import { useCompanyInfoSettings } from '../../../hooks/useSystemSettings';
 import { useUnsavedGuard } from '../../../hooks/useUnsavedGuard';
+import { errorReason } from '../../../utils/errorMessage';
 
 const CompanyInfoSettings = ({ isLoading, setIsLoading }) => {
     const { showToast } = useToast();
@@ -40,7 +41,7 @@ const CompanyInfoSettings = ({ isLoading, setIsLoading }) => {
             showToast('自社情報を保存しました', 'success');
         } catch (e) {
             console.error('自社情報保存エラー:', e);
-            showToast('保存に失敗しました: ' + e.message, 'error');
+            showToast('保存に失敗しました: ' + errorReason(e), 'error');
         }
     };
 

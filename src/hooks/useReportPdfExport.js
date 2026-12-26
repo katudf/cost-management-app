@@ -4,6 +4,7 @@ import { useToast } from '../components/Toast';
 import { generateMultipleWorkersReportPDF } from '../utils/pdfExportUtils';
 import { fetchCompanyHolidays } from './useCompanyHolidays';
 import { buildWeekDays, buildWeekPrefix, fetchWorkerReportData, getBreakSettingsWarning } from './useWeeklyReportData';
+import { errorReason } from '../utils/errorMessage';
 
 /**
  * 作業員画面: 日報（選択中の日付を含む月〜日の週）の印刷用の表示と PDF 保存。
@@ -43,7 +44,7 @@ export function useReportPdfExport({ worker, selectedDate, projects, canReadBrea
             if (breakWarning) showToast(breakWarning, 'warning');
         } catch (e) {
             console.error(e);
-            showToast(e?.message || 'PDF出力中にエラーが発生しました。', 'error');
+            showToast(errorReason(e, 'PDF出力中にエラーが発生しました。'), 'error');
         } finally {
             setIsExportingPDF(false);
         }
@@ -83,7 +84,7 @@ export function useReportPdfExport({ worker, selectedDate, projects, canReadBrea
             if (breakWarning) showToast(breakWarning, 'warning');
         } catch (e) {
             console.error(e);
-            showToast(e?.message || 'PDF保存中にエラーが発生しました。', 'error');
+            showToast(errorReason(e, 'PDF保存中にエラーが発生しました。'), 'error');
         } finally {
             setIsDownloadingPDF(false);
         }

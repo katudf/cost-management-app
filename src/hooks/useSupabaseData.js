@@ -5,6 +5,7 @@ import { PROJECT_STATUS } from '../utils/constants';
 import { getSiteManagerSlots, toSiteManagerColumns } from '../utils/siteManagers';
 import { fetchHourlyWage, DEFAULT_HOURLY_WAGE } from './useSystemSettings';
 import { fetchDeparturesByProjects } from './useWorkerDepartures';
+import { errorReason } from '../utils/errorMessage';
 
 // マイグレーション（20261112000000）の適用前は契約テーブルが無い（42P01）。その間は契約なし（全記録を常用）として動かす。
 const isMissingTable = (error) => error?.code === '42P01' || error?.code === 'PGRST205';
@@ -237,7 +238,7 @@ export function useSupabaseData(showToast) {
             }
         } catch (error) {
             console.error('データ取得エラー:', error);
-            if (showToast) showToast('データ取得エラー: ' + error.message, 'error');
+            if (showToast) showToast('データ取得エラー: ' + errorReason(error), 'error');
         } finally {
             setIsLoading(false);
         }

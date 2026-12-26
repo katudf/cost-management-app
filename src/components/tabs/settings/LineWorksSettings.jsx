@@ -14,6 +14,7 @@ import {
     saveStaffLineWorksId,
 } from '../../../features/lineworks/lineworksNotify';
 import LineWorksApprovalNotifications from './LineWorksApprovalNotifications';
+import { errorReason } from '../../../utils/errorMessage';
 
 const LineWorksSettings = () => {
     const { showToast } = useToast();
@@ -54,7 +55,7 @@ const LineWorksSettings = () => {
             if (staffResult.error) {
                 console.error('担当者の LINE WORKS ID の取得エラー:', staffResult.error);
                 setStaffLoadError(true);
-                showToast('担当者の LINE WORKS ID を読み込めませんでした: ' + staffResult.error.message, 'error');
+                showToast('担当者の LINE WORKS ID を読み込めませんでした: ' + errorReason(staffResult.error), 'error');
             } else {
                 setStaffLoadError(false);
                 setStaff(staffResult.rows);
@@ -64,7 +65,7 @@ const LineWorksSettings = () => {
             }
         } catch (e) {
             console.error('LINE WORKS設定の取得エラー:', e);
-            showToast('LINE WORKS設定の取得に失敗しました: ' + e.message, 'error');
+            showToast('LINE WORKS設定の取得に失敗しました: ' + errorReason(e), 'error');
         } finally {
             setLoaded(true);
         }
@@ -80,7 +81,7 @@ const LineWorksSettings = () => {
         } catch (e) {
             console.error('LINE WORKS有効設定の保存エラー:', e);
             setEnabled(!next);
-            showToast('設定の保存に失敗しました: ' + e.message, 'error');
+            showToast('設定の保存に失敗しました: ' + errorReason(e), 'error');
         }
     };
 
@@ -110,7 +111,7 @@ const LineWorksSettings = () => {
             showToast(`${changed.length}件の LINE WORKS ID を保存しました`, 'success');
         } catch (e) {
             console.error('LINE WORKS ID保存エラー:', e);
-            showToast('保存に失敗しました: ' + e.message, 'error');
+            showToast('保存に失敗しました: ' + errorReason(e), 'error');
         } finally {
             setSavingIds(false);
         }
@@ -138,7 +139,7 @@ const LineWorksSettings = () => {
             showToast(`${changed.length}件の担当者の LINE WORKS ID を保存しました`, 'success');
         } catch (e) {
             console.error('担当者の LINE WORKS ID 保存エラー:', e);
-            showToast('保存に失敗しました: ' + e.message, 'error');
+            showToast('保存に失敗しました: ' + errorReason(e), 'error');
         } finally {
             setSavingStaffIds(false);
         }
@@ -182,7 +183,7 @@ const LineWorksSettings = () => {
             }
         } catch (e) {
             console.error('LINE WORKS送信エラー:', e);
-            showToast('送信に失敗しました: ' + e.message, 'error');
+            showToast('送信に失敗しました: ' + errorReason(e), 'error');
         } finally {
             setSending(false);
         }

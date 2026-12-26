@@ -10,6 +10,7 @@ import {
     deleteDepartment, setWorkerDepartment, fetchApprovalChain,
 } from '../../../hooks/useOrganization';
 import { flattenDepartmentTree, getDescendantIds, departmentPath } from '../../../utils/organizationUtils';
+import { errorReason } from '../../../utils/errorMessage';
 
 const EMPTY_FORM = { id: null, name: '', parent_id: '', head_worker_id: '', head_title: '', display_order: 0, is_active: true };
 
@@ -93,7 +94,7 @@ export default function OrganizationSettings() {
             await load();
         } catch (error) {
             console.error('部署の保存エラー:', error);
-            showToast(`部署を保存できませんでした: ${error.message}`, 'error');
+            showToast(`部署を保存できませんでした: ${errorReason(error)}`, 'error');
         } finally {
             setIsSaving(false);
         }
@@ -115,7 +116,7 @@ export default function OrganizationSettings() {
             await load();
         } catch (error) {
             console.error('部署の削除エラー:', error);
-            showToast(error.message, 'error');
+            showToast(errorReason(error), 'error');
         } finally {
             setIsSaving(false);
         }
@@ -128,7 +129,7 @@ export default function OrganizationSettings() {
             setEmployees(prev => prev.map(w => (w.id === worker.id ? { ...w, department_id: departmentId || null } : w)));
         } catch (error) {
             console.error('所属の変更エラー:', error);
-            showToast(`所属を変えられませんでした: ${error.message}`, 'error');
+            showToast(`所属を変えられませんでした: ${errorReason(error)}`, 'error');
         } finally {
             setIsSaving(false);
         }

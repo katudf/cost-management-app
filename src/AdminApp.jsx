@@ -60,6 +60,7 @@ import ProjectExcelImportModal from './components/ProjectExcelImportModal';
 import CustomerResolveModal from './components/estimate/CustomerResolveModal';
 import HelpPanel from './components/HelpPanel';
 import { useConfirmLeave } from './hooks/useUnsavedGuard';
+import { errorReason } from './utils/errorMessage';
 
 const ImportExcelButton = ({ onClick, className, iconSize = 18 }) => (
     <button onClick={onClick} aria-label="エクセルから取り込み" title="エクセルから取り込み" className={className}>
@@ -252,7 +253,7 @@ const App = () => {
             showToast('プロジェクトの順序/ステータスを更新しました。', 'success');
         } catch (error) {
             console.error('Card drop error:', error);
-            showToast('移動に失敗しました: ' + (error?.message || '不明なエラー'), 'error');
+            showToast('移動に失敗しました: ' + errorReason(error), 'error');
         } finally {
             setDraggedProjectId(null);
         }
@@ -308,7 +309,7 @@ const App = () => {
             showToast('プロジェクトの順序/ステータスを更新しました。', 'success');
         } catch (error) {
             console.error('Column drop error:', error);
-            showToast('移動に失敗しました: ' + (error?.message || '不明なエラー'), 'error');
+            showToast('移動に失敗しました: ' + errorReason(error), 'error');
         } finally {
             setDraggedProjectId(null);
         }
@@ -323,7 +324,7 @@ const App = () => {
             showToast(`「${proj.siteName || '無題の現場'}」を${newStatus}に移動しました。`, 'success');
         } catch (error) {
             console.error('Status select error:', error);
-            showToast('ステータスの変更に失敗しました: ' + (error?.message || '不明なエラー'), 'error');
+            showToast('ステータスの変更に失敗しました: ' + errorReason(error), 'error');
         }
     };
 
@@ -393,7 +394,8 @@ const App = () => {
             showToast('新規顧客を登録しました', 'success');
             return created;
         } catch (e) {
-            showToast('顧客の登録に失敗しました: ' + e.message, 'error');
+            console.error('顧客の登録に失敗しました:', e);
+            showToast('顧客の登録に失敗しました: ' + errorReason(e), 'error');
             return null;
         }
     }, [setCustomers, showToast]);
@@ -427,7 +429,8 @@ const App = () => {
                 setPendingCustomerResolve({ parsed, fileName: file.name });
             }
         } catch (err) {
-            showToast('Excelの読み込みに失敗しました: ' + err.message, 'error');
+            console.error('Excelの読み込みに失敗しました:', err);
+            showToast('Excelの読み込みに失敗しました: ' + errorReason(err), 'error');
         }
     }, [showToast, customers]);
 
@@ -609,7 +612,7 @@ const App = () => {
             if (breakWarning) showToast(breakWarning, 'warning');
         } catch (e) {
             console.error(e);
-            showToast(e?.message || 'PDF出力中にエラーが発生しました。', 'error');
+            showToast(errorReason(e, 'PDF出力中にエラーが発生しました。'), 'error');
         } finally {
             setIsLoading(false);
         }
@@ -651,7 +654,7 @@ const App = () => {
             if (breakWarning) showToast(breakWarning, 'warning');
         } catch (e) {
             console.error(e);
-            showToast(e?.message || 'PDF保存中にエラーが発生しました。', 'error');
+            showToast(errorReason(e, 'PDF保存中にエラーが発生しました。'), 'error');
         } finally {
             setIsLoading(false);
         }

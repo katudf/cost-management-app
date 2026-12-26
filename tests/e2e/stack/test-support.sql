@@ -47,6 +47,9 @@ BEGIN
     ('管理 一郎', 'admin', true, _e2e_create_user('e2e-admin'));
   INSERT INTO office_staff (name, role, is_approver, auth_user_id) VALUES
     ('事務 花子', 'office', false, _e2e_create_user('e2e-office'));
+  -- 3 = システム管理者（エラーの記録の一覧を見られる）
+  INSERT INTO office_staff (name, role, is_approver, auth_user_id) VALUES
+    ('保守 四郎', 'system_admin', false, _e2e_create_user('e2e-sysadmin'));
 
   -- 作業員: 1 = 職長、2 = 一般の作業員
   INSERT INTO "Workers" (name, worker_type, display_order, auth_user_id) VALUES

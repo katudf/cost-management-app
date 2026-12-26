@@ -33,6 +33,7 @@
 | [`paid-leave.md`](specs/paid-leave.md) | 有給管理（付与・残日数・申請・2 段階承認・年 5 日の取得義務・管理簿）設計（2026-12-14。第 1〜4 段階をすべて main にマージ済み（DB の変更は第 1〜3 段階で本番適用済み。第 4 段階の管理簿は DB の変更なし）。前提: organization-chart） |
 | [`supplier-ledger.md`](specs/supplier-ledger.md) | 仕入先台帳（元のシステムの仕入・支払を写したもの。工事CDで現場に紐付く）設計（本番適用済み・全件移行済み） |
 | [`paint-from-ledger.md`](specs/paint-from-ledger.md) | 仕入先台帳からの塗料の抽出・塗料データベースへの登録・仕入単価の表示 設計（2026-12-23。本番の DB に適用済み） |
+| [`client-errors.md`](specs/client-errors.md) | 画面で起きたエラーの記録と、エラーの日本語の理由（2026-12-26。本番の DB に適用済み） |
 | [`paint-usage-rates.md`](specs/paint-usage-rates.md) | 塗料の標準使用量を範囲と条件つきで登録・表示する 設計（2026-12-24。本番の DB に適用済み） |
 | [`login-monitoring.md`](specs/login-monitoring.md) | 不正アクセスの検知（成功したログインの記録・初めての端末／国外 IP の通知・休眠アカウントの一覧・全端末からログアウト）設計（2026-12-21。設計のみ・未実装） |
 | [`RELEASES.md`](specs/RELEASES.md) | **本番反映の台帳**（各機能の本番適用状況の正本） |

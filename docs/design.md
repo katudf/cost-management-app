@@ -203,6 +203,7 @@ Supabase (PostgreSQL)
 ├── Warehouses             # 倉庫・保管場所
 ├── workers_directory      # 作業員名簿ビュー（在庫アプリ等の参照用）
 │
+├── client_errors          # 画面で起きたエラーの記録（90 日で消える。読めるのはシステム管理者だけ。docs/specs/client-errors.md）
 └── system_settings        # システム共通設定（id=1 固定）
 ```
 
@@ -686,8 +687,9 @@ window.addEventListener('beforeunload', (e) => {
 ### Supabase操作のルール
 
 - UIコンポーネントから直接 `supabase.from()` を呼び出さない
-- 必ず `src/hooks/` のモジュール（`useDailyReport.js` のようにフックではなく関数をまとめたものもある）、`src/lib/` の承認申請モジュール（`overtimeApprovals.js` / `workAllowanceApprovals.js` / `approvalNotices.js`）、`src/features/` の機能別モジュール（`paint/supabasePaint.js` / `lineworks/lineworksNotify.js` / `scheduleShare/scheduleShareApi.js`）、または `supabaseEstimates.js` のようなサービス関数を経由する
-- エラーは `showToast('...', 'error')` でユーザーに通知する
+- 必ず `src/hooks/` のモジュール（`useDailyReport.js` のようにフックではなく関数をまとめたものもある）、`src/lib/` の承認申請モジュール（`overtimeApprovals.js` / `workAllowanceApprovals.js` / `approvalNotices.js`）とエラーの記録（`errorLog.js`）、`src/features/` の機能別モジュール（`paint/supabasePaint.js` / `lineworks/lineworksNotify.js` / `scheduleShare/scheduleShareApi.js`）、または `supabaseEstimates.js` のようなサービス関数を経由する
+- エラーは `showToast('...', 'error')` でユーザーに通知する。理由は `errorReason(error)`（`utils/errorMessage.js`）で日本語にし、`error.message` をそのまま出さない
+- 受け止めたエラーは `console.error('何をしていたか', error)` に出す。本番ではこれが `client_errors` に残る（`lib/errorLog.js`）
 
 ### 削除確認のルール
 
@@ -748,7 +750,7 @@ if (project.status === PROJECT_STATUS.IN_PROGRESS) { ... }
 
 ### エラーバウンダリ
 
-`src/components/ErrorBoundary.jsx` の `<ErrorBoundary>` コンポーネントでアプリ全体をラップし、未捕捉エラーによる白画面を防ぐ。
+`src/components/ErrorBoundary.jsx` の `<ErrorBoundary>` コンポーネントでアプリ全体をラップし、未捕捉エラーによる白画面を防ぐ。捕まえたエラーは `client_errors` に残す。
 
 ```jsx
 // App.jsx

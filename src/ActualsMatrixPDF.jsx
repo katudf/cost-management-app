@@ -5,6 +5,7 @@ import React from 'react';
 import { Document, Page, Text, View, StyleSheet, Font, pdf } from '@react-pdf/renderer';
 import { buildActualsMatrixReport, formatPeriodLabel, formatNinku } from './utils/actualsMatrixReport';
 import { NINKU_NOTE, MONTH_TOTAL_LABEL, CUMULATIVE_LABEL, actualsMatrixFileName } from './utils/actualsMatrixExport';
+import { errorReason } from './utils/errorMessage';
 
 const fontBase = typeof window !== 'undefined' ? `${window.location.origin}/fonts` : '/fonts';
 
@@ -161,7 +162,7 @@ export const downloadActualsMatrixPDF = async (params, presetWindow) => {
   } catch (err) {
     console.error('[PDF] 実績入力の生成エラー:', err);
     if (previewWindow) {
-      previewWindow.document.body.textContent = `生成に失敗しました: ${err.message}`;
+      previewWindow.document.body.textContent = `生成に失敗しました: ${errorReason(err)}`;
     }
     throw err;
   }

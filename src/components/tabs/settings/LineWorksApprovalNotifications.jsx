@@ -9,6 +9,7 @@ import {
     saveApprovalNotifySettings,
     fetchRecentNotificationProblems,
 } from '../../../features/lineworks/lineworksNotify';
+import { errorReason } from '../../../utils/errorMessage';
 
 /** 種類ごとの ON/OFF の表示（設計: docs/specs/lineworks-approval-notifications.md §3） */
 const NOTIFY_OPTIONS = {
@@ -81,7 +82,7 @@ const LineWorksApprovalNotifications = ({ enabled, workers, staff }) => {
             setProblems(await fetchRecentNotificationProblems());
         } catch (e) {
             console.error('送れなかった通知の取得エラー:', e);
-            showToast('送れなかった通知の取得に失敗しました: ' + e.message, 'error');
+            showToast('送れなかった通知の取得に失敗しました: ' + errorReason(e), 'error');
         } finally {
             setLoadingProblems(false);
         }
@@ -97,7 +98,7 @@ const LineWorksApprovalNotifications = ({ enabled, workers, staff }) => {
                 setSavedUrls(loadedUrls);
             } catch (e) {
                 console.error('承認の通知設定の取得エラー:', e);
-                showToast('承認の通知設定の取得に失敗しました: ' + e.message, 'error');
+                showToast('承認の通知設定の取得に失敗しました: ' + errorReason(e), 'error');
             }
         })();
         loadProblems();
@@ -111,7 +112,7 @@ const LineWorksApprovalNotifications = ({ enabled, workers, staff }) => {
         } catch (e) {
             console.error('承認の通知設定の保存エラー:', e);
             setFlags(prev => ({ ...prev, [key]: !next }));
-            showToast('設定の保存に失敗しました: ' + e.message, 'error');
+            showToast('設定の保存に失敗しました: ' + errorReason(e), 'error');
         }
     };
 
@@ -144,7 +145,7 @@ const LineWorksApprovalNotifications = ({ enabled, workers, staff }) => {
             showToast('通知に入れる URL を保存しました', 'success');
         } catch (e) {
             console.error('通知 URL の保存エラー:', e);
-            showToast('保存に失敗しました: ' + e.message, 'error');
+            showToast('保存に失敗しました: ' + errorReason(e), 'error');
         } finally {
             setSavingUrls(false);
         }

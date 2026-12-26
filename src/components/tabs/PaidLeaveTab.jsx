@@ -28,6 +28,7 @@ import { isLeaveFormPrintable, leaveFormUnitOf, leaveFormUnits } from '../../uti
 import { openPdfPreviewWindow, showPdfPreviewError } from '../../utils/pdfPreviewWindow';
 import { fetchDepartments } from '../../hooks/useOrganization';
 import PaidLeaveLedger from '../paidLeave/PaidLeaveLedger';
+import { errorReason } from '../../utils/errorMessage';
 
 const SUB_TABS = [
     { key: 'list', label: '一覧', Icon: ListChecks },
@@ -332,7 +333,7 @@ const GrantProposals = ({ rows, onSaved }) => {
             await onSaved();
         } catch (error) {
             console.error('付与の保存エラー:', error);
-            showToast(`付与を保存できませんでした: ${error.message}`, 'error');
+            showToast(`付与を保存できませんでした: ${errorReason(error)}`, 'error');
         } finally {
             setBusyKey(null);
         }
@@ -474,7 +475,7 @@ const MigrationForm = ({ employees, grants, today, onSaved }) => {
             await onSaved();
         } catch (error) {
             console.error('移行の保存エラー:', error);
-            showToast(`保存できませんでした（記録できた行はフォームから外しました）: ${error.message}`, 'error');
+            showToast(`保存できませんでした（記録できた行はフォームから外しました）: ${errorReason(error)}`, 'error');
             await onSaved();
         } finally {
             setIsSaving(false);
@@ -576,7 +577,7 @@ const WorkerDetail = ({ worker, grants, adjustments, balances, onClose, onSaved 
             await onSaved();
         } catch (error) {
             console.error('有給の保存エラー:', error);
-            showToast(`保存できませんでした: ${error.message}`, 'error');
+            showToast(`保存できませんでした: ${errorReason(error)}`, 'error');
         } finally {
             setIsSaving(false);
         }
@@ -804,7 +805,7 @@ const RequestsPanel = ({ employees, today, onChanged, showAll = false }) => {
             await Promise.all([load(), onChanged()]);
         } catch (error) {
             console.error('有給の申請の操作エラー:', error);
-            showToast(error.message || '操作に失敗しました', 'error');
+            showToast(errorReason(error, '操作に失敗しました'), 'error');
         } finally {
             setBusy(false);
         }
@@ -871,8 +872,8 @@ const RequestsPanel = ({ employees, today, onChanged, showAll = false }) => {
             await exportLeaveForms(shownUnits, {}, previewWindow);
         } catch (error) {
             console.error('申請書の出力エラー:', error);
-            showPdfPreviewError(previewWindow, error?.message || '');
-            showToast(error?.message || '申請書を出せませんでした', 'error');
+            showPdfPreviewError(previewWindow, errorReason(error));
+            showToast(errorReason(error, '申請書を出せませんでした'), 'error');
         } finally {
             setIsExporting(false);
         }

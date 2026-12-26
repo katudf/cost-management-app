@@ -1,5 +1,6 @@
 import { useState, useCallback } from 'react';
 import { supabase } from '../lib/supabase';
+import { errorReason } from '../utils/errorMessage';
 
 /**
  * 担当者・関係者管理のデータ操作。
@@ -13,7 +14,8 @@ export async function invokeManageStaffLogin(body) {
     const { data, error } = await supabase.functions.invoke('manage-staff-login', { body });
     if (error) {
         const errorBody = await error.context?.json?.().catch(() => null);
-        throw new Error(errorBody?.error || error.message);
+        if (errorBody?.error) throw new Error(errorBody.error);
+        throw new Error(errorReason(error), { cause: error });
     }
     return data;
 }

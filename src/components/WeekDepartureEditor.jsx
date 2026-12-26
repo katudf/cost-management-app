@@ -6,6 +6,7 @@ import { fetchDeparturesForWorker, fetchWorkerFirstSites, saveWorkerDeparture } 
 import { buildWeekDays } from '../hooks/useWeeklyReportData';
 import { formatTimeDisplay, getDepartureTarget, getDepartureStandard, isEarlyRuleActive } from '../utils/workTimeUtils';
 import { isConflictError, describeSaveError } from '../utils/dailyReportSave';
+import { errorReason } from '../utils/errorMessage';
 
 const DOW = ['日', '月', '火', '水', '木', '金', '土'];
 
@@ -45,7 +46,7 @@ const WeekDepartureEditor = ({ workerName, weekStart, projects = [], onSaved, on
             }));
         } catch (e) {
             console.error('出発時間の読み込みエラー:', e);
-            showToast('出発時間を読み込めませんでした: ' + (e.message || ''), 'error');
+            showToast('出発時間を読み込めませんでした: ' + errorReason(e), 'error');
         } finally {
             setIsLoading(false);
         }

@@ -1,5 +1,6 @@
 import { supabase } from '../../lib/supabase';
 import { fetchSystemSettings, updateSystemSettings } from '../../hooks/useSystemSettings';
+import { errorReason } from '../../utils/errorMessage';
 
 /**
  * LINE WORKS Bot 通知を送信する。
@@ -22,7 +23,8 @@ export async function sendLineWorksNotification(message, workerIds) {
         } catch {
             detail = '';
         }
-        throw new Error(detail || error.message || '通知の送信に失敗しました。');
+        if (detail) throw new Error(detail);
+        throw new Error(errorReason(error, '通知の送信に失敗しました。'), { cause: error });
     }
     if (data?.error) throw new Error(data.error);
 

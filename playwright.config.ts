@@ -38,6 +38,6 @@ export default defineConfig({
     reuseExistingServer: false,
     timeout: 120_000,
     // 環境変数は .env より優先されるので、.env に本番の接続先があっても使われない
-    env: { VITE_SUPABASE_URL: stack.apiUrl, VITE_SUPABASE_ANON_KEY: stack.anonKey },
+    env: { VITE_SUPABASE_URL: stack.apiUrl, VITE_SUPABASE_ANON_KEY: stack.anonKey, VITE_LOG_CLIENT_ERRORS: '1' },
   },
 });

@@ -3,6 +3,7 @@ import { Award, Plus, Edit3, Trash2, X, ChevronDown, ChevronRight, Save } from '
 import { useCertifications } from '../../../hooks/useCertifications';
 import { useToast } from '../../../components/Toast';
 import ConfirmModal from '../../ConfirmModal';
+import { errorReason } from '../../../utils/errorMessage';
 
 const CertificationManager = ({ workers = [], isLoading, setIsLoading, refreshWorkers }) => {
     const { showToast } = useToast();
@@ -124,7 +125,7 @@ const CertificationManager = ({ workers = [], isLoading, setIsLoading, refreshWo
             if (refreshWorkers) await refreshWorkers();
         } catch (error) {
             console.error('資格保存エラー:', error);
-            showToast('保存に失敗しました: ' + error.message, 'error');
+            showToast('保存に失敗しました: ' + errorReason(error), 'error');
         } finally {
             setIsSaving(false);
             setIsLoading(false);
@@ -139,7 +140,7 @@ const CertificationManager = ({ workers = [], isLoading, setIsLoading, refreshWo
             if (refreshWorkers) await refreshWorkers();
         } catch (error) {
             console.error('資格削除エラー:', error);
-            showToast('削除に失敗しました: ' + error.message, 'error');
+            showToast('削除に失敗しました: ' + errorReason(error), 'error');
         } finally {
             setIsSaving(false);
             setIsLoading(false);

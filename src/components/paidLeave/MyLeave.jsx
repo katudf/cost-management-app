@@ -21,6 +21,7 @@ import LeaveRangeEditor from './LeaveRangeEditor';
 import { askGroupDecision, groupDecisionMessage } from './leaveGroupDecision';
 import LeaveFormDialog from './LeaveFormDialog';
 import { isLeaveFormPrintable, leaveFormUnitOf } from '../../utils/paidLeaveFormUtils';
+import { errorReason } from '../../utils/errorMessage';
 
 /** 入力欄の切り替え（1 日ずつ / 期間でまとめて。§12） */
 const EDIT_MODE = { DAY: 'day', RANGE: 'range' };
@@ -126,7 +127,7 @@ export default function MyLeave({ worker = null, proxy = false, unrestricted = f
             return true;
         } catch (error) {
             console.error('有給の操作エラー:', error);
-            showToast(error?.message || '操作に失敗しました', 'error');
+            showToast(errorReason(error, '操作に失敗しました'), 'error');
             return false;
         } finally {
             setBusy(false);

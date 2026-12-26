@@ -8,6 +8,7 @@ import { useToast } from '../Toast';
 import { useEstimateFixedFeeSettings } from '../../hooks/useSystemSettings';
 import { useUnsavedGuard } from '../../hooks/useUnsavedGuard';
 import { FIXED_FEE_MODE } from '../../utils/fixedFees';
+import { errorReason } from '../../utils/errorMessage';
 
 const inputCls = 'w-full border border-slate-300 rounded-md px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-400 disabled:bg-slate-50';
 
@@ -52,7 +53,8 @@ const FixedFeeSettingsTab = () => {
       setSavedAt(new Date());
       showToast('法定福利費・安全費の設定を保存しました', 'success');
     } catch (e) {
-      showToast('設定の保存に失敗しました: ' + e.message, 'error');
+      console.error('設定の保存に失敗しました:', e);
+      showToast('設定の保存に失敗しました: ' + errorReason(e), 'error');
     }
   };
 

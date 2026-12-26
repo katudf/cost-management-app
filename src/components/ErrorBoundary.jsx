@@ -1,5 +1,8 @@
 import { Component } from 'react';
 import { isChunkLoadError } from '../utils/chunkLoad';
+import { errorReason } from '../utils/errorMessage';
+import { logClientError } from '../lib/errorLog';
+import { CLIENT_ERROR_KIND } from '../utils/constants';
 
 export class ErrorBoundary extends Component {
     constructor(props) {
@@ -12,6 +15,7 @@ export class ErrorBoundary extends Component {
     }
 
     componentDidCatch(error, info) {
+        logClientError(error, { kind: CLIENT_ERROR_KIND.CRASH, context: String(info?.componentStack || '').trim().split('\n')[0].trim() });
         console.error('ErrorBoundary caught:', error, info);
     }
 
@@ -25,13 +29,8 @@ export class ErrorBoundary extends Component {
                         </div>
                         <h2 className="text-xl font-bold text-slate-800 mb-2">予期しないエラーが発生しました</h2>
                         <p className="text-slate-500 text-sm mb-4">
-                            {this.state.error?.message || '不明なエラー'}
+                            {errorReason(this.state.error, '再試行しても直らないときは、画面を読み込み直してください。続くときはシステム管理者に連絡してください。')}
                         </p>
-                        {isChunkLoadError(this.state.error) && (
-                            <p className="text-slate-600 text-sm mb-4">
-                                アプリが更新された可能性があります。再読み込みしてください。
-                            </p>
-                        )}
                         <button
                             type="button"
                             onClick={() => {

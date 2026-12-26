@@ -13,6 +13,7 @@ import { describeSaveError } from '../../utils/dailyReportSave';
 import { formatDays, visibleRejectedRequests } from '../../utils/paidLeaveUtils';
 import { evaluateLeaveChange, orphanPendingRequests, requestForLeaveRow, LEAVE_ITEM_STATUS_LABEL } from '../../utils/leaveScreenUtils';
 import { PAID_LEAVE_REQUEST_STATUS } from '../../utils/constants';
+import { errorReason } from '../../utils/errorMessage';
 
 const STATUS_STYLE = {
     [PAID_LEAVE_REQUEST_STATUS.PENDING]: 'bg-amber-100 text-amber-800',
@@ -160,7 +161,7 @@ const LeaveDayEditor = ({ worker, date, today, unrestricted, onSaved }) => {
             onSaved?.();
         } catch (error) {
             console.error('申請の取り下げエラー:', error);
-            showToast(error?.message || '申請を取り下げられませんでした', 'error');
+            showToast(errorReason(error, '申請を取り下げられませんでした'), 'error');
         } finally {
             setIsSaving(false);
         }

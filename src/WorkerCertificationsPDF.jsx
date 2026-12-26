@@ -5,6 +5,7 @@ import React from 'react';
 import {
   Document, Page, Text, View, StyleSheet, Font, pdf
 } from '@react-pdf/renderer';
+import { errorReason } from './utils/errorMessage';
 
 // ============================================================
 // フォント登録（EstimatePDF.jsx と同じNotoSansJPを使用）
@@ -263,8 +264,7 @@ export const downloadWorkerCertificationsPDF = async (workers, companyName, pres
   } catch (err) {
     console.error('[PDF] 保有資格一覧の生成エラー:', err);
     if (previewWindow) {
-      previewWindow.document.body.innerHTML =
-        `<div style="text-align:center;color:#ef4444;padding:20px;">生成に失敗しました: ${err.message}</div>`;
+      previewWindow.document.body.textContent = `生成に失敗しました: ${errorReason(err)}`;
     }
     throw err;
   }
