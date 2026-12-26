@@ -78,6 +78,7 @@ const FORBIDDEN_READS = [
   { name: 'office_staff', why: '担当者マスタ（個人情報）' },
   { name: 'workers_directory', why: '従業員名簿ビュー' },
   { name: 'cost_settings', why: '人工単価' },
+  { name: 'client_errors', why: '画面で起きたエラーの記録' },
   { name: 'project_tasks_directory', why: '工種（作業項目）ビュー' },
   { name: 'estimates', why: '見積書' },
   { name: 'estimate_items', why: '見積明細' },

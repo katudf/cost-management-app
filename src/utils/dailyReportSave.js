@@ -1,3 +1,5 @@
+import { isNetworkError } from './errorMessage';
+
 /**
  * 作業員画面の日報送信（DB 関数 save_daily_report）まわりの補助関数。
  */
@@ -19,7 +21,7 @@ export function newClientUuid() {
 
 /** 通信できなかった（＝下書きに退避して後で再送すべき）エラーか。 */
 export function isNetworkSaveError(error, online = true) {
-    if (!online) return true;
+    if (!online || isNetworkError(error)) return true; // iPhone の Safari は「Load failed」で、下の判定に当たらない
     const message = error?.message || '';
     return message.includes('fetch') || message.includes('Network');
 }

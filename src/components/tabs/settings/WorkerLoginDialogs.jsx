@@ -7,6 +7,7 @@ import StaffLoginDialog from './StaffLoginDialog';
 import { fetchLinkableStaff } from '../../../hooks/useWorkerLogins';
 import { suggestLoginId } from '../../../utils/kanaToRomaji';
 import { STAFF_ROLE } from '../../../utils/constants';
+import { errorReason } from '../../../utils/errorMessage';
 
 // 作業員に紐付けられる担当者（共有アカウント・閲覧用は不可。サーバーでも断る。docs/specs/worker-login.md §5）
 const LINKABLE_ROLES = [STAFF_ROLE.OFFICE, STAFF_ROLE.ADMIN, STAFF_ROLE.SYSTEM_ADMIN];
@@ -81,7 +82,8 @@ const LinkStaffDialog = ({ worker, variant = 'link', isSystemAdmin, linkedStaffI
             const staffId = Number(selected);
             await onSubmit(staffId, candidates.find((s) => s.id === staffId));
         } catch (error) {
-            showToast(error.message || text.failure, 'error');
+            console.error(`${text.failure}:`, error);
+            showToast(errorReason(error, text.failure), 'error');
         } finally {
             setIsSubmitting(false);
         }
@@ -180,7 +182,8 @@ const WorkerLoginDialogs = ({ worker, login, loginMap, isSystemAdmin, workerLogi
             onLinkedChange(worker.id, false);
             await finish('ログインを解除しました');
         } catch (error) {
-            showToast(error.message || 'ログインの解除に失敗しました', 'error');
+            console.error('ログインの解除に失敗しました:', error);
+            showToast(errorReason(error, 'ログインの解除に失敗しました'), 'error');
         }
     };
 
@@ -251,7 +254,8 @@ const WorkerLoginDialogs = ({ worker, login, loginMap, isSystemAdmin, workerLogi
                         // ダイアログを閉じて案内だけ出す（開いたままだと、もう一度押して「既に共有」で断られる）
                         const latest = await workerLogins.refetchLogins();
                         if (latest?.get(worker.id)?.linked_staff_id === staffId) {
-                            showToast(error.message || '統合しましたが、古いログインの削除に失敗しました', 'error');
+                            console.error('統合しましたが、古いログインの削除に失敗しました:', error);
+                            showToast(errorReason(error, '統合しましたが、古いログインの削除に失敗しました'), 'error');
                             onClose();
                             return;
                         }

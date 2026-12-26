@@ -4,6 +4,7 @@
 
 import { PROJECT_STATUS, ESTIMATE_STATUS } from './constants';
 import { toDateStr } from './dateUtils';
+import { errorReason } from './errorMessage';
 
 export const MAX_NUMBER_RETRIES = 5;
 const UNIQUE_VIOLATION = '23505';
@@ -119,12 +120,14 @@ export async function rollbackImport(deps, { estimateId, projectId }) {
         try {
             const res = await fn();
             if (res?.error) {
-                rollbackErrors.push(`${label}: ${res.error.message}`);
+                console.error('Excel取り込みを元に戻せませんでした:', res.error);
+                rollbackErrors.push(`${label}: ${errorReason(res.error, '理由不明')}`);
                 return false;
             }
             return true;
         } catch (err) {
-            rollbackErrors.push(`${label}: ${err.message || err}`);
+            console.error('Excel取り込みを元に戻せませんでした:', err);
+            rollbackErrors.push(`${label}: ${errorReason(err, '理由不明')}`);
             return false;
         }
     };

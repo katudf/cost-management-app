@@ -184,6 +184,70 @@ export type Database = {
         }
         Relationships: []
       }
+      client_errors: {
+        Row: {
+          app_version: string | null
+          auth_user_id: string | null
+          code: string | null
+          context: string | null
+          created_at: string
+          fingerprint: string
+          first_at: string
+          id: number
+          kind: string
+          last_at: string
+          message: string
+          occurred_on: string
+          occurrences: number
+          screen: string | null
+          sender_id: string
+          stack: string | null
+          user_agent: string | null
+          user_name: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          app_version?: string | null
+          auth_user_id?: string | null
+          code?: string | null
+          context?: string | null
+          created_at?: string
+          fingerprint: string
+          first_at: string
+          id?: number
+          kind: string
+          last_at: string
+          message: string
+          occurred_on: string
+          occurrences?: number
+          screen?: string | null
+          sender_id: string
+          stack?: string | null
+          user_agent?: string | null
+          user_name?: string | null
+        }
+        Update: {
+          app_version?: string | null
+          auth_user_id?: string | null
+          code?: string | null
+          context?: string | null
+          created_at?: string
+          fingerprint?: string
+          first_at?: string
+          id?: number
+          kind?: string
+          last_at?: string
+          message?: string
+          occurred_on?: string
+          occurrences?: number
+          screen?: string | null
+          sender_id?: string
+          stack?: string | null
+          user_agent?: string | null
+          user_name?: string | null
+        }
+        Relationships: []
+      }
       coating_system_abbreviations: {
         Row: {
           abbreviation_id: number
@@ -4463,6 +4527,7 @@ export type Database = {
         }
         Returns: undefined
       }
+      log_client_errors: { Args: { p_errors: Json }; Returns: number }
       log_password_change: { Args: { p_kind?: string }; Returns: undefined }
       login_id_email_domain: {
         Args: Record<PropertyKey, never>

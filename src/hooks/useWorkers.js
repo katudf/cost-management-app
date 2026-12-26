@@ -4,6 +4,7 @@ import { useConfirm } from '../components/ConfirmProvider';
 import { WORKER_TYPE } from '../utils/constants';
 import { syncWorkerBan, deleteWorkerWithLogin } from './useWorkerLogins';
 import { normalizeEmployment } from '../utils/employeeUtils';
+import { errorReason } from '../utils/errorMessage';
 
 export function useWorkers({ workers, setWorkers, showToast }) {
     const { confirm } = useConfirm();
@@ -77,8 +78,8 @@ export function useWorkers({ workers, setWorkers, showToast }) {
                         console.error('ログインの停止・再開に失敗しました:', banError);
                         showToast(
                             workerDataToSave.resignation_date
-                                ? `退職日は保存しましたが、ログインの停止に失敗しました（作業員としての権限は既にありません）。もう一度保存してください: ${banError.message}`
-                                : `退職日を消しましたが、ログインの再開に失敗しました。もう一度保存してください: ${banError.message}`,
+                                ? `退職日は保存しましたが、ログインの停止に失敗しました（作業員としての権限は既にありません）。もう一度保存してください: ${errorReason(banError)}`
+                                : `退職日を消しましたが、ログインの再開に失敗しました。もう一度保存してください: ${errorReason(banError)}`,
                             'error',
                         );
                     }
@@ -119,7 +120,7 @@ export function useWorkers({ workers, setWorkers, showToast }) {
                 await deleteWorkerWithLogin(workerId);
             } catch (deleteError) {
                 console.error(deleteError);
-                showToast(`作業員の削除に失敗しました: ${deleteError.message}`, 'error');
+                showToast(`作業員の削除に失敗しました: ${errorReason(deleteError)}`, 'error');
                 return;
             }
         } else {

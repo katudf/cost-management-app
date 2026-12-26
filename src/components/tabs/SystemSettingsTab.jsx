@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Settings, Save, CheckCircle2, Award, Activity, UserCheck, Building2, MessageSquare, Share2, KeyRound, Network } from 'lucide-react';
+import { Settings, Save, CheckCircle2, Award, Activity, UserCheck, Building2, MessageSquare, Share2, KeyRound, Bug, Network } from 'lucide-react';
 import SaveStatus from '../SaveStatus';
 import { useSystemSettings } from '../../hooks/useSystemSettings';
 import { useConfirmLeave, useUnsavedGuard } from '../../hooks/useUnsavedGuard';
@@ -14,12 +14,14 @@ import CompanyInfoSettings from './settings/CompanyInfoSettings';
 import LineWorksSettings from './settings/LineWorksSettings';
 import ScheduleShareSettings from './settings/ScheduleShareSettings';
 import PasswordChangeLogs from './settings/PasswordChangeLogs';
+import ClientErrors from './settings/ClientErrors';
 import EarlyRuleStartDateSetting from './settings/EarlyRuleStartDateSetting';
 import { useAuth } from '../../hooks/useAuth';
 import { isSystemAdminRole } from '../../utils/constants';
+import { errorReason } from '../../utils/errorMessage';
 
 /** 設定タブの中のタブ */
-const SUB_TAB_KEYS = ['general', 'calendar', 'certs', 'customers', 'staff', 'organization', 'company', 'lineworks', 'scheduleShare', 'passwordLogs'];
+const SUB_TAB_KEYS = ['general', 'calendar', 'certs', 'customers', 'staff', 'organization', 'company', 'lineworks', 'scheduleShare', 'passwordLogs', 'clientErrors'];
 
 const SystemSettingsTab = ({ 
     hourlyWage, 
@@ -67,7 +69,7 @@ const SystemSettingsTab = ({
             setSavedAt(new Date());
         } catch (error) {
             console.error('設定の保存に失敗しました:', error);
-            showToast('設定の保存に失敗しました: ' + error.message, 'error');
+            showToast('設定の保存に失敗しました: ' + errorReason(error), 'error');
         } finally {
             setIsLoading(false);
         }
@@ -137,6 +139,14 @@ const SystemSettingsTab = ({
                         className={`flex items-center gap-2 px-5 py-2.5 rounded-lg text-sm font-bold transition-all ${activeSubTab === 'passwordLogs' ? 'bg-blue-600 text-white shadow-md shadow-blue-200' : 'text-slate-500 hover:bg-slate-50 hover:text-slate-700'}`}
                     >
                         <KeyRound size={18} /> パスワード変更履歴
+                    </button>
+                )}
+                {isSystemAdmin && (
+                    <button
+                        onClick={() => changeSubTab('clientErrors')}
+                        className={`flex items-center gap-2 px-5 py-2.5 rounded-lg text-sm font-bold transition-all ${activeSubTab === 'clientErrors' ? 'bg-blue-600 text-white shadow-md shadow-blue-200' : 'text-slate-500 hover:bg-slate-50 hover:text-slate-700'}`}
+                    >
+                        <Bug size={18} /> エラーの記録
                     </button>
                 )}
             </div>
@@ -336,6 +346,8 @@ const SystemSettingsTab = ({
             {activeSubTab === 'passwordLogs' && isSystemAdmin && (
                 <PasswordChangeLogs onViewed={onPasswordLogsViewed} />
             )}
+
+            {activeSubTab === 'clientErrors' && isSystemAdmin && <ClientErrors />}
         </div>
     );
 };

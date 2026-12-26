@@ -88,6 +88,7 @@ import { computeEstimateCalc, wouldCreateCycle, computeAutoAmount, encodeSheetIt
 import { resolveRange, rangeCellKeys, clearRange, pasteIntoRange, rangeToTsv, stepRangeRow, writableColsOf } from './cellRangeOps';
 import { adjustPrices, countAdjustableRows } from './priceAdjustOps';
 import { buildLinkSymbolLabeler } from './sheetRowLayout';
+import { errorReason } from '../utils/errorMessage';
 
 // 今日の日付を YYMMDD 形式で返す
 const todayPrefix = () => {
@@ -430,6 +431,9 @@ const EstimateEditor = ({ estimateId: documentId, onBack, onSaved, onStatusChang
   // 初期データ読み込み
   // ============================================================
   useEffect(() => {
+    // 読み込みの途中で画面を離れた・別の見積に変わった（開発時は React が 2 回走らせる）ときは、古いほうの結果を捨てる。
+    // 2 つの読み込みが重なると、後の初期値の反映が下の dirty 追跡で利用者の変更と数えられるため
+    let cancelled = false;
     const init = async () => {
       let savedContent = null; // 読み込んだ保存済みの内容（退避データとの比較用。新規は null）
       try {
@@ -440,6 +444,7 @@ const EstimateEditor = ({ estimateId: documentId, onBack, onSaved, onStatusChang
           fetchOfficeStaff(),
           fetchSystemSettings(),
         ]);
+        if (cancelled) return;
         setCustomers(custData);
         setWorkers(workerData);
         setOfficeStaff(staffData);
@@ -449,6 +454,7 @@ const EstimateEditor = ({ estimateId: documentId, onBack, onSaved, onStatusChang
         if (!documentId) {
           const prefix = todayPrefix();
           const seq = await getNextEstimateSeq(prefix);
+          if (cancelled) return;
           const validDays = Number(settingsData.est_default_valid_days) || 30;
           setHeader(h => ({
             ...h,
@@ -472,6 +478,7 @@ const EstimateEditor = ({ estimateId: documentId, onBack, onSaved, onStatusChang
           ]);
         } else {
           const est = await fetchEstimateById(documentId);
+          if (cancelled) return;
           const parts = est.estimate_number.split('-');
           const loadedHeader = {
             estimate_number_date: parts[0] || '',
@@ -551,16 +558,20 @@ const EstimateEditor = ({ estimateId: documentId, onBack, onSaved, onStatusChang
         }
         if (pending) setPendingDraft(pending);
       } catch (e) {
-        setError('データの読み込みに失敗しました: ' + e.message);
+        console.error('見積の読み込みに失敗しました:', e);
+        if (!cancelled) setError('データの読み込みに失敗しました: ' + errorReason(e));
       } finally {
-        setLoading(false);
-        isInitialized.current = true;
-        // このあと header/sheets/items の初期値セットが反映されたレンダーで
-        // dirty追跡effectが1回発火するが、それはユーザーの変更ではないのでスキップする。
-        skipNextDirtyCheck.current = true;
+        if (!cancelled) {
+          setLoading(false);
+          isInitialized.current = true;
+          // このあと header/sheets/items の初期値セットが反映されたレンダーで
+          // dirty追跡effectが1回発火するが、それはユーザーの変更ではないのでスキップする。
+          skipNextDirtyCheck.current = true;
+        }
       }
     };
     init();
+    return () => { cancelled = true; };
   }, [documentId]);
 
   useEffect(() => {
@@ -686,7 +697,8 @@ const EstimateEditor = ({ estimateId: documentId, onBack, onSaved, onStatusChang
       showToast('新規顧客を登録しました', 'success');
       return created;
     } catch (e) {
-      showToast('顧客の登録に失敗しました: ' + e.message, 'error');
+      console.error('顧客の登録に失敗しました:', e);
+      showToast('顧客の登録に失敗しました: ' + errorReason(e), 'error');
       return null;
     }
   }, [showToast, history.edit]);
@@ -748,8 +760,9 @@ const EstimateEditor = ({ estimateId: documentId, onBack, onSaved, onStatusChang
       onStatusChanged?.();
       return true;
     } catch (e) {
-      setError('ステータスの変更に失敗しました: ' + e.message);
-      showToast('ステータスの変更に失敗しました: ' + e.message, 'error');
+      console.error('ステータスの変更に失敗しました:', e);
+      setError('ステータスの変更に失敗しました: ' + errorReason(e));
+      showToast('ステータスの変更に失敗しました: ' + errorReason(e), 'error');
       return false;
     } finally {
       operationInFlight.current = false;
@@ -769,8 +782,9 @@ const EstimateEditor = ({ estimateId: documentId, onBack, onSaved, onStatusChang
       onStatusChanged?.();
       return true;
     } catch (e) {
-      setError('承認に失敗しました: ' + e.message);
-      showToast('承認に失敗しました: ' + e.message, 'error');
+      console.error('承認に失敗しました:', e);
+      setError('承認に失敗しました: ' + errorReason(e));
+      showToast('承認に失敗しました: ' + errorReason(e), 'error');
       return false;
     } finally {
       operationInFlight.current = false;
@@ -789,8 +803,9 @@ const EstimateEditor = ({ estimateId: documentId, onBack, onSaved, onStatusChang
       onStatusChanged?.();
       return true;
     } catch (e) {
-      setError('差し戻しに失敗しました: ' + e.message);
-      showToast('差し戻しに失敗しました: ' + e.message, 'error');
+      console.error('差し戻しに失敗しました:', e);
+      setError('差し戻しに失敗しました: ' + errorReason(e));
+      showToast('差し戻しに失敗しました: ' + errorReason(e), 'error');
       return false;
     } finally {
       operationInFlight.current = false;
@@ -1327,7 +1342,8 @@ const EstimateEditor = ({ estimateId: documentId, onBack, onSaved, onStatusChang
       }
       return true;
     } catch (e) {
-      showToast('クリップボードへのコピーに失敗しました: ' + (e?.message || e), 'error');
+      console.error('クリップボードへのコピーに失敗しました:', e);
+      showToast('クリップボードへのコピーに失敗しました: ' + errorReason(e), 'error');
       return false;
     }
   };
@@ -1398,7 +1414,8 @@ const EstimateEditor = ({ estimateId: documentId, onBack, onSaved, onStatusChang
       // 入力のたびに同じエラーが出続けないよう、通知は画面を開いている間に1回だけ
       if (!suggestErrorShownRef.current) {
         suggestErrorShownRef.current = true;
-        showToast('品名の候補を取得できませんでした: ' + (e?.message || e), 'error');
+        console.error('品名の候補を取得できませんでした:', e);
+        showToast('品名の候補を取得できませんでした: ' + errorReason(e), 'error');
       }
       return [];
     }
@@ -1834,7 +1851,8 @@ const EstimateEditor = ({ estimateId: documentId, onBack, onSaved, onStatusChang
       const branchPart = newBranch.split('-')[2];
       history.edit('枝番の再採番', {}, ({ header: h }) => ({ header: { ...h, estimate_number_branch: branchPart } }));
     } catch (e) {
-      showToast('再採番に失敗しました: ' + e.message, 'error');
+      console.error('再採番に失敗しました:', e);
+      showToast('再採番に失敗しました: ' + errorReason(e), 'error');
     }
   };
 
@@ -2045,9 +2063,10 @@ const EstimateEditor = ({ estimateId: documentId, onBack, onSaved, onStatusChang
       else onSaved?.(saved.id);
       return true;
     } catch (e) {
+      if (e.code !== '23505') console.error('見積の保存・申請に失敗しました:', e);
       const message = e.code === '23505'
         ? `見積番号「${estimateNumber}」は既に使用されています。再採番してください。`
-        : '保存・申請に失敗しました: ' + e.message;
+        : '保存・申請に失敗しました: ' + errorReason(e);
       if (e.code === '23505') setNumberError(message);
       setError(message);
       showToast(message, 'error');
@@ -2455,7 +2474,7 @@ const EstimateEditor = ({ estimateId: documentId, onBack, onSaved, onStatusChang
                       <div className="w-full h-full flex items-center justify-center">
                         <div className="bg-white rounded-xl p-8 max-w-sm text-center shadow-xl">
                           <p className="text-red-500 font-bold mb-2">PDF 生成エラー</p>
-                          <p className="text-slate-500 text-sm">{pdfError.message}</p>
+                          <p className="text-slate-500 text-sm">{errorReason(pdfError)}</p>
                         </div>
                       </div>
                     );

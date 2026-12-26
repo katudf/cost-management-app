@@ -16,6 +16,7 @@ describe('isNetworkSaveError', () => {
     it('オフラインまたは fetch 失敗は通信エラー', () => {
         expect(isNetworkSaveError({ message: 'x' }, false)).toBe(true);
         expect(isNetworkSaveError({ message: 'TypeError: Failed to fetch' })).toBe(true);
+        expect(isNetworkSaveError({ message: 'TypeError: Load failed' })).toBe(true); // iPhone の Safari
     });
     it('DB 関数のエラーは通信エラーではない', () => {
         expect(isNetworkSaveError({ code: '42501', message: '進捗と協力業者はこの現場の職長のみ登録できます。' })).toBe(false);

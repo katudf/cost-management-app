@@ -7,6 +7,7 @@ import { DEFAULT_COLORS, PROJECT_STATUS } from '../utils/constants';
 import { buildAssignmentLookup, projectColor, isBarProject } from '../utils/scheduleDisplay';
 import { fetchCompanyHolidays, deleteCompanyHoliday, upsertCompanyHoliday } from './useCompanyHolidays';
 import { isActualHoliday, HOLIDAY_DESCRIPTION } from '../utils/holidayUtils';
+import { errorReason } from '../utils/errorMessage';
 
 // 配置レコード配列から workerId_date → 配置配列（assignment_order順）のルックアップを作る純関数。
 // 共有表示・作業員画面と同じ規則にするため utils/scheduleDisplay.js に置き、ここから再公開する。
@@ -214,7 +215,7 @@ export function useAssignmentState({
             }
         } catch (e) {
             console.error('配置表マスタデータ取得エラー:', e);
-            showToastRef.current?.('配置表の現場・休工の読み込みに失敗しました。再読み込みしてください。（' + (e?.message || e) + '）', 'error');
+            showToastRef.current?.('配置表の現場・休工の読み込みに失敗しました。再読み込みしてください。（' + errorReason(e) + '）', 'error');
         } finally {
             setStaticLoading(false);
         }
@@ -267,7 +268,7 @@ export function useAssignmentState({
             if (seq !== periodFetchSeqRef.current) return;
             periodEventsRef.current = null;
             console.error('配置表データ取得エラー:', e);
-            showToastRef.current?.('配置表の読み込みに失敗しました。表示が古いか欠けている可能性があります。再読み込みしてください。（' + (e?.message || e) + '）', 'error');
+            showToastRef.current?.('配置表の読み込みに失敗しました。表示が古いか欠けている可能性があります。再読み込みしてください。（' + errorReason(e) + '）', 'error');
         } finally {
             // 新しい要求がまだ読み込み中なら、古い要求の終了で「読み込み中」を消さない
             if (seq === periodFetchSeqRef.current) setPeriodLoading(false);

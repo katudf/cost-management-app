@@ -33,6 +33,7 @@ import { readLedgerFileRows } from '../../utils/supplierLedgerFile';
 import { importFileSizeError } from '../../utils/importFileLimit';
 import { useDiscardConfirm } from '../../hooks/useUnsavedGuard';
 import { isFormChanged } from '../../utils/unsavedGuard';
+import { errorReason } from '../../utils/errorMessage';
 
 const PAGE_SIZE = 100;
 
@@ -211,8 +212,8 @@ const ImportModal = ({ file, rows, existing, projects, onClose, onDone }) => {
             console.error(error);
             showToast(
                 inserted > 0
-                    ? `取り込みが途中で止まりました（${inserted.toLocaleString()} 件まで登録済み。古い行は消していません）: ${error.message}`
-                    : `取り込みに失敗しました: ${error.message}`,
+                    ? `取り込みが途中で止まりました（${inserted.toLocaleString()} 件まで登録済み。古い行は消していません）: ${errorReason(error)}`
+                    : `取り込みに失敗しました: ${errorReason(error)}`,
                 'error'
             );
             onDone();
@@ -337,7 +338,10 @@ const ImportModal = ({ file, rows, existing, projects, onClose, onDone }) => {
 const SupplierLedgerTab = () => {
     const { showToast } = useToast();
     const { confirm } = useConfirm();
-    const onError = useCallback((error) => showToast(`仕入先台帳を読み込めませんでした: ${error.message}`, 'error'), [showToast]);
+    const onError = useCallback((error) => {
+        console.error('仕入先台帳を読み込めませんでした:', error);
+        showToast(`仕入先台帳を読み込めませんでした: ${errorReason(error)}`, 'error');
+    }, [showToast]);
     const { entries, setEntries, projects, isLoading, refetch } = useSupplierLedger({ onError });
 
     const [supplier, setSupplier] = useState('');
@@ -413,7 +417,7 @@ const SupplierLedgerTab = () => {
             showToast('保存しました', 'success');
         } catch (error) {
             console.error(error);
-            showToast(`保存できませんでした: ${error.message}`, 'error');
+            showToast(`保存できませんでした: ${errorReason(error)}`, 'error');
         } finally {
             setIsSaving(false);
         }
@@ -433,7 +437,7 @@ const SupplierLedgerTab = () => {
             showToast('削除しました', 'success');
         } catch (error) {
             console.error(error);
-            showToast(`削除できませんでした: ${error.message}`, 'error');
+            showToast(`削除できませんでした: ${errorReason(error)}`, 'error');
         }
     };
 
@@ -448,7 +452,7 @@ const SupplierLedgerTab = () => {
             setImportState({ file, rows });
         } catch (error) {
             console.error(error);
-            showToast(`ファイルを読めませんでした: ${error.message}`, 'error');
+            showToast(`ファイルを読めませんでした: ${errorReason(error)}`, 'error');
         }
     };
 

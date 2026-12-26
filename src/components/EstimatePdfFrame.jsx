@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { publishEstimatePdf } from '../utils/estimatePdfDelivery';
+import { errorReason } from '../utils/errorMessage';
 
 export default function EstimatePdfFrame({ blob, fileName }) {
   const [state, setState] = useState({});
@@ -11,7 +12,10 @@ export default function EstimatePdfFrame({ blob, fileName }) {
       delivery = result;
       if (disposed) result.release();
       else setState({ url: result.url });
-    }).catch(error => { if (!disposed) setState({ error: error.message }); });
+    }).catch(error => {
+      console.error('見積PDFを表示できませんでした:', error);
+      if (!disposed) setState({ error: errorReason(error) });
+    });
     return () => { disposed = true; delivery?.release(); };
   }, [blob, fileName]);
   if (state.error) return <div role="alert" className="p-6 text-white">{state.error}</div>;

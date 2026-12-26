@@ -37,6 +37,7 @@ import {
   buildEstimatePrefix,
   createEstimateWithRetry,
 } from './utils/projectExcelImport';
+import { errorReason } from './utils/errorMessage';
 
 // ステータス表示設定（ラベルは constants の定数を参照）
 const STATUS_CONFIG = {
@@ -194,7 +195,8 @@ const EstimateList = ({ onEdit }) => {
       const data = await fetchEstimates();
       setEstimates(data);
     } catch (e) {
-      setError('見積書の読み込みに失敗しました: ' + e.message);
+      console.error('見積書の読み込みに失敗しました:', e);
+      setError('見積書の読み込みに失敗しました: ' + errorReason(e));
     } finally {
       setLoading(false);
     }
@@ -227,7 +229,8 @@ const EstimateList = ({ onEdit }) => {
       setEstimates(prev => prev.filter(e => e.id !== id));
       setConfirmDelete(null);
     } catch (e) {
-      showToast('削除に失敗しました: ' + e.message, 'error');
+      console.error('削除に失敗しました:', e);
+      showToast('削除に失敗しました: ' + errorReason(e), 'error');
     }
   };
 
@@ -239,7 +242,8 @@ const EstimateList = ({ onEdit }) => {
       const data = await fetchDeletedEstimates();
       setDeletedEstimates(data);
     } catch (e) {
-      showToast('削除済み見積書の読み込みに失敗しました: ' + e.message, 'error');
+      console.error('削除済み見積書の読み込みに失敗しました:', e);
+      showToast('削除済み見積書の読み込みに失敗しました: ' + errorReason(e), 'error');
     } finally {
       setLoadingTrash(false);
     }
@@ -253,7 +257,8 @@ const EstimateList = ({ onEdit }) => {
       showToast('見積書を復元しました', 'success');
       loadEstimates();
     } catch (e) {
-      showToast('復元に失敗しました: ' + e.message, 'error');
+      console.error('復元に失敗しました:', e);
+      showToast('復元に失敗しました: ' + errorReason(e), 'error');
     }
   };
 
@@ -264,7 +269,8 @@ const EstimateList = ({ onEdit }) => {
       await loadEstimates();
       onEdit(newEst.id); // 複製後すぐ編集画面へ
     } catch (e) {
-      showToast('複製に失敗しました: ' + e.message, 'error');
+      console.error('複製に失敗しました:', e);
+      showToast('複製に失敗しました: ' + errorReason(e), 'error');
     }
   };
 
@@ -287,7 +293,7 @@ const EstimateList = ({ onEdit }) => {
       console.log('[PDF] PDF生成完了');
     } catch (e) {
       console.error('[PDF] エラー:', e);
-      showToast('PDF生成に失敗しました: ' + e.message, 'error');
+      showToast('PDF生成に失敗しました: ' + errorReason(e), 'error');
     }
   };
 
@@ -314,7 +320,8 @@ const EstimateList = ({ onEdit }) => {
         setImporting(false);
       }
     } catch (err) {
-      showToast('Excelの取り込みに失敗しました: ' + err.message, 'error');
+      console.error('Excelの取り込みに失敗しました:', err);
+      showToast('Excelの取り込みに失敗しました: ' + errorReason(err), 'error');
       setImporting(false);
     }
   };
@@ -351,7 +358,8 @@ const EstimateList = ({ onEdit }) => {
       }
       onEdit(created.id);
     } catch (err) {
-      showToast('Excelの取り込みに失敗しました: ' + err.message, 'error');
+      console.error('Excelの取り込みに失敗しました:', err);
+      showToast('Excelの取り込みに失敗しました: ' + errorReason(err), 'error');
     } finally {
       setImporting(false);
     }
@@ -365,7 +373,8 @@ const EstimateList = ({ onEdit }) => {
       const newCust = await createCustomer(pending.customerName);
       await continueExcelImport({ ...pending, customerId: newCust.id });
     } catch (err) {
-      showToast('顧客の登録に失敗しました: ' + err.message, 'error');
+      console.error('顧客の登録に失敗しました:', err);
+      showToast('顧客の登録に失敗しました: ' + errorReason(err), 'error');
       setImporting(false);
     }
   };

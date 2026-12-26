@@ -1,6 +1,7 @@
 import { useState, useCallback, useEffect } from 'react';
 import { supabase } from '../lib/supabase';
 import { fetchAllPages } from '../lib/fetchAllPages';
+import { errorReason } from '../utils/errorMessage';
 
 // マイグレーション（20261112000000）の適用前はテーブルが無い（42P01 / PGRST205）。その間は空のマスタとして動かす。
 const isMissingTable = (error) => error?.code === '42P01' || error?.code === 'PGRST205';
@@ -53,7 +54,7 @@ export function useSubcontractors({ setProjects, showToast, onWorkersChanged, en
         if (error) {
             console.error(error);
             const duplicated = error.code === '23505';
-            showToast?.(duplicated ? '同じ会社が登録済みです（㈲・有限会社などの表記違いを含む）' : '下請け会社の追加に失敗しました: ' + error.message, 'error');
+            showToast?.(duplicated ? '同じ会社が登録済みです（㈲・有限会社などの表記違いを含む）' : '下請け会社の追加に失敗しました: ' + errorReason(error), 'error');
             return false;
         }
         setSubcontractors(prev => [...prev, data[0]]);
@@ -69,7 +70,7 @@ export function useSubcontractors({ setProjects, showToast, onWorkersChanged, en
             console.error(error);
             setSubcontractors(prev => prev.map(s => (s.id === id ? previous : s)));
             const duplicated = error.code === '23505';
-            showToast?.(duplicated ? '同じ会社が登録済みです（表記違いを含む）' : '下請け会社の保存に失敗しました: ' + error.message, 'error');
+            showToast?.(duplicated ? '同じ会社が登録済みです（表記違いを含む）' : '下請け会社の保存に失敗しました: ' + errorReason(error), 'error');
             return false;
         }
         if ('name' in patch || 'show_in_assignment' in patch || 'active' in patch) await onWorkersChanged?.();
@@ -101,7 +102,7 @@ export function useSubcontractors({ setProjects, showToast, onWorkersChanged, en
             const duplicatedJoyo = error.message?.includes('subcontract_contracts_joyo_key');
             const message = overlapped
                 ? '同じ会社の請負の期間が重なっています'
-                : duplicatedJoyo ? 'この現場には、この会社の常用契約がすでにあります' : error.message;
+                : duplicatedJoyo ? 'この現場には、この会社の常用契約がすでにあります' : errorReason(error);
             showToast?.(label + 'に失敗しました: ' + message, 'error');
             return false;
         }
@@ -129,7 +130,7 @@ export function useSubcontractors({ setProjects, showToast, onWorkersChanged, en
         });
         if (error) {
             console.error(error);
-            showToast?.('契約の確定に失敗しました: ' + error.message, 'error');
+            showToast?.('契約の確定に失敗しました: ' + errorReason(error), 'error');
             return null;
         }
         await refreshProjectSubcontracts(contract.project_id);

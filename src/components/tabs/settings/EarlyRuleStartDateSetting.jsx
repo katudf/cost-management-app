@@ -6,6 +6,7 @@ import { useToast } from '../../Toast';
 import { useUnsavedGuard } from '../../../hooks/useUnsavedGuard';
 import { useConfirm } from '../../ConfirmProvider';
 import { STAFF_ROLE } from '../../../utils/constants';
+import { errorReason } from '../../../utils/errorMessage';
 
 /**
  * 早出の新しいルールの適用開始日（system_settings.early_rule_start_date）。
@@ -54,7 +55,7 @@ const EarlyRuleStartDateSetting = ({ role }) => {
             showToast('早出の適用開始日を保存しました', 'success');
         } catch (e) {
             console.error('早出の適用開始日の保存エラー:', e);
-            showToast('早出の適用開始日の保存に失敗しました: ' + e.message, 'error');
+            showToast('早出の適用開始日の保存に失敗しました: ' + errorReason(e), 'error');
         } finally {
             setIsSaving(false);
         }

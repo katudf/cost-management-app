@@ -7,7 +7,7 @@ const noSession = { auth: { persistSession: false, autoRefreshToken: false } };
 
 /** 初期データ（tests/e2e/stack/test-support.sql の e2e_reset）と同じ内容 */
 export const PASSWORD = 'e2e-password';
-export const LOGIN = { admin: 'e2e-admin', office: 'e2e-office', foreman: 'e2e-foreman', worker: 'e2e-worker' } as const;
+export const LOGIN = { admin: 'e2e-admin', office: 'e2e-office', foreman: 'e2e-foreman', worker: 'e2e-worker', sysadmin: 'e2e-sysadmin' } as const;
 export const SITE = { bridge: { id: 1, name: 'テスト橋梁塗替工事' }, warehouse: { id: 2, name: 'テスト倉庫外壁工事' } } as const;
 export const WORKER_NAME = '作業 三郎';
 

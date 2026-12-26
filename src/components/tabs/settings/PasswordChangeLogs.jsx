@@ -4,6 +4,7 @@ import { useToast } from '../../../components/Toast';
 import { usePasswordChangeLogs, MAX_LOGS } from '../../../hooks/usePasswordChangeLogs';
 import { parseUserAgent } from '../../../utils/userAgent';
 import { PASSWORD_CHANGE_KIND_LABEL } from '../../../utils/constants';
+import { errorReason } from '../../../utils/errorMessage';
 
 /**
  * パスワード変更履歴（システム管理者のみ表示）。
@@ -21,7 +22,7 @@ export const PasswordChangeLogs = ({ onViewed }) => {
             onViewed?.();
         } catch (e) {
             console.error(e);
-            showToast('パスワード変更履歴の取得に失敗しました: ' + e.message, 'error');
+            showToast('パスワード変更履歴の取得に失敗しました: ' + errorReason(e), 'error');
         }
     }, [reload, markAllRead, onViewed, showToast]);
 

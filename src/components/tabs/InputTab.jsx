@@ -10,6 +10,7 @@ import { keepSubcontractorRecordOrder } from '../../utils/subcontractorRecordOrd
 import ActualsExportDialog from './ActualsExportDialog';
 import { loadChunk } from '../../utils/chunkLoad';
 import { openPdfPreviewWindow, showPdfPreviewError } from '../../utils/pdfPreviewWindow';
+import { errorReason } from '../../utils/errorMessage';
 
 const InputTab = ({
     activeProject,
@@ -188,7 +189,7 @@ const InputTab = ({
         try {
             mod = await loadChunk(() => import('../../ActualsMatrixPDF'));
         } catch (err) {
-            showPdfPreviewError(previewWindow, err.message);
+            showPdfPreviewError(previewWindow, errorReason(err));
             throw err;
         }
         return mod.downloadActualsMatrixPDF(buildExportParams(range), previewWindow);

@@ -263,6 +263,14 @@
       },
       "why": "塗料製品の標準使用量の置き換え",
       "sideEffect": true
+    },
+    {
+      "name": "log_client_errors",
+      "body": {
+        "p_errors": []
+      },
+      "why": "エラーの記録の書き込み",
+      "sideEffect": true
     }
   ]
 }

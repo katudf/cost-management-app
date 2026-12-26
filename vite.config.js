@@ -46,6 +46,10 @@ const previewHeaders = (() => {
 
 // https://vitejs.dev/config/
 export default defineConfig({
+    // エラーの記録に付ける版（src/lib/errorLog.js）。Vercel のビルドではコミットの番号
+    define: {
+        'import.meta.env.VITE_APP_VERSION': JSON.stringify((process.env.VERCEL_GIT_COMMIT_SHA || 'local').slice(0, 7)),
+    },
     preview: {
         headers: previewHeaders,
     },

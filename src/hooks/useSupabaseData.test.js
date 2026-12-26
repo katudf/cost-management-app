@@ -86,7 +86,7 @@ describe('useSupabaseData', () => {
         h.tables.TaskRecords = new Error('boom');
         const ng = await setup();
         expect(ng.result.current.projects).toEqual([]);
-        expect(ng.showToast).toHaveBeenCalledWith(expect.stringContaining('boom'), 'error');
+        expect(ng.showToast).toHaveBeenCalledWith(expect.stringContaining('原因を特定できませんでした'), 'error');
         expect(ng.result.current.isLoading).toBe(false);
     });
 

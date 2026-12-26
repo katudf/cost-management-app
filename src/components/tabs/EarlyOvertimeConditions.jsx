@@ -5,6 +5,7 @@ import { useConfirm } from '../ConfirmProvider';
 import { fetchSystemSettings } from '../../hooks/useSystemSettings';
 import { recalcProjectEarlyOvertime } from '../../hooks/useWorkerDepartures';
 import { getDepartureTarget } from '../../utils/workTimeUtils';
+import { errorReason } from '../../utils/errorMessage';
 
 // 事務の基準: 現場までの距離が 20km 以上なら遠方の早出
 const FAR_SITE_KM = 20;
@@ -72,7 +73,7 @@ const EarlyOvertimeConditions = ({ project, updateLayer, saveProjectField }) => 
             showToast(`日報 ${result.records} 件を計算し直しました`, 'success');
         } catch (e) {
             console.error('早出の計算し直しエラー:', e);
-            showToast('日報の計算し直しに失敗しました: ' + (e.message || ''), 'error');
+            showToast('日報の計算し直しに失敗しました: ' + errorReason(e), 'error');
         }
     };
 

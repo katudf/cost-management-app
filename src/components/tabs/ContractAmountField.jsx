@@ -4,6 +4,7 @@ import { fetchOrderedEstimateSubtotals } from '../../supabaseEstimates';
 import { truncateYen } from '../../utils/yenRounding';
 import { useConfirm } from '../ConfirmProvider';
 import { useToast } from '../Toast';
+import { errorReason } from '../../utils/errorMessage';
 
 /**
  * 契約金額（税抜）の入力欄。受注した見積の税抜合計を入れることもできる。
@@ -54,7 +55,7 @@ export default function ContractAmountField({ project, saveProjectField }) {
             await save(total);
         } catch (e) {
             console.error('受注見積の取得エラー:', e);
-            showToast('見積の金額を取得できませんでした: ' + (e.message || e), 'error');
+            showToast('見積の金額を取得できませんでした: ' + errorReason(e), 'error');
         } finally {
             setIsLoadingEstimate(false);
         }

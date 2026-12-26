@@ -9,6 +9,7 @@ import { useAuth } from '../../hooks/useAuth';
 import { canManageStaffLogin } from '../../utils/loginId';
 import StaffLoginDialog from './settings/StaffLoginDialog';
 import OwnPasswordChange from './settings/OwnPasswordChange';
+import { errorReason } from '../../utils/errorMessage';
 
 // 新しく追加するときの既定は事務・営業（作業員ロールは廃止）
 const EMPTY_FORM = { id: null, name: '', role: STAFF_ROLE.OFFICE, is_approver: false };
@@ -65,7 +66,7 @@ const StaffSettings = () => {
             await refetch();
         } catch (error) {
             console.error('担当者と社員のつなぎ替えエラー:', error);
-            showToast(`社員につなげませんでした: ${error.message}`, 'error');
+            showToast(`社員につなげませんでした: ${errorReason(error)}`, 'error');
         } finally {
             setIsSaving(false);
         }
@@ -118,7 +119,7 @@ const StaffSettings = () => {
             refetch();
         } catch (error) {
             console.error('担当者情報削除エラー:', error);
-            showToast(`削除に失敗しました: ${error.message}`, 'error');
+            showToast(`削除に失敗しました: ${errorReason(error)}`, 'error');
         } finally {
             setIsSaving(false);
         }

@@ -4,6 +4,7 @@ import { useToast } from '../../Toast';
 import { useAuth } from '../../../hooks/useAuth';
 import { fetchMyLoginId } from '../../../hooks/useStaffSettingsData';
 import { LOGIN_PASSWORD_MIN_LENGTH } from '../../../utils/loginId';
+import { errorReason } from '../../../utils/errorMessage';
 
 /**
  * ログイン中の本人によるパスワード変更（docs/specs/login-id.md §4.3）。
@@ -54,7 +55,7 @@ const OwnPasswordChange = () => {
             );
         } catch (error) {
             console.error('パスワード変更エラー:', error);
-            showToast(error.message || 'パスワードの変更に失敗しました', 'error');
+            showToast(errorReason(error, 'パスワードの変更に失敗しました'), 'error');
         } finally {
             setIsSubmitting(false);
         }

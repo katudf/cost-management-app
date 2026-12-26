@@ -135,11 +135,11 @@ describe('rollbackImport', () => {
         const deps = {
             deleteProjectTasks: vi.fn().mockResolvedValue({ error: { message: 'e1' } }),
             updateEstimate: vi.fn().mockResolvedValue(undefined),
-            deleteProject: vi.fn().mockRejectedValue(new Error('e2')),
+            deleteProject: vi.fn().mockRejectedValue(new Error('権限がありません')),
             deleteEstimate: vi.fn().mockResolvedValue(undefined),
         };
         const errs = await rollbackImport(deps, { estimateId: 'e', projectId: 'p' });
-        expect(errs).toEqual(['工種削除: e1', '現場削除: e2']);
+        expect(errs).toEqual(['工種削除: 理由不明', '現場削除: 権限がありません']);
         expect(deps.deleteEstimate).not.toHaveBeenCalled();
     });
     it('projectId が無ければ見積のみ削除', async () => {

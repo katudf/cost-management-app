@@ -11,6 +11,7 @@ import {
     shiftDateStr,
     UNSUBMITTED_MAX_RANGE_DAYS,
 } from '../../utils/unsubmittedReports';
+import { errorReason } from '../../utils/errorMessage';
 
 const DOW = ['日', '月', '火', '水', '木', '金', '土'];
 
@@ -53,7 +54,7 @@ const UnsubmittedReportsPanel = ({ workers }) => {
         useUnsubmittedReports({ from, to });
 
     useEffect(() => {
-        if (error) showToast('日報の未提出者一覧を読み込めませんでした（' + (error?.message || error) + '）', 'error');
+        if (error) showToast('日報の未提出者一覧を読み込めませんでした（' + errorReason(error) + '）', 'error');
     }, [error, showToast]);
 
     const rows = useMemo(() => buildUnsubmittedList({
